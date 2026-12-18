@@ -6,7 +6,7 @@ compatibility_date = "2026-12-01"
 # Only pages from these origins may use the relay: the site the Bone Ledger is hosted on (no path, no slash at the
 # end), and the local server for trying it out. Leave it empty ("") to let any site connect.
 [vars]
-ALLOWED_ORIGINS = "http://localhost:8770"
+ALLOWED_ORIGINS = "https://thsovine-code.github.io/"
 
 [[durable_objects.bindings]]
 name = "ROOMS"
