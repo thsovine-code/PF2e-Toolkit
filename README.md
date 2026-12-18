@@ -359,7 +359,8 @@ and stays linked in that browser. For another device, **Copy** the link there, o
 changes are written over). In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
 their own tokens (the GM can make a token a player's, or turn Owner Only off).
 
-**Hosting it for your group.** The page, the companion and a relay have to be online:
+**Hosting it for your group.** Step by step in `HOSTING.md`. In short, the page, the companion and a relay have to
+be online:
 1. The site: the PF2e Toolkit folder on GitHub Pages (a public repository) or Cloudflare Pages (a private one works).
    Leave out `shared/test/fixtures`: it holds real characters' exports. Licence notices for the rules data (ORC and
    OGL) belong on a public site.
@@ -371,9 +372,10 @@ their own tokens (the GM can make a token a player's, or turn Owner Only off).
 On this computer it all runs with `npm run serve` and `npm run relay`. `player/owlbear/dev-room.html` plays an Owlbear
 room for trying it without one.
 
-Not checked in a real Owlbear room yet: that Owlbear finds the companion's files from a manifest in a sub-folder
-(GitHub Pages sites are), that **Open Bone Ledger** can open a tab from Owlbear (if not, **Copy** works), and that
-players get the extension when the GM turns it on in the room.
+The companion's manifest names its files from the site's root (`/PF2e-Toolkit/player/owlbear/...`), since Owlbear
+joins those paths straight onto the site's address; see `HOSTING.md` if the site moves. Checked in a real Owlbear room
+on 18 December 2026: the extension loads from GitHub Pages and **Open Bone Ledger** opens a linked tab. Not checked
+yet: that players get the extension when the GM turns it on in the room.
 
 ## Shared core
 

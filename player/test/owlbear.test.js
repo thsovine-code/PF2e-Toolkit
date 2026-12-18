@@ -86,6 +86,17 @@ test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the 
   assert.deepStrictEqual(sent.find((t) => t.id === 'w1').metadata, { [I]: { count: '14', active: false } });
 });
 
+test('owlbear: the companion manifest\'s paths are whole paths from the site root, to files that exist', () => {
+  // Owlbear joins the site's address and each path as they are ("…github.io" + "popover.html" is no address), so each
+  // starts with a slash and the GitHub Pages repository folder; player/serve.js swaps that folder out locally.
+  const fs = require('fs'), path = require('path');
+  const m = JSON.parse(fs.readFileSync(path.join(__dirname, '../owlbear/manifest.json'), 'utf8'));
+  for (const p of [m.icon, m.background_url, m.action.icon, m.action.popover]) {
+    assert.match(p, /^\/[^/]+\/player\/owlbear\/[\w.-]+$/, p);
+    assert.ok(fs.existsSync(path.join(__dirname, '../owlbear', path.basename(p))), p);
+  }
+});
+
 test('owlbear: the player\'s own token, and their HP written to it', () => {
   const ch = { name: 'Bufor Rutius' };
   assert.strictEqual(OB.myToken(room, ch, 'me').id, 'p1');

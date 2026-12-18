@@ -184,7 +184,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     numbers already count the GM's conditions, so only the player's others are added.
   - `player/src/link.js` (`BLLink`): the relay client for both ends, reconnecting. Message types are in its header.
     `link-config.js` holds the relay address (localhost: the dev relay; hosted: `RELAY`, empty until deployed).
-  - `player/owlbear/`: the companion extension (manifest with relative paths, background + popover pages).
+  - `player/owlbear/`: the companion extension (background + popover pages). Owlbear joins the site's origin and the
+    manifest's paths as plain strings, so the paths are whole paths from the hosted root, `/PF2e-Toolkit/player/
+    owlbear/...` (the user's GitHub Pages repository, case-sensitive); serve.js rewrites them to `/player/owlbear/`
+    locally. A renamed repository means editing manifest.json. A test checks the paths' shape.
     `companion-core.js` (`BLCompanion`) is the logic with Owlbear passed in, so it is tested in Node;
     `companion.js` wires it to `obr-client.js` (a trimmed copy of the GM Aid bridge's SDK-protocol client).
     `dev-room.html` plays an Owlbear room on localhost (companion.js trusts its own origin only there).

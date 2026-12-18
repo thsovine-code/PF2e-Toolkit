@@ -28,6 +28,9 @@ http.createServer((req, res) => {
   if (!file.startsWith(ROOT + path.sep) || /[\\/](node_modules|\.git)[\\/]/.test(file)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
+    // Owlbear puts the manifest's paths straight after the site's address, so they are written from the hosted site's
+    // root (/PF2e-Toolkit/player/owlbear/...). Here the toolkit folder is the root: the same files are /player/owlbear/.
+    if (url === '/player/owlbear/manifest.json') data = Buffer.from(String(data).replace(/"\/[^"]*\/player\/owlbear\//g, '"/player/owlbear/'));
     res.writeHead(200, Object.assign({ 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' }, OPEN.has(url) ? OPEN_HEADERS : {}));
     res.end(data);
   });

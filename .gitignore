@@ -1,0 +1,6 @@
+# Kept off GitHub: real characters' Pathbuilder exports, used by the tests on this computer only.
+shared/test/fixtures/
+# Wrangler's working files (relay deploys)
+.wrangler/
+relay/.wrangler/
+node_modules/
