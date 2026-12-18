@@ -1,0 +1,432 @@
+/* Bone Ledger player: turns a Pathbuilder 2e export into the character the player app shows: the numbers (from the shared
+ * Pathbuilder converter) and every option the character can pick from in play, each with its cost, traits, trigger,
+ * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
+ * Works in Node (require) and in the browser (window.BLCharacter). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP) {
+  const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  // Pathbuilder still names some things by their pre-Remaster names; the reference lists use the new ones.
+  const OLD_NAMES = { 'attack of opportunity': 'reactive strike', 'flat-footed': 'off-guard', 'power attack': 'vicious swing' };
+  // Monster versions of PC actions share their names (Reactive Strike, Shield Block): a player never wants those.
+  const MONSTER_SOURCE = /bestiary|monster core|npc core/i;
+  const SKILLS = ['acrobatics', 'arcana', 'athletics', 'crafting', 'deception', 'diplomacy', 'intimidation', 'medicine', 'nature', 'occultism', 'performance', 'religion', 'society', 'stealth', 'survival', 'thievery'];
+  const SKILL_ABILITY = { acrobatics: 'dex', arcana: 'int', athletics: 'str', crafting: 'int', deception: 'cha', diplomacy: 'cha', intimidation: 'cha', medicine: 'wis', nature: 'wis', occultism: 'int', performance: 'cha', religion: 'wis', society: 'int', stealth: 'dex', survival: 'wis', thievery: 'dex', perception: 'wis' };
+
+  /** A name-keyed lookup that leaves out the monster versions, so the PC's record is the one found. */
+  function pcLibrary(records) { return Ref.library((records || []).filter((r) => r && !MONSTER_SOURCE.test(r.source || ''))); }
+  function findIn(lib, name) { return lib ? Ref.find(lib, name) || Ref.find(lib, OLD_NAMES[key(name)] || '') : null; }
+
+  /** 1, 2, 3, 'reaction', 'free', or null for something with no action. */
+  function costOf(rec) {
+    if (!rec) return null;
+    if (rec.actionType === 'action') return Math.max(1, Math.min(3, Number(rec.actions) || 1));
+    if (rec.actionType === 'reaction') return 'reaction';
+    if (rec.actionType === 'free') return 'free';
+    return null;
+  }
+
+  /** Pulls the Trigger, Requirements, Frequency and Prerequisites lines off the front of a rules text, so the engine can
+   * read them and the card can show them apart. "Effect" on the next paragraph is dropped: the rest is the effect. */
+  const HEADS = { trigger: 'trigger', requirement: 'requirements', requirements: 'requirements', frequency: 'frequency', prerequisite: 'prerequisites', prerequisites: 'prerequisites', cost: 'cost' };
+  function splitText(text) {
+    const out = { trigger: '', requirements: '', frequency: '', prerequisites: '', cost: '', text: '' };
+    const paras = String(text || '').split(/\n\s*\n/);
+    while (paras.length) {
+      const pieces = paras[0].split(/;\s*(?=(?:Trigger|Requirements?|Frequency)\s)/);
+      const heads = pieces.map((p) => /^(Trigger|Requirements?|Frequency|Prerequisites?|Cost)\s+([\s\S]*)$/.exec(p.trim()));
+      if (!heads.every(Boolean)) break;
+      heads.forEach((m) => { out[HEADS[m[1].toLowerCase()]] = m[2].trim().replace(/[;.]$/, ''); });
+      paras.shift();
+    }
+    if (paras.length) paras[0] = paras[0].replace(/^Effect\s+/, '');
+    out.text = paras.join('\n\n').trim();
+    return out;
+  }
+
+  /** "You gain the Rage action" / "You gain the Shield Block general feat": the names a feature or feat hands out. */
+  function granted(text) {
+    const out = [];
+    const re = /\b[Yy]ou gain the ([A-Z][\w'’-]*(?: (?:[A-Z][\w'’-]*|a|an|the|of|to|in|for))*) (?:action|reaction|free action|activity|(?:general |skill |class )?feat)\b/g;
+    let m;
+    while ((m = re.exec(String(text || ''))) !== null) out.push(m[1]);
+    return out;
+  }
+
+  function option(id, rec, extra) {
+    const parts = splitText(rec && rec.text);
+    return Object.assign({
+      id, name: rec ? rec.name : '', cost: costOf(rec), traits: (rec && rec.traits ? rec.traits : []).map(key),
+      trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text,
+      level: rec && rec.level, source: '', group: null, skill: null, trainedOnly: false
+    }, extra);
+  }
+
+  /** Where a card sits when nothing more specific says. */
+  function groupFor(o) {
+    if (o.group) return o.group;
+    if (o.cost === null) return 'passive';
+    if (o.cost === 'reaction' || (o.cost === 'free' && o.trigger)) return 'reaction';
+    if (o.traits.includes('exploration') || o.traits.includes('downtime')) return 'exploration';
+    if (o.traits.includes('attack')) return 'offense';
+    if (o.traits.includes('move')) return 'move';
+    if (o.traits.includes('stance')) return 'defense';
+    return 'feat';
+  }
+
+  /** The skill a feat's action rolls, when its text says "attempt a(n) X check". */
+  function skillIn(text) {
+    const m = /\b(?:attempt|roll|make) an? (Acrobatics|Arcana|Athletics|Crafting|Deception|Diplomacy|Intimidation|Medicine|Nature|Occultism|Performance|Religion|Society|Stealth|Survival|Thievery|Perception) check/i.exec(String(text || ''));
+    return m ? m[1].toLowerCase() : null;
+  }
+
+  const FEAT_SOURCE = { 'class feat': 'Class feat', 'ancestry feat': 'Ancestry feat', 'skill feat': 'Skill feat', 'general feat': 'General feat', 'archetype feat': 'Archetype feat', 'awarded feat': 'Bonus feat', heritage: 'Heritage' };
+
+  /** A weapon's or shield's gear record by the name on the sheet. A PDF names it with its runes ("+1 Striking Bastard
+   * Sword", "+2 Striking (Greater) Fearsome Shortsword"), so words come off the front until a record is found. A
+   * combination weapon's half ("Axe Musket - Melee") is the weapon. */
+  function gearRecord(gear, name) {
+    if (!gear || !gear.size) return null;
+    const words = String(name || '').replace(/\s+-\s+(melee|ranged)$/i, '').trim().split(/\s+/);
+    for (let i = 0; i < words.length; i++) { const r = Ref.find(gear, words.slice(i).join(' ')); if (r) return r; }
+    return null;
+  }
+
+  /** A Strike's weapon group ('flail'; unarmed attacks are 'brawling'), its potency rune (+1 to +3, for bleed effects)
+   * and whether it has a grievous rune: { weaponGroup, potency, grievous }. A JSON's weapon list has the runes; a PDF
+   * names them. */
+  function weaponFacts(st, traits, gear, build) {
+    const rec = gearRecord(gear, st.name);
+    const own = (build.weapons || []).find((w) => w && (key(w.name) === key(st.name) || key(w.display) === key(st.name)));
+    const unarmed = (traits || []).includes('unarmed') || (!rec && UNARMED.test(st.name || ''));
+    const pot = own && Number(own.pot) > 0 ? Number(own.pot) : Number((/^\+(\d)\b/.exec(String(st.name || '')) || [])[1]) || 0;
+    const runes = [String(st.name || ''), own ? String(own.display || '') + ' ' + (own.runes || []).join(' ') : ''].join(' ');
+    return { weaponGroup: rec && rec.kind === 'weapon' && rec.group ? rec.group : unarmed ? 'brawling' : null, potency: pot, grievous: /\bgrievous\b/i.test(runes) };
+  }
+
+  /** The class DC from a JSON build (10 + level + proficiency + key ability), or null. */
+  function classDcOf(build, level) {
+    const rank = Number((build.proficiencies || {}).classDC);
+    const ab = build.abilities && build.keyability ? build.abilities[build.keyability] : undefined;
+    return rank > 0 && Number.isFinite(Number(ab)) ? 10 + level + rank + PB.abilityMod(ab) : null;
+  }
+
+  /** The shields the character carries, from Pathbuilder's armour list and the gear list:
+   * [{ id, name, ac, hardness, hp, buckler }]. A buckler is strapped to the forearm: it takes no hand to carry, but that
+   * hand must be free of weapons to raise it. */
+  function shieldsOf(build, gear) {
+    return (build.armor || []).filter((a) => a && (a.prof === 'shield' || /shield|buckler/i.test(a.name || ''))).map((s, i) => {
+      const rec = gearRecord(gear, s.name);
+      return { id: 'shield:' + i, name: s.name, ac: rec && Number.isFinite(rec.ac) ? rec.ac : /buckler/i.test(s.name) ? 1 : 2,
+        hardness: rec ? rec.hardness || null : null, hp: rec ? rec.hp || null : null, buckler: /buckler/i.test(s.name) };
+    });
+  }
+  /** The first shield, for code that only needs to know whether there is one. */
+  function shieldOf(build, gear) { const s = shieldsOf(build, gear)[0]; return s ? { name: s.name, ac: s.ac, hardness: s.hardness, hp: s.hp } : null; }
+
+  // Attacks with no weapon to hold: fists, a special unarmed attack, an ancestry's claws or jaws.
+  const UNARMED = /\b(fist|unarmed|claws?|jaws|fangs?|horns?|tail|talons?|wings?|tusks?|beak|hoof|hooves|tentacles?|bite|kick|knee|elbow|headbutt|mandibles?)\b/i;
+  /**
+   * How many hands a weapon is carried in and how many it needs to Strike: { hold, strike, twoHand }.
+   * "held in one plus hands" (bows) is carried in one and fired with two; a two-hand trait weapon (bastard sword) is
+   * used in one or two, with bigger dice in two (twoHand: the die size). Unarmed attacks and worn weapons take none.
+   */
+  function handsFor(st, traits, gear) {
+    const twoHand = (traits || []).map((t) => /^two-hand-d(\d+)$/.exec(t)).find(Boolean);
+    const rec = gearRecord(gear, st.name);
+    const usage = rec && rec.kind === 'weapon' ? String(rec.usage || '') : '';
+    if ((!rec && UNARMED.test(st.name || '')) || (traits || []).includes('unarmed') || /^worn/.test(usage)) return { hold: 0, strike: 0, twoHand: null };
+    if (/two hands/.test(usage)) return { hold: 2, strike: 2, twoHand: null };
+    if (/one plus hands/.test(usage)) return { hold: 1, strike: 2, twoHand: null };
+    return { hold: 1, strike: 1, twoHand: twoHand ? Number(twoHand[1]) : null };
+  }
+
+  /**
+   * build: a Pathbuilder export (whole file or the bare build). libs: the reference lists as arrays or Maps:
+   * { actions, feats, features, heritages, gear, spells, core } where core is player/data/core-actions.json.
+   * Returns { error } or the character.
+   */
+  function buildCharacter(json, libs) {
+    const L = libsOf(libs);
+    const build = PB.findBuilds(json)[0];
+    if (!build) return { error: 'That file does not look like a Pathbuilder 2e export.' };
+    const conv = PB.convertBuild(build, { lookupSpell: L.lookupSpell });
+    if (conv.error) return { error: conv.error };
+    conv.sheet.strikes = Ref.pcStrikes(L.gear, conv.sheet.strikes, true);
+    return assemble(build, conv, L, null);
+  }
+
+  /**
+   * lines: what the shared PDF reader (pdf-text.js extractLines) read from a Pathbuilder 2e PDF. libs as for
+   * buildCharacter. A PDF has the numbers, the weapons with their traits, the actions and reactions with their rules
+   * text, and the spells, but not the feat list a JSON has: the feats it prints in full are matched to the reference
+   * lists, the ones it only names ("Additional Feats") are looked up by name, and one the lists lack keeps the PDF's
+   * own text. Returns { error } or the character, like buildCharacter.
+   */
+  function characterFromPdf(lines, libs) {
+    const L = libsOf(libs);
+    const conv = PB.convertStatBlock(lines, { lookupSpell: L.lookupSpell });
+    if (conv.error) return { error: conv.error };
+    if (PB.isPetSheet(conv.sheet)) return { error: 'That is a pet\'s or companion\'s stat block. Import the character\'s own PDF.' };
+    conv.sheet.strikes = Ref.pcStrikes(L.gear, conv.sheet.strikes, false);
+    const ch = assemble(pdfBuild(conv), conv, L, conv.sheet.abilities || []);
+    ch.fromPdf = true;
+    return ch;
+  }
+
+  /* "a, b (c, d), e" -> ['a', 'b (c, d)', 'e']: commas inside brackets stay. */
+  function splitTop(text) {
+    const out = [];
+    let depth = 0, cur = '';
+    for (const c of String(text || '')) {
+      if (c === '(') depth++;
+      if (c === ')') depth = Math.max(0, depth - 1);
+      if (c === ',' && !depth) { out.push(cur.trim()); cur = ''; } else cur += c;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out.filter(Boolean);
+  }
+  /* What buildCharacter reads from a JSON build, as far as a PDF tells it: class, the feats and specials it only names,
+   * and the shields among its items. */
+  function pdfBuild(conv) {
+    const desc = conv.sheet.description || '';
+    // The player's own notes come last on the sheet and run on from the line before them: they are not features.
+    const note = (label) => { const m = new RegExp('^' + label + ':\\s*(.*?)\\.?$', 'm').exec(desc); return m ? splitTop(m[1].split(/\s+Notes?:/)[0]) : []; };
+    const cls = /^(.+?)\s+\d+\s*·/.exec(conv.sheet.source || '');
+    return {
+      name: conv.name, level: conv.level, class: cls ? cls[1] : '', ancestry: '', heritage: '', background: '', keyability: '',
+      feats: note('Additional Feats').map((n) => [n, null, 'PDF feat']),
+      specials: note('Additional Specials').filter((n) => !/\bABP\b/.test(n)),       // automatic bonus progression steps are numbers, not features
+      armor: note('Items').filter((n) => /shield|buckler/i.test(n)).map((n) => ({ name: n.replace(/^\+\d+\s+/, '').replace(/\s*\((?:\d+|[^()]*\bHardness\b[^()]*)\)$/i, ''), prof: 'shield' }))
+    };
+  }
+
+  function libsOf(libs) {
+    libs = libs || {};
+    const asLib = (x, pc) => (x instanceof Map ? x : pc ? pcLibrary(x) : Ref.library(x));
+    const spells = libs.spells ? asLib(libs.spells) : null;
+    return { raw: libs, actions: asLib(libs.actions, true), feats: asLib(libs.feats, true), features: asLib(libs.features, true),
+      heritages: asLib(libs.heritages), gear: asLib(libs.gear), spells, lookupSpell: spells ? (n) => SP.find(spells, n) : undefined, asLib };
+  }
+
+  /* The character from a build (JSON, or what a PDF tells), its converted sheet, and, from a PDF, the abilities it prints. */
+  function assemble(build, conv, L, own) {
+    const libs = L.raw, asLib = L.asLib, actions = L.actions, feats = L.feats, features = L.features, heritages = L.heritages, gear = L.gear;
+    const sheet = conv.sheet;
+    const options = [], passives = [], unmatched = [], seen = new Set();
+    const add = (o) => {
+      const k = key(o.name);
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      o.group = groupFor(o);
+      if (!o.skill && o.cost !== null) o.skill = skillIn(o.text);
+      (o.group === 'passive' ? passives : options).push(o);
+      return true;
+    };
+    // Something a feature or feat hands out: an action from the actions list, or a feat.
+    const addGranted = (text, from) => {
+      for (const name of granted(text)) {
+        const rec = findIn(actions, name) || findIn(feats, name);
+        if (rec) add(option((rec.actionType ? 'action:' : 'feat:') + slug(rec.name), rec, { source: 'From ' + from }));
+      }
+    };
+
+    // Weapons first: one Strike card each, knowing how many hands it is carried and used in, and its weapon group and
+    // runes for critical specialization.
+    for (const st of sheet.strikes) {
+      const traits = Array.from(new Set(['attack'].concat((st.traits || []).map(key))));
+      add({ id: 'strike:' + st.id, name: st.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', source: st.attackType === 'ranged' ? 'Ranged Strike' : 'Melee Strike',
+        group: 'strike', skill: null, trainedOnly: false, strike: Object.assign({ id: st.id, bonus: st.bonus, damage: st.damage || [], attackType: st.attackType || 'melee', agile: traits.includes('agile'), hands: handsFor(st, traits, gear) },
+          weaponFacts(st, traits, gear, build)) });
+    }
+
+    // A PDF's own actions, reactions and passives: the reference lists' record when they have it (traits, and rules
+    // text in paragraphs the engine can read), else the PDF's. Items' activations (potions, wands) stay, as an Item.
+    for (const ab of own || []) {
+      if (!ab || !ab.name) continue;
+      const item = PB.isGearAbility(ab);
+      const feat = item ? null : findIn(feats, ab.name);
+      const rec = feat || (item ? null : findIn(features, ab.name) || findIn(actions, ab.name));
+      if (rec) {
+        const traits = (rec.traits || []).map(key);
+        const source = !feat ? (costOf(rec) && rec.actionType ? 'Action' : 'Class feature')
+          : traits.includes('skill') ? 'Skill feat' : traits.includes('general') ? 'General feat' : traits.includes('archetype') ? 'Archetype feat'
+            : traits.includes(key(build.class)) ? 'Class feat' : 'Feat';
+        // A class feature's record has no action, though what it gives you is one (Hunt Prey): the PDF's icon says.
+        const cost = costOf(rec) !== null ? costOf(rec) : costOf(ab);
+        add(option((feat ? 'feat:' : cost !== null ? 'action:' : 'feature:') + slug(rec.name), rec, { source, cost }));
+        addGranted(rec.text, rec.name);
+      } else {
+        // The PDF prints the rules as one run of text, so Trigger and Requirements are not split off.
+        add(option('own:' + slug(ab.name), Object.assign({}, ab, { text: '' }), { text: ab.text || '', trigger: ab.actionType === 'reaction' ? 'See the rules text.' : '',
+          source: item ? 'Item' : 'From your PDF' }));
+      }
+    }
+
+    // Feats, then class features (which may hand out actions of their own), then the actions everyone has.
+    for (const f of build.feats || []) {
+      const [name, , type] = Array.isArray(f) ? f : [f && f.name, null, f && f.type];
+      if (!name) continue;
+      const source = FEAT_SOURCE[key(type)] || 'Feat';
+      if (key(type) === 'heritage') {
+        const h = findIn(heritages, name);
+        add(option('heritage:' + slug(name), h || { name }, { source, cost: null }));
+        continue;
+      }
+      const rec = findIn(feats, name);
+      if (!rec) { unmatched.push({ name, source }); continue; }
+      add(option('feat:' + slug(rec.name), rec, { source }));
+      addGranted(rec.text, rec.name);
+    }
+    for (const name of build.specials || []) {
+      if (SKILLS.includes(key(name))) continue;                       // a skill increase, not a feature
+      const rec = findIn(features, name) || findIn(actions, name) || findIn(feats, name);
+      if (!rec) { if (!seen.has(key(name))) unmatched.push({ name, source: 'Class feature' }); continue; }
+      const before = options.length + passives.length;
+      addGranted(rec.text, rec.name);
+      // A feature that only hands out an action is shown by that action; one with rules of its own is shown too.
+      const handedOut = options.length + passives.length > before && !costOf(rec) && granted(rec.text).length && splitText(rec.text).text.length < 220;
+      if (!handedOut) add(option((costOf(rec) ? 'action:' : 'feature:') + slug(rec.name), rec, { source: 'Class feature' }));
+    }
+    // Spells: one card per spell and casting, so the engine weighs their action costs like any other option. spell.ci is
+    // the casting's place in sheet.spellcasting, where the engine finds its slots or Focus Points (options.js spellUse).
+    // A spell prepared twice is one card; the engine counts both copies.
+    (sheet.spellcasting || []).forEach((c, ci) => {
+      for (const sp of c.spells || []) {
+        const time = String(sp.time || '').trim().toLowerCase();
+        const range = /^([123]) (?:to|or) ([123])$/.exec(time);
+        const cost = /^[123]$/.test(time) ? Number(time) : range ? Number(range[1]) : time === 'reaction' ? 'reaction' : /^free/.test(time) ? 'free' : null;
+        const parts = splitText(sp.text);
+        const k = 'spell:' + key(c.name) + ':' + key(sp.name);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        options.push({ id: 'spell:' + ci + ':' + slug(sp.name), name: sp.name, cost, costs: range ? Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => Number(range[1]) + i) : null,
+          traits: (sp.traits || []).map(key), trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text,
+          source: c.name + ' · ' + (sp.cantrip ? 'Cantrip ' + sp.castRank : (c.type === 'focus' ? 'Focus ' : 'Rank ') + (sp.castRank || sp.rank)), group: 'spell', skill: null, trainedOnly: false,
+          spell: { ci, entry: c.name, type: c.type, tradition: c.tradition, rank: sp.rank, castRank: sp.castRank, cantrip: !!sp.cantrip, dc: c.dc, attack: c.attack, save: sp.save,
+            damage: SP.damageAt(sp, sp.castRank || sp.rank), range: sp.range, area: sp.area, target: SP.atRank(sp.target, sp.castRank), duration: sp.duration, time: sp.time,
+            // for working out the damage in a higher slot
+            base: { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null } } });
+      }
+    });
+
+    const core = libs.core || {};
+    for (const [name, info] of Object.entries(core)) {
+      if (name.charAt(0) === '_') continue;
+      const rec = findIn(actions, name);
+      if (!rec) continue;
+      add(option('core:' + slug(name), rec, { source: 'Basic action', core: true, group: info.group, skill: info.skill || null, alt: info.alt || null, choice: info.choice || null, trainedOnly: !!info.trained }));
+    }
+
+    // What each trait used on a card means, for the chips' tooltips.
+    const traitInfo = {};
+    if (libs.traits) {
+      const tl = asLib(libs.traits);
+      for (const o of options.concat(passives)) for (const t of o.traits) if (!(t in traitInfo)) { const r = Ref.find(tl, t.replace(/-/g, ' ')); if (r) traitInfo[t] = r.text; }
+    }
+
+    // Assurance, one feat per skill: { athletics: 22 } (10 + proficiency bonus), or null where a PDF does not tell the rank.
+    const assurance = {};
+    const addAssurance = (skill) => {
+      const s = key(skill);
+      if (!s) return;
+      const rank = Number((build.proficiencies || {})[s]);
+      assurance[s] = rank > 0 ? 10 + conv.level + rank : null;
+    };
+    for (const f of build.feats || []) if (Array.isArray(f) && key(f[0]) === 'assurance' && f[1]) addAssurance(f[1]);
+    for (const n of build.specials || []) { const m = /^Assurance \((.+)\)$/i.exec(String(n)); if (m) addAssurance(m[1]); }
+
+    const cls = build.class || '';
+    // A name that turned out to be a spell (a focus spell among a PDF's specials) has its card already.
+    const spellNames = new Set(options.filter((o) => o.spell).map((o) => key(o.name)));
+    unmatched.splice(0, unmatched.length, ...unmatched.filter((u) => !spellNames.has(key(u.name))));
+    return {
+      v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
+      background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), built: BUILD
+    };
+  }
+  /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
+   * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
+  const BUILD = 2;
+
+  /* ---------- Reminders: what your other feats say about a card ----------
+   * A feat or feature that names an action ("You can Demoralize with a mere glare") changes how that action works for
+   * you, so it is shown on that action's card with the sentence that says how. An action that names another (Tut-Tut,
+   * Opportune Riposte) is shown there as related. One that names more than MAX_NAMED actions is about actions in general
+   * (Direct Follower lists eleven) and is left out. Worked out from the character as it is, so saved characters get
+   * them too. */
+  const MAX_NAMED = 5;
+  const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /* The action's name on its own: not the end of a longer name ("Magic Hide", "Brutish Shove", "Fleet Step"), which is a
+   * capitalised word before it that is not an ordinary one opening a sentence ("You Step", "When you Demoralize"). */
+  const PLAIN_CAPS = new Set(['you', 'your', "you're", 'when', 'whenever', 'if', 'then', 'as', 'and', 'or', 'to', 'a', 'an', 'the',
+    'can', 'attempt', 'use', 'while', 'after', 'before', 'each', 'this', 'that', 'it', 'also', 'instead', 'make', 'take', 'on', 'until', 'once']);
+  const mentionRe = (name) => {
+    const re = new RegExp('(?:([A-Z][\\w\'’-]*)\\s)?\\b' + escapeRe(name) + '\\b', 'g');
+    return { test: (text) => [...String(text || '').matchAll(re)].some((m) => !m[1] || PLAIN_CAPS.has(m[1].toLowerCase())) };
+  };
+  /* "You gain the Reactive Strike reaction." hands the action out; it says nothing about how it works. */
+  const GRANT = /^You gain the [A-Z][^.]*\b(?:action|reaction|activity|feat)\b/;
+  /** The sentences of text that name the action, as it says them; the first that is not a grant, cut to about 200
+   *  characters. '' when every one is a grant. */
+  function sentenceAbout(text, name) {
+    const re = mentionRe(name);
+    const s = String(text || '').split(/(?<=[.!?])\s+|\n+/).map((x) => x.trim()).find((x) => re.test(x) && !GRANT.test(x)) || '';
+    return s.length > 200 ? s.slice(0, 197).replace(/\s+\S*$/, '') + '...' : s;
+  }
+  /**
+   * { optionId: [{ from, fromId, kind: 'feat' | 'related' | 'assurance', cost, text, value }] } for the character's cards.
+   * Strikes and spells get none: every feat mentions Strikes, and spells name each other only in passing.
+   */
+  function reminders(ch) {
+    const out = {};
+    if (!ch) return out;
+    const push = (id, r) => { (out[id] = out[id] || []).push(r); };
+    const cards = (ch.options || []).filter((o) => !o.spell && !o.strike && o.name && o.name.length > 3);
+    const sources = (ch.passives || []).concat((ch.options || []).filter((o) => !o.core && !o.strike && !o.spell));
+    for (const src of sources) {
+      const text = [src.trigger, src.requirements, src.text].filter(Boolean).join(' ');
+      const named = cards.filter((t) => t.id !== src.id && mentionRe(t.name).test(text));
+      if (!named.length || named.length > MAX_NAMED) continue;
+      for (const t of named) {
+        const said = sentenceAbout(text, t.name);
+        if (!said) continue;                                  // only hands the action out
+        push(t.id, { from: src.name, fromId: src.id, kind: src.cost === null ? 'feat' : 'related', cost: src.cost, text: said });
+      }
+    }
+    for (const [skill, value] of Object.entries(ch.assurance || {})) {
+      for (const t of ch.options || []) {
+        if (t.skill !== skill || t.strike || t.spell) continue;
+        push(t.id, { from: 'Assurance (' + skill.replace(/\b\w/g, (c) => c.toUpperCase()) + ')', fromId: null, kind: 'assurance', cost: null, value,
+          text: 'Instead of rolling, you can take ' + (value ? value : '10 + your proficiency bonus') + ', with no other bonuses or penalties (a fortune effect).' });
+      }
+    }
+    // feats first, then Assurance, then related actions
+    const order = { feat: 0, assurance: 1, related: 2 };
+    for (const id of Object.keys(out)) out[id].sort((a, b) => order[a.kind] - order[b.kind]);
+    return out;
+  }
+
+  /** The character's bonus for a skill (or Perception) before conditions: the sheet's number when trained, else the ability modifier. */
+  function skillBonus(ch, skill) {
+    if (!ch || !skill) return null;
+    if (skill === 'perception') return ch.sheet.perception ? ch.sheet.perception.mod : 0;
+    const v = ch.sheet.skills ? ch.sheet.skills[skill] : undefined;
+    if (Number.isFinite(v)) return v;
+    const ab = SKILL_ABILITY[skill];
+    return ab && ch.sheet.abilityMods ? ch.sheet.abilityMods[ab] || 0 : null;
+  }
+  function isTrained(ch, skill) { return skill === 'perception' || !!(ch && ch.sheet.skills && Number.isFinite(ch.sheet.skills[skill])); }
+  /** For "Recall Knowledge"-style actions: the best of the skills it can use. */
+  function bestSkill(ch, skills) {
+    let best = null;
+    for (const s of skills || []) { const b = skillBonus(ch, s); if (b !== null && (best === null || b > best.bonus)) best = { skill: s, bonus: b }; }
+    return best;
+  }
+
+  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, sentenceAbout, skillBonus, isTrained, bestSkill, SKILLS, SKILL_ABILITY };
+});

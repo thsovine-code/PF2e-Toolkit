@@ -1,0 +1,191 @@
+/* Bone Ledger and Owlbear Rodeo: what the player app reads off the tokens in an Owlbear room, and what it writes back.
+ * No Owlbear calls here (the companion extension does the talking), so the rules can be tested in Node.
+ *
+ * The PF2e GM Aid's Owlbear bridge links tokens to its creatures and PCs and keeps on each linked token:
+ *   - Stat Bubbles for D&D: { health, 'max health', 'temporary health', 'armor class', hide };
+ *   - com.pf2e-gm-aid/link: { key: 'c:<uid>' for a creature, 'pc:<id>' for a PC };
+ *   - com.pf2e-gm-aid/target (creatures only): { v, stance, ac, fortitude, reflex, will, perception, conditions } as the
+ *     GM Aid works them out, conditions and effects in; saves and Perception only when the GM shares them; just
+ *     { v, hidden: true } for a creature the GM hides.
+ * A player's change to their own token's health in Owlbear reaches the GM Aid (its "Take HP changes made in Owlbear"). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BLOwlbear = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const BUBBLES = 'com.owlbear-rodeo-bubbles-extension/metadata';
+  const LINK = 'com.pf2e-gm-aid/link';
+  const TARGET = 'com.pf2e-gm-aid/target';
+  const INIT = 'rodeo.owlbear.initiative-tracker/metadata';   // Owlbear's Initiative Tracker: { count, active }
+  const KEY_RE = /^(c|pc):[\w-]{1,64}$/;
+  const COND_KEY_RE = /^[a-z][a-z-]{0,39}$/;
+  const STANCE_ORDER = { enemy: 0, neutral: 1, ally: 2 };
+
+  const isToken = (item) => !!item && item.type === 'IMAGE' && (item.layer === 'CHARACTER' || item.layer === 'MOUNT');
+  const metaOf = (item) => (item && item.metadata && typeof item.metadata === 'object' ? item.metadata : {});
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : null);
+  function linkOf(item) {
+    const l = metaOf(item)[LINK];
+    return l && typeof l.key === 'string' && KEY_RE.test(l.key) ? l.key : null;
+  }
+  function bubblesOf(item) {
+    const b = metaOf(item)[BUBBLES];
+    return b && typeof b === 'object' && !Array.isArray(b) ? b : {};
+  }
+  const nameKey = (s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  /**
+   * The GM Aid's creatures on the map, as Bone Ledger targets: [{ id: 'live:<token id>', live: true, tokenId, name,
+   * stance, ac, fortitude, reflex, will, perception, hp, maxHp, gmConditions }]. Their numbers are final (the GM Aid
+   * counted their conditions), so the engine adds only conditions the player put on that the GM has not.
+   * Left out: tokens the players can't see, creatures the GM hides, and anything not linked to a GM Aid creature.
+   * HP is null when the GM hides that token's bubbles. Enemies first, then neutrals and allies, each by name.
+   */
+  function liveTargets(items) {
+    const out = [];
+    for (const item of items || []) {
+      if (!isToken(item) || item.visible === false) continue;
+      const key = linkOf(item);
+      if (!key || !key.startsWith('c:')) continue;
+      const t = metaOf(item)[TARGET];
+      if (t && t.hidden === true) continue;
+      const tg = t && typeof t === 'object' ? t : {};
+      const b = bubblesOf(item);
+      const hidden = b.hide === true;
+      const ac = num(tg.ac) !== null ? num(tg.ac) : num(b['armor class']);
+      out.push({
+        id: 'live:' + item.id, live: true, tokenId: item.id, key,
+        name: String(item.name || 'Creature').slice(0, 60),
+        stance: ['enemy', 'neutral', 'ally'].includes(tg.stance) ? tg.stance : 'enemy',
+        ac, fortitude: num(tg.fortitude), reflex: num(tg.reflex), will: num(tg.will), perception: num(tg.perception),
+        hp: hidden ? null : num(b.health), maxHp: hidden ? null : num(b['max health']),
+        gmConditions: (Array.isArray(tg.conditions) ? tg.conditions : []).filter((c) => c && COND_KEY_RE.test(String(c.key))).slice(0, 20)
+          .map((c) => ({ key: c.key, value: num(c.value) }))
+      });
+    }
+    return out.sort((a, b) => STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * The tracker's targets with the live ones replaced by the room's: targets typed in by hand stay as they are. A live
+   * target keeps the conditions the player put on it, except ones the GM has now put on too (the GM's count then).
+   * One that left the map goes, and if it was picked nothing is. Returns a new tracker.
+   */
+  function mergeLive(tracker, live) {
+    const tr = JSON.parse(JSON.stringify(tracker));
+    const before = new Map((tr.targets || []).filter((t) => t.live).map((t) => [t.id, t]));
+    const fresh = (live || []).map((t) => {
+      const was = before.get(t.id);
+      const gm = new Set(t.gmConditions.map((c) => c.key));
+      return Object.assign({}, t, { conditions: was ? (was.conditions || []).filter((c) => !gm.has(c.key)) : [] });
+    });
+    tr.targets = (tr.targets || []).filter((t) => !t.live).concat(fresh);
+    if (tr.targetId && !tr.targets.some((t) => t.id === tr.targetId)) tr.targetId = null;
+    return tr;
+  }
+
+  /**
+   * The player's own token: one the GM Aid links to a PC, named like the character (the token's name, or the GM Aid
+   * nickname form "Val" for "Valeros" is not known here, so a first-name match counts too). A token the player owns
+   * (created, or given by the GM with Owner Only) wins over one they don't. pickedId: a token picked by hand.
+   * Returns the token or null.
+   */
+  function myToken(items, character, playerId, pickedId) {
+    const tokens = (items || []).filter(isToken);
+    if (pickedId) { const t = tokens.find((x) => x.id === pickedId); if (t) return t; }
+    const full = nameKey(character && character.name), first = full.split(' ')[0];
+    if (!full) return null;
+    const pcs = tokens.filter((t) => { const k = linkOf(t); return k && k.startsWith('pc:'); });
+    const score = (t) => {
+      const n = nameKey(t.name);
+      const name = n === full ? 3 : n === first || n.split(' ')[0] === first ? 1 : 0;
+      return name ? name + (playerId && t.createdUserId === playerId ? 4 : 0) : 0;
+    };
+    let best = null, bestScore = 0;
+    for (const t of pcs) { const s = score(t); if (s > bestScore) { best = t; bestScore = s; } }
+    return best;
+  }
+
+  /** HP as the token holds it: { current, temp, max } (null where it has none). */
+  function tokenHp(item) {
+    const b = bubblesOf(item);
+    return { current: num(b.health), temp: num(b['temporary health']) || 0, max: num(b['max health']) };
+  }
+
+  /** The update that puts the player's HP on their token: { id, type, metadata }, or null when it already holds it.
+   * Only health and temporary health: max HP stays the GM Aid's. */
+  function hpUpdate(item, hp) {
+    if (!item || !hp || !Number.isFinite(hp.current)) return null;
+    const b = bubblesOf(item);
+    const temp = Number.isFinite(hp.temp) ? Math.max(0, Math.round(hp.temp)) : 0;
+    const current = Math.max(0, Math.round(hp.current));
+    if (b.health === current && (num(b['temporary health']) || 0) === temp) return null;
+    const metadata = Object.assign({}, metaOf(item), { [BUBBLES]: Object.assign({}, b, { health: current, 'temporary health': temp }) });
+    return { id: item.id, type: item.type, metadata };
+  }
+
+  /**
+   * What the companion sends the Bone Ledger of the room: the tokens the GM Aid links, with just the fields and
+   * metadata read here. Creature tokens the players can't see are left out, so nothing hidden leaves the room; PC
+   * tokens always go (the player's own may be hidden for a moment). At most 100.
+   */
+  function roomTokens(items) {
+    const out = [];
+    for (const item of items || []) {
+      if (!isToken(item)) continue;
+      const key = linkOf(item), m = metaOf(item), init = initOf(item);
+      // Linked tokens, and any other token in the Initiative Tracker (the turn order needs every one players see).
+      if (!key && !init) continue;
+      if (item.visible === false && !(key || '').startsWith('pc:')) continue;
+      const metadata = {};
+      if (key) metadata[LINK] = m[LINK];
+      if (key && m[BUBBLES]) metadata[BUBBLES] = m[BUBBLES];
+      if (key && m[TARGET]) metadata[TARGET] = m[TARGET];
+      if (init) metadata[INIT] = init;
+      out.push({ id: item.id, type: item.type, layer: item.layer, name: String(item.name || '').slice(0, 60), visible: item.visible !== false, createdUserId: item.createdUserId || null, metadata });
+      if (out.length >= 100) break;
+    }
+    return out;
+  }
+
+  /** A token's place in Owlbear's Initiative Tracker: { count, active }, or null when it isn't in it. */
+  function initOf(item) {
+    const i = metaOf(item)[INIT];
+    if (!i || typeof i !== 'object') return null;
+    return { count: String(i.count === undefined || i.count === null ? '' : i.count).slice(0, 12), active: i.active === true };
+  }
+
+  /**
+   * The turn order as Owlbear's Initiative Tracker shows it to players: visible tokens in it, highest count first (the
+   * tracker sorts by the number alone; equal ones by name here). [{ id, name, count, active }].
+   */
+  function turnOrder(tokens) {
+    const list = [];
+    for (const t of tokens || []) {
+      const i = initOf(t);
+      if (!i || t.visible === false) continue;
+      const n = parseFloat(i.count);
+      list.push({ id: t.id, name: String(t.name || ''), count: Number.isFinite(n) ? n : -Infinity, active: i.active });
+    }
+    return list.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }
+
+  /**
+   * Where the player's token stands in the turn order: { state, current, next, order } where state is 'mine' (their
+   * token is the active one), 'next' (it comes straight after the active one, round the end of the order too), 'other'
+   * (someone else's turn), or null (no turn running, or the token isn't in the order). current: the active entry.
+   */
+  function turnInfo(tokens, myId) {
+    const order = turnOrder(tokens);
+    const at = order.findIndex((e) => e.active);
+    const mine = myId ? order.findIndex((e) => e.id === myId) : -1;
+    if (at < 0 || mine < 0) return { state: null, current: at < 0 ? null : order[at], next: null, order };
+    const next = order[(at + 1) % order.length];
+    const state = at === mine ? 'mine' : next.id === myId ? 'next' : 'other';
+    return { state, current: order[at], next, order };
+  }
+
+  /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
+  const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
+
+  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable };
+});

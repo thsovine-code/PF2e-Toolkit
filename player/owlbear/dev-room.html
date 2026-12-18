@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Stand-in Owlbear room</title>
+  <link rel="stylesheet" href="companion.css">
+  <style>body { max-width: 760px; } iframe { border: 1px solid #3a3644; border-radius: 6px; background: #1e1c24; } table { border-collapse: collapse; margin: 8px 0; } td, th { padding: 3px 8px; border-bottom: 1px solid #3a3644; text-align: left; }</style>
+</head>
+<!-- For trying the Bone Ledger link on this computer without Owlbear: this page plays an Owlbear room with a few GM Aid
+     tokens, and runs the companion's background and popover in frames as Owlbear would. Needs `npm run serve` and
+     `npm run relay`. Open http://localhost:8770/player/owlbear/dev-room.html -->
+<body>
+  <h1>Stand-in Owlbear room</h1>
+  <p class="muted small">Plays an Owlbear room for the companion. The buttons do what the GM Aid would do to the tokens.</p>
+  <table><thead><tr><th>Token</th><th>HP</th><th>AC</th><th>Conditions</th><th></th></tr></thead><tbody id="tokens"></tbody></table>
+  <p><button id="next" type="button">GM: Next turn</button> <button id="frighten" type="button">GM: Ogre frightened 1</button> <button id="hide" type="button">GM: hide or show the Goblin</button> <button id="hurt-pc" type="button">GM: Bufor takes 5</button></p>
+  <h1>Companion popover</h1>
+  <iframe id="popover" width="340" height="330"></iframe>
+  <iframe id="background" width="1" height="1" style="visibility:hidden"></iframe>
+  <script src="file-check.js"></script>
+  <script src="dev-room.js"></script>
+</body>
+</html>

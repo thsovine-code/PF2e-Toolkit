@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'">
+  <title>Bone Ledger</title>
+  <link rel="stylesheet" href="companion.css">
+</head>
+<!-- The extension's button in Owlbear: how the link stands, and the link that opens your Bone Ledger. -->
+<body data-mode="popover">
+  <h1>Bone Ledger</h1>
+  <p><a id="open" class="btn" target="_blank" rel="noopener" aria-disabled="true">Open Bone Ledger</a></p>
+  <p class="muted small">Opens in its own tab, linked to this room. For a tablet or another computer, copy the link there.</p>
+  <div class="row">
+    <input id="link" readonly aria-label="Your Bone Ledger link">
+    <button id="copy" type="button">Copy</button>
+  </div>
+  <p id="copied" class="muted small" role="status"></p>
+  <ul class="status">
+    <li id="relay" class="muted">Starting...</li>
+    <li id="ledger" class="muted"></li>
+    <li id="tokens" class="muted"></li>
+  </ul>
+  <p id="error" class="warn" role="alert"></p>
+  <p class="small"><button id="new" type="button" class="link">New link</button> <span class="muted">(if you shared this one by mistake)</span></p>
+  <script src="file-check.js"></script>
+  <script src="../src/link-config.js"></script>
+  <script src="../src/link.js"></script>
+  <script src="../src/owlbear.js"></script>
+  <script src="companion-core.js"></script>
+  <script type="module" src="companion.js"></script>
+</body>
+</html>

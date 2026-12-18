@@ -1,0 +1,16 @@
+{
+  "name": "Bone Ledger",
+  "version": "0.1.0",
+  "manifest_version": 1,
+  "author": "Bone Ledger",
+  "description": "Links your Bone Ledger page to this room: the GM Aid's enemies as targets, and your HP on your token.",
+  "icon": "icon.svg",
+  "background_url": "background.html",
+  "action": {
+    "title": "Bone Ledger",
+    "icon": "icon.svg",
+    "popover": "popover.html",
+    "width": 340,
+    "height": 330
+  }
+}

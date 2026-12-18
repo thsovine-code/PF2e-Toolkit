@@ -1,0 +1,138 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const C = require('../src/character');
+const { getLibs, character, opt } = require('./helpers');
+
+test('rules text: trigger, requirements and frequency come off the front, and "Effect" is dropped', () => {
+  assert.deepStrictEqual(C.splitText('Requirements You are wielding a shield.\n\nYou position your shield.'),
+    { trigger: '', requirements: 'You are wielding a shield', frequency: '', prerequisites: '', cost: '', text: 'You position your shield.' });
+  const s = C.splitText('Frequency once per 10 minutes\n\nEffect You rally.');
+  assert.strictEqual(s.frequency, 'once per 10 minutes');
+  assert.strictEqual(s.text, 'You rally.');
+  const both = C.splitText('Frequency once per day; Trigger You are hit.\n\nYou shrug it off.');
+  assert.deepStrictEqual([both.frequency, both.trigger, both.text], ['once per day', 'You are hit', 'You shrug it off.'], 'two heads on one line');
+  assert.strictEqual(C.splitText('Plain text only.').text, 'Plain text only.');
+});
+
+test('"You gain the X action" and "the X general feat" are read as what a feature hands out', () => {
+  assert.deepStrictEqual(C.granted('You gain the Rage action, which lets you fly into a frenzy.'), ['Rage']);
+  assert.deepStrictEqual(C.granted('Ever watchful. You gain the Reactive Strike reaction.'), ['Reactive Strike']);
+  assert.deepStrictEqual(C.granted('You gain the Shield Block general feat, a reaction.'), ['Shield Block']);
+  assert.deepStrictEqual(C.granted('You gain an elegant finishing attack. You gain the Confident Finisher action.'), ['Confident Finisher']);
+  assert.deepStrictEqual(C.granted('You gain a +1 bonus.'), []);
+});
+
+test('every basic action in core-actions.json is found in the shared actions list', () => {
+  const libs = getLibs();
+  const missing = Object.keys(libs.core).filter((n) => n.charAt(0) !== '_' && !require('../../shared/src/reference').find(libs.actions, n));
+  assert.deepStrictEqual(missing, []);
+});
+
+test('a fighter export: numbers from the shared converter, one Strike per weapon, feats sorted by what they do', () => {
+  const ch = character('yaratza');
+  assert.strictEqual(ch.name, 'Yaratza- real II');
+  assert.strictEqual(ch.level, 15);
+  assert.strictEqual(ch.className, 'Fighter');
+  assert.strictEqual(ch.sheet.ac, 36);
+  const strikes = ch.options.filter((o) => o.group === 'strike');
+  assert.deepStrictEqual(strikes.map((s) => s.name), ['Guisarme', 'Fist', 'Dagger', 'Phalanx Piercer', 'Composite Longbow']);
+  assert.ok(strikes.every((s) => s.traits.includes('attack') && s.cost === 1));
+  assert.strictEqual(opt(ch, 'Dagger').strike.agile, true, 'traits come from the gear list');
+  assert.strictEqual(opt(ch, 'Sudden Charge').cost, 2);
+  assert.ok(opt(ch, 'Sudden Charge').traits.includes('flourish'));
+  assert.strictEqual(opt(ch, 'Brutish Shove').requirements, 'You are wielding a two-handed melee weapon');
+  assert.strictEqual(opt(ch, 'Shield Block').group, 'reaction');
+});
+
+test('a class feature that hands out a reaction shows as that reaction, by its Remaster name', () => {
+  const ch = character('yaratza');
+  const rs = opt(ch, 'Reactive Strike');
+  assert.strictEqual(rs.cost, 'reaction', 'Pathbuilder says Attack of Opportunity');
+  assert.strictEqual(rs.group, 'reaction');
+  assert.match(rs.trigger, /within your reach/);
+  assert.ok(!ch.options.some((o) => o.name === 'Attack of Opportunity'));
+  assert.strictEqual(opt(ch, 'Vicious Swing').cost, 2, 'Power Attack is found by its new name');
+  const sw = character('swashbuckler');
+  assert.strictEqual(opt(sw, 'Opportune Riposte').cost, 'reaction');
+  assert.ok(opt(sw, 'Confident Finisher').traits.includes('finisher'));
+  assert.strictEqual(opt(sw, 'Panache').group, 'passive', 'a feature with rules of its own stays as a passive card');
+});
+
+test('basic actions: everyone has them, with the skill that rolls them and whether it needs training', () => {
+  const ch = character('bard');
+  const trip = opt(ch, 'Trip');
+  assert.deepStrictEqual([trip.group, trip.skill, trip.cost, trip.core], ['offense', 'athletics', 1, true]);
+  assert.ok(trip.traits.includes('attack'));
+  assert.strictEqual(opt(ch, 'Treat Wounds').trainedOnly, true);
+  assert.strictEqual(opt(ch, 'Stand').group, 'move');
+  assert.ok(!ch.options.some((o) => o.name === 'Strike'), 'Strike is one card per weapon instead');
+});
+
+test('spells become cards with their cast time as the cost, and a choice of actions where the spell has one', () => {
+  const ch = character('bard');
+  const spells = ch.options.filter((o) => o.group === 'spell');
+  const by = (n) => spells.find((s) => s.name === n);
+  assert.strictEqual(by('Figment').cost, 2);
+  assert.strictEqual(by('Message').cost, 1);
+  assert.strictEqual(by('Counter Performance').cost, 'reaction');
+  assert.match(by('Counter Performance').trigger, /saving throw/);
+  assert.deepStrictEqual([by('Heal').cost, by('Heal').costs], [1, [1, 2, 3]]);
+  assert.strictEqual(by('Daze').spell.dc, 21);
+  assert.strictEqual(by('Daze').spell.ci, 0, 'which casting it is, for its slots');
+  assert.deepStrictEqual(by('Daze').spell.damage, [{ formula: '2d6', type: 'mental' }], 'a cantrip at rank 3 has its heightened dice');
+  assert.match(by('Courageous Anthem').source, /^Focus Spells/);
+});
+
+test('a shield is found in the armour list with its bonus from the gear list', () => {
+  assert.deepStrictEqual(character('bard').shield, { name: 'Buckler', ac: 1, hardness: 3, hp: 6 });
+  assert.strictEqual(character('yaratza').shield, null);
+});
+
+test('skill bonuses: the sheet for trained skills, the ability modifier for untrained ones, the best for Recall Knowledge', () => {
+  const ch = character('yaratza');
+  assert.strictEqual(C.skillBonus(ch, 'athletics'), 28);
+  assert.strictEqual(C.skillBonus(ch, 'arcana'), 1, 'untrained: Int +1, no proficiency');
+  assert.strictEqual(C.skillBonus(ch, 'perception'), 24);
+  assert.strictEqual(C.isTrained(ch, 'arcana'), false);
+  assert.deepStrictEqual(C.bestSkill(ch, ['arcana', 'nature']), { skill: 'nature', bonus: 18 }, 'trained Nature beats untrained Arcana');
+});
+
+test('reminders: a feat that names an action shows on its card, with the sentence that says how', () => {
+  const rg = character('rogue');
+  const rem = C.reminders(rg);
+  const demo = rem[opt(rg, 'Demoralize').id];
+  assert.deepStrictEqual(demo.map((r) => [r.kind, r.from]), [['feat', 'Intimidating Glare'], ['feat', 'Agonizing Rebuke'], ['related', 'You\'re Next']]);
+  assert.strictEqual(demo[0].text, 'You can Demoralize with a mere glare.');
+  assert.strictEqual(rem[opt(rg, 'Coerce').id][0].from, 'Quick Coercion');
+
+  const sw = character('swashbuckler');
+  const swr = C.reminders(sw);
+  for (const n of ['Trip', 'Grapple', 'Shove', 'Reposition', 'Disarm']) assert.ok(swr[opt(sw, n).id].some((r) => r.from === 'Titan Wrestler'), n);
+  assert.ok(!swr[opt(sw, 'Reactive Strike').id], '"You gain the Reactive Strike reaction" only hands it out');
+
+  const ya = C.reminders(character('yaratza'));
+  const yo = (n) => ya[opt(character('yaratza'), n).id] || [];
+  assert.ok(!yo('Shove').some((r) => /Aggressive Block or Brutish Shove/.test(r.text)), 'a sentence about Brutish Shove is not about Shove');
+  assert.ok(yo('Step').some((r) => r.from === 'Elf Step'), '"You Step 5 feet twice" names Step');
+  assert.ok(!yo('Step').some((r) => r.from === 'Fey Influence'), '"Fleet Step" is another name');
+  assert.ok(!Object.values(C.reminders(character('bard'))).flat().some((r) => r.from === 'Direct Follower'), 'naming eleven actions is about actions in general');
+  assert.ok(!Object.values(C.reminders(character('ranger'))).flat().some((r) => r.from === 'Initiate Warden'), '"Magic Hide" is a spell, not Hide');
+});
+
+test('Assurance: its skill and value from the feat list, a reminder on every card of that skill', () => {
+  const ya = character('yaratza');
+  assert.deepStrictEqual(Object.keys(ya.assurance), ['athletics']);
+  assert.strictEqual(ya.assurance.athletics, 10 + ya.level + require('../../shared/test/fixtures/yaratza-pathbuilder2e.json').build.proficiencies.athletics);
+  const rem = C.reminders(ya);
+  const trip = rem[opt(ya, 'Trip').id].find((r) => r.kind === 'assurance');
+  assert.match(trip.text, new RegExp('take ' + ya.assurance.athletics + ', with no other bonuses'));
+  assert.ok(!(rem[opt(ya, 'Demoralize').id] || []).some((r) => r.kind === 'assurance'), 'not on another skill');
+  assert.deepStrictEqual(character('swashbuckler').assurance, { medicine: character('swashbuckler').assurance.medicine });
+  assert.deepStrictEqual(C.reminders(null), {});
+});
+
+test('what is not a Pathbuilder export is refused, and feats the data lacks are listed, not dropped', () => {
+  assert.match(C.buildCharacter({ nope: 1 }, getLibs()).error, /Pathbuilder/);
+  const names = character('yaratza').unmatched.map((u) => u.name);
+  assert.ok(names.includes('Knockdown'), names.join(', '));
+});

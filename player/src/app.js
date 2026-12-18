@@ -1,0 +1,1177 @@
+/* Bone Ledger player app: the screen. It loads a character (Pathbuilder JSON or PDF, or a demo), keeps the turn tracker, and
+ * shows every option with what the engine (options.js) says about it right now. The rules live in the shared modules and
+ * in character.js / options.js; this file only wires them to the page and saves to the browser's storage. */
+(function () {
+  const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
+  const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
+  const STORE = 'bone-ledger.player.v1';
+  const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
+  const DATA = '../shared/data/';
+
+  const GROUPS = [
+    { key: 'strike', label: 'Strikes', encounter: true },
+    { key: 'offense', label: 'Offense', encounter: true },
+    { key: 'feat', label: 'Class & feat actions', encounter: true },
+    { key: 'spell', label: 'Spells', encounter: true },
+    { key: 'defense', label: 'Defense', encounter: true },
+    { key: 'move', label: 'Movement', encounter: true },
+    { key: 'reaction', label: 'Reactions & free actions', encounter: true },
+    { key: 'skill', label: 'Skill actions', encounter: true },
+    { key: 'utility', label: 'Other actions', encounter: true },
+    { key: 'exploration', label: 'Exploration & downtime', encounter: false },
+    { key: 'passive', label: 'Passive', encounter: false }
+  ];
+  const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked' };
+  const GLYPH = { 1: '◆', 2: '◆◆', 3: '◆◆◆', reaction: '⟲', free: '◇' };
+  const DEGREE_LABEL = R.DEGREE_LABELS;
+  const HEAD_RE = /^(Critical Success|Success|Failure|Critical Failure|Special|Heightened \([^)]*\)|Heightened|Amp|Craft Requirements|Activate|Effect|Stage \d+|Saving Throw|Onset|Maximum Duration)\b:?\s*/;
+
+  let libsPromise = null;
+  /** The reference lists, fetched once and only when a character is imported. A saved character needs none of them. */
+  function loadLibs() {
+    if (!libsPromise) {
+      const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); });
+      const names = ['actions', 'feats', 'features', 'heritages', 'gear', 'traits'];
+      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json')]))
+        .then((lists) => {
+          const libs = {};
+          names.forEach((n, i) => { libs[n] = ['actions', 'feats', 'features'].includes(n) ? C.pcLibrary(lists[i]) : lists[i]; });
+          libs.spells = lists[names.length];
+          libs.core = lists[names.length + 1];
+          return libs;
+        })
+        .catch((e) => { libsPromise = null; throw e; });
+    }
+    return libsPromise;
+  }
+
+  function readStore() {
+    try { return JSON.parse(localStorage.getItem(STORE)) || null; } catch (e) { return null; }
+  }
+
+  /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
+  const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, compact: false, side: true, log: true, theme: 'bone', owlbearTokens: {},
+    turnBorder: true, sideW: 230, logW: 270 };
+  /* Column widths the dividers may set (px): the side panel and the rolls column. */
+  const WIDTHS = { sideW: [180, 440], logW: [220, 560] };
+
+  /* Colour schemes: Bone Ledger's own, and the GM Aid's six. The colours are in styles.css (:root[data-theme="..."]).
+   * swatch: [background, panel, accent], for the buttons in Settings. */
+  const THEMES = [
+    { id: 'bone', label: 'Bone', swatch: ['#14131a', '#1e1c24', '#c9a45c'] },
+    { id: 'midnight', label: 'Midnight', swatch: ['#141920', '#1c222c', '#4db6c0'] },
+    { id: 'ember', label: 'Ember', swatch: ['#1a1512', '#231c17', '#e0913a'] },
+    { id: 'frost', label: 'Frost', swatch: ['#101820', '#172430', '#6fc3e8'] },
+    { id: 'verdant', label: 'Verdant', swatch: ['#121a15', '#19241d', '#7cc77e'] },
+    { id: 'crimson', label: 'Crimson', swatch: ['#1a1215', '#241a1e', '#d9627a'] },
+    { id: 'parchment', label: 'Parchment', swatch: ['#e9e1d1', '#f6f0e3', '#2f7f86'] }
+  ];
+  function applyTheme(id) {
+    if (typeof document === 'undefined') return;
+    document.documentElement.setAttribute('data-theme', THEMES.some((t) => t.id === id) ? id : 'bone');
+  }
+
+  const ROOT = {
+    data() {
+      const saved = readStore() || {};
+      return {
+        characters: saved.characters || {},
+        trackers: saved.trackers || {},
+        activeId: saved.activeId || null,
+        prefs: Object.assign({}, DEFAULT_PREFS, saved.prefs || {}),
+        settingsOpen: false,
+        dragKey: null,         // the This turn step being dragged
+        dropAt: null,          // where it would land
+        search: '',
+        kindFilter: 'all',     // the Class / Standard / Gear filter beside the search
+        kinds: O.KINDS,
+        themes: THEMES,
+        dc: null,
+        log: [],
+        open: {},
+        undoStack: [],
+        notes: [],
+        message: '',
+        busy: false,
+        condPick: '',
+        castRank: {},          // { spell option id: the slot rank picked on its card }
+        activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
+        targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
+        targetCond: '',
+        targetHp: '',
+        targetStats: O.TARGET_STATS,
+        hpInput: '',
+        demos: [{ key: 'bard', label: 'Bard 5' }, { key: 'ranger', label: 'Ranger 5' }, { key: 'rogue', label: 'Rogue 5' }, { key: 'swashbuckler', label: 'Swashbuckler 5' }],
+        groups: GROUPS,
+        conditionList: O.CONDITION_LIST,
+        untilChoices: O.UNTIL_CHOICES,
+        storeError: '',
+        // The Owlbear link (link.js, owlbear.js): the channel code, how the connection stands, and the room as the
+        // companion last sent it. linkSynced: { token id: the HP that token and this page last agreed on }.
+        linkCode: null,
+        linkState: { state: 'closed', peers: { owlbear: 0, ledger: 0 } },
+        linkPaste: '',
+        linkError: '',
+        room: null,
+        linkSynced: {},
+        linkRelay: LINK_RELAY
+      };
+    },
+    computed: {
+      character() { return this.activeId ? this.characters[this.activeId] || null : null; },
+      tracker() { return this.activeId ? this.trackers[this.activeId] || null : null; },
+      pool() { return O.actionPool(this.tracker ? this.tracker.conditions : []); },
+      actionsLeft() { return this.tracker ? Math.max(0, this.pool.total - this.tracker.turn.actionsUsed) : 0; },
+      pips() {
+        const out = [];
+        if (!this.tracker) return out;
+        for (let i = 0; i < Math.max(this.pool.total, this.tracker.turn.actionsUsed); i++) out.push({ used: i < this.tracker.turn.actionsUsed, extra: i >= this.pool.total - this.pool.extra && i < this.pool.total && this.pool.extra > 0, over: i >= this.pool.total });
+        for (let i = 0; i < this.pool.lost && out.length < 3 + this.pool.extra; i++) out.push({ lost: true });
+        return out;
+      },
+      /** Whether the This turn plan has steps still to do: then the cards and the Hands panel show the turn as it will
+       * stand after them, so what you pick next is seen as the next step. */
+      planPending() { return !!(this.prefs.planTurn && this.tracker && this.plan.some((p) => !p.done)); },
+      /** The plan played out: { steps, end } (O.planTurn). */
+      planResult() {
+        if (!this.character || !this.tracker || !this.prefs.planTurn) return { steps: [], end: this.tracker };
+        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, freeHands: this.prefs.freeHands, picks: this.activityPick });
+      },
+      /** Saved characters an older version built, with no file kept to build them again from. */
+      // (before builds were numbered: one with no class DC was built before weapon groups and class DC came in)
+      staleNames() { return Object.values(this.characters).filter((ch) => !ch.source && (ch.built ? ch.built !== C.BUILD : !('classDc' in ch))).map((ch) => ch.name); },
+      targets() { return (this.tracker && this.tracker.targets) || []; },
+      /** The picked target, or null. */
+      target() { return O.currentTarget(this.tracker); },
+      /* ---------- The Owlbear link ---------- */
+      /** The tokens the GM Aid links to PCs in the room, for picking your own. */
+      pcTokens() { return ((this.room && this.room.tokens) || []).filter((t) => (OB.linkOf(t) || '').startsWith('pc:')); },
+      /** Your token in the room: the one picked in Settings, else the one named like the character. */
+      myToken() {
+        if (!this.room || !this.character) return null;
+        const picked = (this.prefs.owlbearTokens || {})[this.activeId];
+        return OB.myToken(this.room.tokens, this.character, this.room.player && this.room.player.id, picked);
+      },
+      /** What the header and Settings say about the link: { level: 'ok' | 'wait' | 'off', text }. */
+      linkStatus() {
+        if (!this.linkCode) return { level: 'off', text: 'Not linked' };
+        const s = this.linkState;
+        if (s.state !== 'open') return { level: 'wait', text: s.state === 'connecting' ? 'Reaching the relay...' : 'Relay not reachable: trying again' };
+        if (!s.peers.owlbear) return { level: 'wait', text: 'Waiting for Owlbear: open the room with the Bone Ledger extension on' };
+        return { level: 'ok', text: 'Linked to Owlbear' + (this.myToken ? ' · your token: ' + this.myToken.name : ' · no token of yours found') };
+      },
+      /** Changes to HP that go to your token: "<token id>:<current>:<temp>", watched. */
+      hpSignature() {
+        if (!this.myToken || !this.tracker) return '';
+        return this.myToken.id + ':' + this.hpNow + ':' + ((this.tracker.hp && this.tracker.hp.temp) || 0);
+      },
+      /** Where you are in Owlbear's turn order: OB.turnInfo, state null when not linked or not in it. */
+      turn() {
+        if (!this.room || !this.myToken || this.linkStatus.level !== 'ok') return { state: null, current: null, next: null, order: [] };
+        return OB.turnInfo(this.room.tokens, this.myToken.id);
+      },
+      /** Someone else's turn (or yours is next): reactions are what you can use, so they go first and stand out. */
+      reactionTime() { return this.turn.state === 'other' || this.turn.state === 'next'; },
+      /** The card sections, the reactions first while it isn't your turn. */
+      shownSections() {
+        if (!this.reactionTime) return this.sections;
+        const r = this.sections.filter((s) => s.group.key === 'reaction');
+        return r.concat(this.sections.filter((s) => s.group.key !== 'reaction'));
+      },
+      /** The columns, with the widths the dividers set. */
+      layoutStyle() {
+        const cols = [];
+        if (this.prefs.side) cols.push(this.prefs.sideW + 'px', '16px');
+        cols.push('minmax(0, 1fr)');
+        if (this.prefs.log) cols.push('16px', this.prefs.logW + 'px');
+        return { '--cols': cols.join(' ') };
+      },
+      /** Your token's max HP when Owlbear's differs from this page's (the GM Aid keeps its own). */
+      tokenMaxNote() {
+        const hp = this.myToken && OB.tokenHp(this.myToken);
+        return hp && hp.max !== null && hp.max !== this.hpMax ? 'Owlbear shows max ' + hp.max + ' HP' : '';
+      },
+      /** Each Strike activity's Strikes as the grid shows them (after the plan, when there is one): { option id: view }. */
+      activityViews() {
+        const out = {};
+        if (!this.character || !this.shown) return out;
+        for (const o of this.character.options) {
+          const v = O.activityStrikes(o, this.character, this.shown, this.activityPick[o.id]);
+          if (v) out[o.id] = v;
+        }
+        return out;
+      },
+      /** The tracker the cards and the Hands panel show: after the plan, or as it stands. */
+      shown() { return this.planPending ? this.planResult.end : this.tracker; },
+      /** What is in hand; a tracker saved before hands were tracked starts with the default loadout. */
+      held() { return this.shown ? this.shown.held || O.defaultLoadout(this.character) : []; },
+      loadout() { return this.character ? O.loadout(this.character, this.held) : null; },
+      /** The same, as the turn really stands (for doing things, not for showing the next step). */
+      heldNow() { return this.tracker ? this.tracker.held || O.defaultLoadout(this.character) : []; },
+      loadoutNow() { return this.character ? O.loadout(this.character, this.heldNow) : null; },
+      /** Each Strike's damage, with its grip and extras, and the extras' switches: { option id: view }. */
+      strikeViews() { return this.strikeViewsOf(this.shown, this.loadout); },
+      strikeViewsNow() { return this.strikeViewsOf(this.tracker, this.loadoutNow); },
+      /** What each spell draws on (slots, Focus Points, copies), worked out once for all the cards. */
+      /** What the character's other feats say about each card: { optionId: [reminders] }. */
+      reminders() { return this.character ? C.reminders(this.character) : {}; },
+      spellUse() { return this.character && this.tracker ? O.spellUse(this.character, this.tracker.spells) : { tracked: [], byOption: {} }; },
+      /** The castings with something to count, for the Spells panel: [{ name, pools: [{ key, kind, rank, max, used, guess, use }] }]. */
+      spellPanels() {
+        return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
+      },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank } : null; },
+      ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank) : this.ctxNow; },
+      /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
+      handSlots() {
+        const out = [];
+        for (const h of this.loadout ? this.loadout.held : []) for (let i = 0; i < h.hands; i++) out.push({ name: h.name, both: h.hands === 2, kind: h.kind });
+        while (out.length < 2) out.push(null);
+        return out.slice(0, 2);
+      },
+      /** Every weapon and shield with where it is now and what can be done with it. */
+      gearRows() { return this.gearRowsOf(this.loadout, this.shown); },
+      gearRowsNow() { return this.gearRowsOf(this.loadoutNow, this.tracker); },
+      /** Every option as the screen shows it: with a plan, as the next step after it. */
+      cards() {
+        if (!this.character || !this.ctx) return [];
+        return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctx) }));
+      },
+      /** Every option as the turn really stands. */
+      cardsNow() {
+        if (!this.planPending) return this.cards;
+        return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctxNow) }));
+      },
+      counts() {
+        const out = {};
+        for (const g of GROUPS) out[g.key] = { all: 0, open: 0 };
+        for (const c of this.cards) { const n = out[c.o.group] || (out[c.o.group] = { all: 0, open: 0 }); n.all++; if (c.view.status !== 'blocked') n.open++; }
+        if (this.character) out.passive = { all: this.character.passives.length, open: this.character.passives.length };
+        return out;
+      },
+      unlocked() { return this.cards.filter((c) => c.view.status === 'unlocked'); },
+      /** The This turn plan: [{ key, id, actions?, done? }], kept on the tracker so Undo takes plan changes back too. */
+      plan() { return (this.tracker && this.tracker.plan) || []; },
+      /** Each planned step with its card as the turn would stand by then: [{ entry, o, view, c: { o, view } | null }];
+       * a hand change has o.hand and no card. */
+      planned() {
+        return this.planResult.steps.map((s) => ({ entry: s.entry, o: s.o, view: s.view, c: s.o && s.view && !s.o.hand ? { o: s.o, view: s.view } : null }));
+      },
+      /** "2 of 3 actions left planned · 2 attacks (next −10)", and whether the plan asks for more than the turn has. */
+      planSummary() {
+        const left = this.actionsLeft;
+        let n = 0, free = 0;
+        for (const s of this.planned) {
+          if (!s.view) continue;
+          const cost = typeof s.entry.actions === 'number' ? s.entry.actions : s.o.cost;
+          if (typeof cost === 'number') n += cost; else if (cost === 'free' && !s.o.swap) free++;   // a Swap's second half is no free action of its own
+        }
+        const end = this.planResult.end, attacks = end && this.tracker ? end.turn.attacks - this.tracker.turn.attacks : 0;
+        const done = this.plan.filter((p) => p.done).length;
+        const bits = [n + ' of ' + left + ' action' + (left === 1 ? '' : 's') + ' left planned'];
+        if (free) bits.push(free + ' free');
+        if (attacks) bits.push(attacks + ' attack' + (attacks === 1 ? '' : 's') + ' planned, ' + end.turn.attacks + ' this turn in all (next ' + this.signed(O.mapPenalty(end.turn, false)) + ')');
+        if (done) bits.push(done + ' done');
+        if (n > left) bits.push('more than you have');
+        return { over: n > left, text: bits.join(' · ') };
+      },
+      /** The cards dimmed for this encounter (right-click): a Set of option ids. */
+      dimmed() { return new Set((this.tracker && this.tracker.dimmed) || []); },
+      dimmedCount() { return this.character ? this.character.options.concat(this.character.passives).filter((o) => this.dimmed.has(o.id)).length : 0; },
+      hpNow() { return this.tracker && this.tracker.hp ? this.tracker.hp.current : this.hpMax; },
+      /** The sections on screen, for the view, the search and the kind filter. Dimmed cards go to the end of their section. */
+      sections() {
+        const q = this.search.trim().toLowerCase();
+        const kind = this.kindFilter;
+        const match = (o) => (kind === 'all' || O.kindOf(o) === kind)
+          && (!q || o.name.toLowerCase().includes(q) || o.traits.some((t) => t.includes(q)) || (o.source || '').toLowerCase().includes(q));
+        const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
+        const view = this.prefs.view;
+        const out = [];
+        for (const g of GROUPS) {
+          if (view === 'now' && !g.encounter) continue;
+          if (view !== 'now' && view !== 'all' && view !== g.key) continue;
+          if (g.key === 'passive') {
+            const list = this.character ? this.character.passives.filter(match).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
+            if (list.length) out.push({ group: g, cards: dimLast(list), hidden: 0 });
+            continue;
+          }
+          let list = this.cards.filter((c) => c.o.group === g.key && match(c.o));
+          if (view === 'now') list = O.rank(list);
+          const hide = this.prefs.hideBlocked && !q;
+          const hidden = hide ? list.filter((c) => c.view.status === 'blocked').length : 0;
+          if (hide) list = list.filter((c) => c.view.status !== 'blocked');
+          if (list.length || hidden) out.push({ group: g, cards: dimLast(list), hidden });
+        }
+        return out;
+      },
+      states() { return this.character ? O.statesFor(this.character) : []; },
+      conditionMods() { return this.tracker ? this.tracker.conditions : []; },
+      /** AC, saves and Perception with conditions and the raised shield. */
+      defenses() {
+        if (!this.character) return null;
+        const s = this.character.sheet, conds = this.conditionMods;
+        const adj = (base, target, extra) => {
+          const res = R.resolveModifiers(R.conditionModifiers(conds, target).concat(extra || []));
+          return { value: base + res.total, delta: res.total, mods: res.modifiers.filter((m) => m.applied).map((m) => m.label + ' ' + (m.value > 0 ? '+' : '') + m.value).join(', ') };
+        };
+        const sh = this.loadoutNow && this.loadoutNow.shield;
+        const shield = this.tracker && this.tracker.states.shieldRaised && sh ? [{ label: sh.name + ' raised', type: 'circumstance', value: sh.ac }] : [];
+        return {
+          ac: adj(s.ac, R.acTarget(), shield),
+          fortitude: adj(s.saves.fortitude, R.saveTarget('fortitude')),
+          reflex: adj(s.saves.reflex, R.saveTarget('reflex')),
+          will: adj(s.saves.will, R.saveTarget('will')),
+          perception: adj(s.perception.mod, R.perceptionTarget())
+        };
+      },
+      hpMax() {
+        if (!this.character) return 0;
+        return Math.max(1, this.character.sheet.hp - R.drainedHpLoss(this.conditionMods, this.character.level));
+      },
+      characterList() { return Object.values(this.characters).sort((a, b) => a.name.localeCompare(b.name)); },
+      mapLine() {
+        if (!this.tracker) return '';
+        const n = this.tracker.turn.attacks;
+        return n === 0 ? 'No attacks yet' : n + ' attack' + (n === 1 ? '' : 's') + ' made · next ' + O.mapPenalty(this.tracker.turn, false) + ' (agile ' + O.mapPenalty(this.tracker.turn, true) + ')';
+      }
+    },
+    watch: {
+      prefs: { deep: true, handler() { this.save(); } },
+      'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
+      /* Your turn, or next: the tab's title says so too, for when the Bone Ledger is behind Owlbear. */
+      'turn.state': {
+        immediate: true,
+        handler(s) {
+          if (typeof document === 'undefined') return;
+          document.title = (s === 'mine' ? '▶ Your turn · ' : s === 'next' ? '◆ Up next · ' : '') + 'Bone Ledger';
+        }
+      },
+      /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
+      activeId() { this.linkSynced = {}; this.$nextTick(() => this.syncFromRoom()); },
+      /* HP changed here (typed, a new day, undo): onto your token, unless it is what the token already holds. */
+      hpSignature(sig) {
+        if (!sig || !this.linker) return;
+        const tok = this.myToken, last = this.linkSynced[tok.id];
+        if (!last) return;                                  // not agreed yet: the room's next message does that
+        const mine = { current: this.hpNow, temp: (this.tracker.hp && this.tracker.hp.temp) || 0 };
+        if (mine.current === last.current && mine.temp === last.temp) return;
+        if (this.linker.send(Object.assign({ type: 'hp', tokenId: tok.id }, mine))) this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: mine });
+      }
+    },
+    mounted() {
+      this.rebuildOld();
+      this.startLink();
+      document.addEventListener('click', () => { this.settingsOpen = false; });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') this.settingsOpen = false;
+        if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
+      });
+    },
+    methods: {
+      glyph(cost) { return GLYPH[cost] || ''; },
+      statusLabel(s) { return STATUS_LABEL[s]; },
+      signed(n) { return (n >= 0 ? '+' : '') + n; },
+      cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; },
+      conditionLabel(c) { return O.conditionLabel(c); },
+      conditionTip(key) { const c = O.CONDITION_LIST.find((x) => x.key === key); return c ? c.tip : ''; },
+      traitTip(t) { return (this.character && this.character.traitInfo && this.character.traitInfo[t]) || ''; },
+      /** Rules text in paragraphs, with "Critical Success", "Heightened (+1)" and the like picked out. */
+      paragraphs(text) {
+        return String(text || '').split(/\n+/).map((p) => p.trim()).filter(Boolean).map((p) => {
+          if (/\|/.test(p) && p.split('|').length > 2) return { table: true, body: p };
+          const m = HEAD_RE.exec(p);
+          return m ? { head: m[1], body: p.slice(m[0].length) } : { body: p };
+        });
+      },
+      strikeViewsOf(tr, lo) {
+        const out = {};
+        if (!this.character || !tr) return out;
+        for (const o of this.character.options) if (o.strike) out[o.id] = O.strikeView(o, this.character, tr, lo);
+        return out;
+      },
+      gearRowsOf(lo, tr) {
+        if (!lo) return [];
+        const dropped = (tr && tr.dropped) || [];
+        return lo.items.map((it) => {
+          const h = lo.held.find((x) => x.id === it.id);
+          const tag = it.buckler ? 'strapped to the arm' : it.kind === 'shield' ? '1 hand' : it.hold === 2 ? '2 hands' : it.strike === 2 ? '1 hand, fired with 2' : it.twoHand ? '1 or 2 hands (d' + it.twoHand + ')' : '1 hand';
+          return Object.assign({}, it, { tag, held: h ? h.hands : null, dropped: dropped.includes(it.id) });
+        });
+      },
+      /** A Strike's view on a card: the This turn step's own (its grip and extras then), or the grid's. */
+      svOf(o, view) { return (view && view.sv) || this.strikeViews[o.id]; },
+      /** "2d6+4 bludgeoning + 3 precision": the weapon's damage with its grip and the extras switched on. */
+      damageText(o, view) {
+        const v = o.strike && this.svOf(o, view);
+        return v ? v.damage.map((d) => d.formula + ' ' + (d.precision ? 'precision' : d.type) + (d.single ? ' (not doubled)' : '')).join(' + ') : '';
+      },
+      /** "In both hands" on a Strike card whose weapon is gripped in two for bigger dice. */
+      gripNote(o, view) {
+        const lo = (view && view.lo) || this.loadout;
+        const h = o.strike && o.strike.hands && o.strike.hands.twoHand && lo && lo.held.find((x) => x.id === o.id);
+        return h ? (h.hands === 2 ? 'In both hands: d' + o.strike.hands.twoHand + ' dice' : 'In one hand; both hands for d' + o.strike.hands.twoHand) : '';
+      },
+      /** "vs the target's Will DC" on a skill action's card, with a note for the ones the GM rolls in secret. */
+      versus(o) {
+        const a = O.skillAction(o);
+        return a ? 'vs ' + O.versusText(a) + (a.secret ? ' · usually rolled in secret by the GM' : '') : '';
+      },
+      degreeChoices() { return O.DEGREES.map((d) => ({ key: d, label: DEGREE_LABEL[d] })); },
+      spellLine(o) {
+        const s = o.spell, bits = [];
+        if (s.range) bits.push('Range ' + s.range);
+        if (s.area) bits.push('Area ' + s.area);
+        if (s.target) bits.push('Targets ' + s.target);
+        if (s.duration) bits.push('Duration ' + s.duration);
+        if (s.save) bits.push((s.save.basic ? 'basic ' : '') + this.cap(s.save.statistic) + (Number.isFinite(s.dc) ? ' DC ' + s.dc : ''));
+        return bits.join(' · ');
+      },
+      spellDamage(o) {
+        const at = this.castRank[o.id];
+        let d = o.spell && Array.isArray(o.spell.damage) ? o.spell.damage : [];
+        if (at && o.spell.base && at !== Number(o.spell.rank)) d = SP.damageAt(o.spell.base, at);    // heightened in a higher slot
+        return d.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
+      },
+      /** "Rank 1 slots 2/3", "Focus Points 0/1", "Once a day: cast" for a spell card. */
+      spellCount(v) {
+        if (!v.spell) return '';
+        const s = v.spell, n = s.left + '/' + s.max;
+        return s.kind === 'slots' ? 'Rank ' + s.rank + ' slots ' + n + (s.guess ? ' (a guess: set it in the Spells panel)' : '')
+          : s.kind === 'focus' ? 'Focus Points ' + n
+          : s.max > 1 ? 'Prepared ' + s.max + ' times · ' + s.left + ' left' : s.left ? 'Once a day · not cast yet' : 'Once a day · cast';
+      },
+      /** The slot ranks a spontaneous caster could cast this spell with: its own, then higher ones (signature spells). */
+      castRanks(o) {
+        const info = this.spellUse.byOption[o.id];
+        return info && info.kind === 'slots' && info.pools.length > 1 ? info.pools.map((p) => p.rank) : [];
+      },
+      setCastRank(o, r) { this.castRank = Object.assign({}, this.castRank, { [o.id]: Number(r) === Number(o.spell.rank) ? undefined : Number(r) }); },
+
+      /* ---------- Saving ---------- */
+      save() {
+        try {
+          localStorage.setItem(STORE, JSON.stringify({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs }));
+          this.storeError = '';
+        } catch (e) { this.storeError = 'Could not save in this browser (' + e.name + '). Export your characters before closing.'; }
+      },
+      setTracker(tr) {
+        this.undoStack.push(JSON.parse(JSON.stringify(this.tracker)));
+        if (this.undoStack.length > 60) this.undoStack.shift();
+        this.trackers = Object.assign({}, this.trackers, { [this.activeId]: tr });
+        this.save();
+      },
+      undo() {
+        if (!this.undoStack.length || !this.activeId) return;
+        this.trackers = Object.assign({}, this.trackers, { [this.activeId]: this.undoStack.pop() });
+        this.save();
+        this.flash('Undone.');
+      },
+      flash(msg) { this.message = msg; clearTimeout(this._flash); this._flash = setTimeout(() => { this.message = ''; }, 4000); },
+
+      /* ---------- Loading characters ---------- */
+      addFromJson(json, label) { return this.addCharacter((libs) => C.buildCharacter(json, libs), label, { json }); },
+      /* make(libs) builds the character from a JSON or a PDF's lines, or returns { error }. source ({ json } or
+       * { pdf: lines }) is kept with it, so a newer version of the app can build it again. */
+      async addCharacter(make, label, source) {
+        this.busy = true;
+        try {
+          const libs = await loadLibs();
+          const ch = make(libs);
+          if (ch.error) { this.flash(ch.error); return; }
+          ch.importedAt = new Date().toISOString();
+          if (source) ch.source = source;
+          const old = this.trackers[ch.id];
+          const tr = old || Object.assign(O.freshTracker(ch), { hp: { current: ch.sheet.hp, temp: 0 } });
+          this.characters = Object.assign({}, this.characters, { [ch.id]: ch });
+          this.trackers = Object.assign({}, this.trackers, { [ch.id]: tr });
+          this.activeId = ch.id;
+          this.undoStack = [];
+          this.log = [];
+          this.save();
+          this.flash((old ? 'Updated ' : 'Loaded ') + ch.name + (label ? ' from ' + label : '') + ': ' + ch.options.length + ' options.');
+        } catch (e) {
+          this.flash('Could not load the rules data (' + e.message + '). Open the page through `npm run serve`, not as a file.');
+        } finally { this.busy = false; }
+      },
+      async importFile(ev) {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
+        if (!file) return;
+        if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+          // Read first, so a PDF the reader cannot handle says so in its own words.
+          let lines;
+          this.busy = true;
+          try { lines = await window.PF2EPdfText.extractLinesAsync(await file.arrayBuffer()); }
+          catch (e) { this.flash(e.message); return; }
+          finally { this.busy = false; }
+          await this.addCharacter((libs) => C.characterFromPdf(lines, libs), file.name, { pdf: lines });
+          return;
+        }
+        try { await this.addFromJson(JSON.parse(await file.text()), file.name); }
+        catch (e) { this.flash('That file is not JSON: ' + e.message); }
+      },
+      async loadDemo(key) {
+        if (!key) return;
+        try { await this.addFromJson(await (await fetch('data/examples/' + key + '.json')).json(), 'the demo'); }
+        catch (e) { this.flash('Could not load the demo: ' + e.message); }
+      },
+      /** Saved characters built by an older version of character.js, built again from the file they came from; their
+       * turn state stays. Ones saved before the file was kept are listed (staleNames) to import again. */
+      async rebuildOld() {
+        const old = Object.values(this.characters).filter((ch) => ch.built !== C.BUILD && ch.source);
+        if (!old.length) return;
+        let libs;
+        try { libs = await loadLibs(); } catch (e) { return; }
+        const chars = Object.assign({}, this.characters);
+        for (const ch of old) {
+          try {
+            const n = ch.source.json ? C.buildCharacter(ch.source.json, libs) : C.characterFromPdf(ch.source.pdf, libs);
+            if (n.error || n.id !== ch.id) continue;
+            chars[ch.id] = Object.assign(n, { importedAt: ch.importedAt, source: ch.source });
+          } catch (e) { /* keep the old build */ }
+        }
+        this.characters = chars;
+        this.save();
+      },
+      pick(id) { this.activeId = id; this.undoStack = []; this.log = []; this.notes = []; this.save(); },
+      removeCharacter() {
+        if (!this.character || !confirm('Remove ' + this.character.name + ' from this browser? Its turn state goes too.')) return;
+        const chars = Object.assign({}, this.characters), trs = Object.assign({}, this.trackers);
+        delete chars[this.activeId]; delete trs[this.activeId];
+        this.characters = chars; this.trackers = trs;
+        this.activeId = Object.keys(chars)[0] || null;
+        this.save();
+      },
+      exportAll() {
+        const blob = new Blob([JSON.stringify({ app: 'bone-ledger-player', v: 1, characters: this.characters, trackers: this.trackers }, null, 1)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'bone-ledger-characters.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      },
+
+      /* ---------- This turn: the planned turn ---------- */
+      /** Whether a card's action button plans the step: planning on, and not a reaction, which happens on someone
+       * else's turn. Free actions are planned like the rest. */
+      plansIt(o) { return !!this.prefs.planTurn && o.cost !== 'reaction'; },
+      /** A card's action button. step: the This turn step the card is a copy of (then it does it); else it plans the
+       * step or, with planning off (or a reaction), does it. Doing it is always as the turn really stands. */
+      act(card, actions, opts, step) {
+        const now = this.cardsNow.find((x) => x.o.id === card.o.id) || card;
+        if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key })); return; }
+        if (this.plansIt(card.o)) { this.addStep({ id: card.o.id, actions }, card.o.name); return; }
+        this.use(now, actions, opts);
+      },
+      planWith(fn) { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.plan = fn(tr.plan || []); this.setTracker(tr); },
+      /** step: { id, actions? } for an option, { hand } for a change of what is held. */
+      addStep(step, name) {
+        const s = Object.assign({ key: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, step);
+        if (s.actions === undefined) delete s.actions;
+        this.planWith((p) => p.concat(s));
+        this.flash(name + ' added to This turn.');
+      },
+      /** A planned hand change, done from its step in the bar. */
+      runHandStep(entry) {
+        const row = this.gearRowsNow.find((r) => r.id === entry.hand.id);
+        if (row) this.changeHands(entry.hand.what, row, entry.hand.hands, { now: true, planKey: entry.key });
+      },
+      moveStep(entry, to) { this.planWith((p) => O.movePlanned(p, entry.key, to)); },
+      removeStep(entry) { this.planWith((p) => p.filter((x) => x.key !== entry.key)); },
+      clearPlan(doneOnly) { this.planWith((p) => (doneOnly ? p.filter((x) => !x.done) : [])); },
+      dragStart(entry, ev) {
+        this.dragKey = entry.key;
+        if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', entry.key); }
+      },
+      dropOn(i) {
+        const key = this.dragKey;
+        this.dragKey = null; this.dropAt = null;
+        if (key) this.moveStep({ key }, i);
+      },
+      isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
+      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens }); },
+      /* ---------- Column dividers (as in the GM Aid): drag, arrow keys, double-click for the default ---------- */
+      setWidth(key, px) {
+        const [lo, hi] = WIDTHS[key];
+        this.prefs[key] = Math.round(Math.max(lo, Math.min(hi, px)));
+      },
+      startResize(key, event) {
+        if (event.button !== undefined && event.button !== 0) return;
+        event.preventDefault();
+        const x0 = event.clientX, base = this.prefs[key], sign = key === 'sideW' ? 1 : -1;   // the rolls column grows leftwards
+        const move = (e) => this.setWidth(key, base + sign * (e.clientX - x0));
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          document.body.classList.remove('resizing');
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        document.body.classList.add('resizing');
+      },
+      nudgeWidth(key, dir) { this.setWidth(key, this.prefs[key] + dir * 16 * (key === 'sideW' ? 1 : -1)); },
+      resetWidth(key) { this.prefs[key] = DEFAULT_PREFS[key]; },
+      themeSwatch(t) {
+        const [bg, panel, accent] = t.swatch;
+        return { background: 'linear-gradient(135deg, ' + bg + ' 0 40%, ' + panel + ' 40% 68%, ' + accent + ' 68%)' };
+      },
+
+      /* ---------- Dimmed cards: the ones not wanted this encounter ---------- */
+      isDimmed(id) { return this.dimmed.has(id); },
+      /** A card's right-click: dims it, or brings it back. Shift+right-click keeps the browser's own menu. */
+      dimMenu(ev, o) {
+        if (ev.shiftKey || !this.tracker) return;
+        ev.preventDefault();
+        this.setTracker(O.toggleDim(this.tracker, o.id));
+        this.flash(this.dimmed.has(o.id) ? o.name + ' dimmed for this encounter (right-click it again to bring it back).' : o.name + ' is back.');
+      },
+      undimAll() { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.dimmed = []; this.setTracker(tr); },
+
+      /* ---------- The turn ---------- */
+      /* ---------- Strike activities ---------- */
+      /** A card's activity Strikes: its This turn step's own, or the grid's. */
+      actView(c) { return (c.view && c.view.act) || this.activityViews[c.o.id] || null; },
+      /** A weapon picked for Strike i on an activity's card (all of them, unless it is one with each weapon). */
+      setActWeapon(c, i, id) {
+        const v = this.actView(c);
+        const ws = v.strikes.map((s) => s.weapon.id);
+        if (v.activity.eachWeapon) ws[i] = id; else ws.fill(id);
+        this.activityPick = Object.assign({}, this.activityPick, { [c.o.id]: Object.assign({}, this.activityPick[c.o.id], { weapons: ws }) });
+      },
+      setActTargets(o, n) {
+        this.activityPick = Object.assign({}, this.activityPick, { [o.id]: Object.assign({}, this.activityPick[o.id], { targets: Math.max(1, Math.min(12, parseInt(n, 10) || 1)) }) });
+      },
+      damageLine(damage) { return (damage || []).map((d) => d.formula + ' ' + (d.precision ? 'precision' : d.type)).join(' + '); },
+      /** An activity made: its actions and attacks spent, then each Strike rolled in the log with its own damage, and
+       * what the activity adds on a hit, a critical hit or a failure. */
+      useActivity(card, av, actions, opts) {
+        const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
+        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd });
+        if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
+        const counts = av.mapAdd;
+        this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
+        for (const s of av.strikes) {
+          const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice);
+          Object.assign(e, { damage: s.damage, attack: true, activityId: o.id, strikeName: s.weapon.name });
+          if (e.degree) this.attackResult(e, s.weapon, e.degree);
+          tr = O.afterStrike(tr, ch, s.weapon, this.loadoutNow, e.degree ? ['success', 'criticalSuccess'].includes(e.degree) : null);
+        }
+        this.setTracker(tr);
+      },
+
+      /** opts.fixed: a result taken instead of rolling (Assurance). opts.planKey: the This turn step it does. */
+      use(card, actions, opts) {
+        const o = card.o;
+        // A Strike activity rolls its Strikes, as the turn really stands, with the weapons picked on the card.
+        const av = O.activityStrikes(o, this.character, this.tracker, this.activityPick[o.id]);
+        if (av && av.strikes.length) { this.useActivity(card, av, actions, opts); return; }
+        let roll = null;
+        if (card.view.roll) roll = this.rollCheck(o.name, card.view.roll, o, false, opts && opts.fixed);
+        const castRank = this.castRank[o.id];
+        let tr = O.use(this.tracker, o, actions, { character: this.character, castRank });
+        if (o.strike) {
+          // The damage as it was for this attack goes with the log entry, so Damage there still has a Finisher's dice after
+          // the switch goes off. Extras that last until a hit go only when the DC says it hit.
+          if (roll) Object.assign(roll, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true });
+          tr = O.afterStrike(tr, this.character, o, this.loadoutNow, roll && roll.degree ? ['success', 'criticalSuccess'].includes(roll.degree) : null);
+        }
+        // A spell attack: the damage at the rank it was cast, for the log's buttons.
+        if (roll && O.isSpellAttack(o)) Object.assign(roll, { spellId: o.id, damage: O.spellEntries(o, castRank), attack: true });
+        if (roll && roll.attack && roll.degree) this.attackResult(roll, o, roll.degree);
+        // A skill action: what the result does, and on the player what it does to them.
+        const act = O.skillAction(o);
+        if (act && roll) {
+          roll.skillAction = act.id;
+          if (roll.degree) tr = this.resolve(roll, act, roll.degree, tr);
+        }
+        if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
+        this.setTracker(tr);
+        const s = card.view.spell;
+        const spent = !s ? '' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : ' · cast for the day';
+        if (!roll) {
+          const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent });
+          // A save spell: what each of the target's results does, and its damage to roll once for every target.
+          const save = O.saveResults(o);
+          if (save) {
+            const damage = O.spellEntries(o, castRank);
+            Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent) });
+            // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
+            if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
+          }
+        } else if (spent) roll.sub += spent;
+      },
+      /** An attack's result on its log entry: from the DC, or picked when the GM says how it went. */
+      attackResult(e, o, degree) {
+        const out = O.attackOutcome(o, degree, this.character);
+        const act = e.activityId && this.optionOf(e.activityId);
+        e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), hit: out.hit, crit: out.crit, spec: out.spec || null,
+          activity: act ? O.activityOutcome(act, degree, this.character) : [] };
+      },
+      /** Assurance's result for a card's skill, or null. */
+      assuranceFor(o) {
+        const a = this.character && this.character.assurance;
+        return a && o.skill && Number.isFinite(a[o.skill]) ? a[o.skill] : null;
+      },
+      /** A card's reminders; Assurance's only where its button can't show (a PDF that doesn't give the skill's rank). */
+      cardReminders(c) {
+        const list = this.reminders[c.o.id] || [];
+        return list.filter((r) => r.kind !== 'assurance' || !(c.view.roll && this.assuranceFor(c.o)));
+      },
+      optionOf(id) { return this.character && (this.character.options.find((x) => x.id === id) || null); },
+      /** No DC was typed: the GM says hit or miss. A hit spends what lasts until one (a ranger's precision edge). */
+      pickAttack(e, degree) {
+        const o = this.optionOf(e.strikeId || e.spellId);
+        if (!o || e.outcome) return;
+        this.attackResult(e, o, degree);
+        if (e.outcome.hit && o.strike && !e.rollOnly) { const tr = O.afterHit(this.tracker, this.character, o, this.loadoutNow); if (tr !== this.tracker) this.setTracker(tr); }
+      },
+      attackChoices() { return O.DEGREES.map((d) => ({ key: d, label: O.ATTACK_LABEL[d] })); },
+      /** A spell attack's damage from its log entry, doubled on a critical hit. */
+      spellAttackDamage(e, crit) {
+        const r = O.rollSpellDamage(e.damage, crit, Dice);
+        this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r), total: r.total, damage: true });
+      },
+      /** A save spell's damage, rolled once: each of the target's results then shows what it takes. */
+      rollSaveDamage(e) {
+        const r = O.rollSpellDamage(e.damage, false, Dice);
+        e.rolled = { total: r.total, text: this.piecesText(r), persistent: r.persistent };
+        e.save.results.forEach((res) => { res.after = O.damageAfterSave(r, res, e.save.onSuccess); });
+      },
+      piecesText(r) {
+        return r.pieces.map((p) => p.formula + ' ' + p.type + (p.rolls ? ' [' + p.rolls + ']' : '')).join(' + ')
+          + (r.persistent.length ? ' · then ' + r.persistent.map((p) => p.formula + ' persistent ' + p.type).join(' + ') : '');
+      },
+      afterText(a) {
+        if (!a) return '';
+        const pers = a.persistent.map((p) => (p.half ? 'half of ' : '') + p.formula + ' persistent ' + p.type);
+        if (!a.total && !pers.length) return 'no damage';
+        return (a.total || !pers.length ? a.total + ' damage' : '') + (pers.length ? (a.total ? ', then ' : '') + pers.join(' + ') : '');
+      },
+      /** A pip in the Spells panel: a full one spends it, a spent one gives it back. */
+      tapPool(p, i) { this.setTracker(O.adjustSpell(this.tracker, p.use, i < p.max - p.used ? 1 : -1)); },
+      resizePool(p, by) { this.setTracker(O.resizePool(this.tracker, p.use, by)); },
+      refocus() {
+        const res = O.refocus(this.tracker, this.character);
+        if (res.error) { this.flash(res.error); return; }
+        this.setTracker(res.tracker);
+        this.addLog({ title: 'Refocus', sub: '10 minutes · 1 Focus Point back' });
+      },
+      rollOnly(card) {
+        if (!card.view.roll) return;
+        const e = this.rollCheck(card.o.name, card.view.roll, card.o, true);
+        if (card.o.strike) Object.assign(e, { damage: this.svOf(card.o, card.view).damage, attack: true });
+        if (O.isSpellAttack(card.o)) Object.assign(e, { spellId: card.o.id, damage: O.spellEntries(card.o, this.castRank[card.o.id]), attack: true });
+        if (e.attack) { e.rollOnly = true; if (e.degree) this.attackResult(e, card.o, e.degree); }
+        const act = O.skillAction(card.o);
+        // Roll only: the outcome is told, but nothing is put on the player.
+        if (act) { e.skillAction = act.id; e.rollOnly = true; if (e.degree) this.resolve(e, act, e.degree, null); }
+      },
+      /** Puts a skill action's outcome on its log entry; with a tracker, also what it does to the player, and returns
+       * the tracker with that on. */
+      resolve(e, act, degree, tr) {
+        const out = O.outcomeOf(act, degree, this.character.name);
+        let applied = [], onTarget = [];
+        if (tr && out.self.length) { const res = O.applyOutcome(tr, out); tr = res.tracker; applied = res.applied; }
+        // and what it does to the target it was rolled against
+        if (tr && e.targetId) { const res = O.applyToTarget(tr, e.targetId, act, degree); tr = res.tracker; onTarget = res.applied; }
+        e.outcome = { label: DEGREE_LABEL[degree], text: out.text, applied, onTarget, notApplied: !tr && (out.self.length > 0 || O.targetEffects(act, degree).length > 0), damage: out.damage };
+        return tr;
+      },
+      /** The GM says how it went (no DC typed): pick the degree on the log entry. */
+      pickOutcome(e, degree) {
+        const a = window.PF2ESkillActions.ACTIONS.find((x) => x.id === e.skillAction);
+        if (!a || e.outcome) return;
+        if (e.rollOnly) { this.resolve(e, a, degree, null); return; }
+        const tr = this.resolve(e, a, degree, this.tracker);
+        if (tr !== this.tracker) this.setTracker(tr);
+      },
+      rollOutcomeDamage(e) {
+        const d = e.outcome.damage, r = Dice.roll(d.formula);
+        this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']', total: r.total, damage: true });
+      },
+      /* End turn is optional: New turn ends the turn first when it has not been. Pressing it when your turn ends is what
+       * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
+      endTurn() {
+        const end = O.endTurn(this.tracker);
+        this.notes = end.notes;
+        this.setTracker(end.tracker);
+        this.addLog({ title: 'Turn ended', sub: end.notes.join(' ') || 'Waiting for your next turn', divider: true });
+      },
+      newTurn() {
+        const next = O.newTurn(this.tracker, this.character);
+        // What was done last turn comes off the bar; steps not done yet stay, as the plan for this one.
+        if (next.tracker.plan) next.tracker.plan = next.tracker.plan.filter((p) => !p.done);
+        this.notes = next.notes;
+        this.setTracker(next.tracker);
+        this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (next.notes.length ? ' · ' + next.notes.join(' ') : ''), divider: true });
+      },
+      endEncounter() { this.notes = []; this.setTracker(O.endEncounter(this.tracker, this.character)); this.addLog({ title: 'Encounter over', divider: true }); },
+      newDay() {
+        const tr = O.newDay(this.tracker);
+        tr.hp = { current: this.hpMax, temp: 0 };
+        this.notes = [];
+        this.setTracker(tr);
+        this.castRank = {};
+        this.addLog({ title: 'New day', sub: 'Uses, spell slots and Focus Points back, HP to full', divider: true });
+      },
+      /** A spent pip clicked: the action back, and the attack with it when the last thing used was an attack. */
+      giveBackAction() { const tr = O.giveBackAction(this.tracker, this.character); if (tr !== this.tracker) this.setTracker(tr); },
+      /** The − and + by the attack count: put it right by hand (an attack made outside the app, or one taken back). */
+      adjustAttacks(by) {
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.turn.attacks = Math.max(0, (tr.turn.attacks || 0) + by);
+        this.setTracker(tr);
+      },
+      toggleReaction() { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.turn.reactionUsed = !tr.turn.reactionUsed; this.setTracker(tr); },
+
+      /* ---------- Conditions and states ---------- */
+      addCond() {
+        if (!this.condPick) return;
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        const existing = tr.conditions.find((c) => c.key === this.condPick);
+        const def = O.CONDITION_LIST.find((c) => c.key === this.condPick);
+        tr.conditions = existing && def.valued ? O.setConditionValue(tr.conditions, existing.key, existing.value + 1) : O.addCondition(tr.conditions, this.condPick, 1);
+        this.condPick = '';
+        this.setTracker(tr);
+      },
+      bumpCond(c, d) {
+        const def = O.CONDITION_LIST.find((x) => x.key === c.key);
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.conditions = def && def.valued ? O.setConditionValue(tr.conditions, c.key, (c.value || 1) + d) : d < 0 ? O.removeCondition(tr.conditions, c.key) : tr.conditions;
+        this.setTracker(tr);
+      },
+      /** A condition's timer, from the picker on its row. "Your next turn" counts from whether it is your turn now. */
+      setUntil(c, choice) {
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        const keep = c.until && c.until.from;
+        tr.conditions = O.setUntil(tr.conditions, c.key, O.untilFor(choice, O.isMyTurn(this.tracker), keep));
+        this.setTracker(tr);
+      },
+      untilText(u) { return O.untilText(u); },
+      dropCond(c) { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.conditions = O.removeCondition(tr.conditions, c.key); this.setTracker(tr); },
+      toggleState(key) {
+        if (key === 'shieldRaised' && !this.tracker.states.shieldRaised && !this.loadoutNow.shield) {
+          this.flash(this.loadoutNow.buckler ? 'Your buckler hand is holding a weapon: free it to raise the buckler.' : 'Draw your shield first (Hands panel).');
+          return;
+        }
+        const tr = JSON.parse(JSON.stringify(this.tracker)); tr.states[key] = !tr.states[key]; this.setTracker(tr);
+      },
+
+      /* ---------- Hands ---------- */
+      /** Runs a loadout change (O.draw, stow, drop, regrip) and logs it, or says why it can't be done. With This turn on,
+       * the Hands panel's buttons plan it instead (opts.now: do it, from its step in the bar, which opts.planKey names). */
+      changeHands(what, row, hands, opts) {
+        const free = this.prefs.freeHands;
+        if (this.prefs.planTurn && !(opts && opts.now)) {
+          const hand = { what, id: row.id };
+          if (hands !== undefined) hand.hands = hands;
+          this.addStep({ hand }, O.handOption(this.shown, this.character, hand, free).name);
+          return;
+        }
+        let res = O.handChange(this.tracker, this.character, { what, id: row.id, hands }, free);
+        // A planned Draw with no hand free, and a Stow planned straight after it: a Swap, done as one.
+        const plan = this.plan, at = opts && opts.planKey ? plan.findIndex((p) => p.key === opts.planKey) : -1;
+        const next = at >= 0 ? plan[at + 1] : null;
+        let partner = null;
+        if (res.error && what === 'draw' && !free && next && next.hand && !next.done && next.hand.what === 'stow') {
+          const sw = O.swapHands(this.tracker, this.character, { id: row.id, hands }, next.hand.id, false);
+          if (!sw.error) { res = sw; partner = this.gearRowsNow.find((r) => r.id === next.hand.id); }
+        }
+        if (res.error) { this.flash(res.error); return; }
+        const doneKeys = [opts && opts.planKey, partner && next.key].filter(Boolean);
+        if (doneKeys.length) res.tracker.plan = (res.tracker.plan || []).map((p) => (doneKeys.includes(p.key) ? Object.assign({}, p, { done: true }) : p));
+        this.setTracker(res.tracker);
+        if (partner) { this.addLog({ title: 'Swapped: stowed ' + partner.name + ', drew ' + row.name, sub: 'Interact ◆ (one action for both)' }); return; }
+        const spent = what === 'drop' || (what === 'regrip' && hands < row.held) ? 'Release ◇' : free ? 'no action' : res.swap ? 'Swap: no more actions (one Interact with the ' + (what === 'draw' ? 'Stow' : 'Draw') + ' before)' : 'Interact ◆';
+        const verb = { draw: row.dropped ? 'Picked up' : 'Drew', stow: 'Stowed', drop: 'Let go of', regrip: hands === 2 ? 'Gripped in both hands:' : 'Took a hand off' }[what];
+        this.addLog({ title: verb + ' ' + row.name, sub: spent });
+      },
+
+      /* ---------- Hit points ---------- */
+      /** The hit points box. kind: a button's (Damage, Heal, Temp), which takes the number typed whatever its sign; none
+       * (Enter): what was typed says, as O.parseHp reads it ("-7", "+5", "30", "t5"). */
+      applyHp(kind) {
+        const typed = String(this.hpInput || '').trim();
+        let change;
+        if (kind) { const m = /(\d+)/.exec(typed); change = m ? { kind, n: Number(m[1]) } : null; }
+        else change = O.parseHp(typed);
+        if (!change) { if (typed) this.flash('Type -7 for damage, +5 to heal, 30 to set it, or t5 for temporary HP.'); return; }
+        const n = change.n;
+        if (change.kind !== 'set' && n <= 0) return;
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        const before = tr.hp ? tr.hp.current : this.hpMax;
+        tr.hp = O.applyHp(tr.hp, this.hpMax, change.kind, n);
+        this.hpInput = '';
+        this.setTracker(tr);
+        const title = { damage: 'Took ' + n + ' damage', heal: 'Healed ' + n, temp: n + ' temporary HP', set: 'HP set to ' + tr.hp.current + ' (was ' + before + ')' }[change.kind];
+        this.addLog({ title, sub: 'HP ' + tr.hp.current + '/' + this.hpMax + (tr.hp.temp ? ' (+' + tr.hp.temp + ' temp)' : '') + (tr.hp.current === 0 ? ' · down: dying' : '') });
+      },
+      hpClass() {
+        const f = this.hpNow / this.hpMax;   // no hp kept yet: at full
+        return f <= 0 ? 'down' : f <= 0.25 ? 'low' : f <= 0.5 ? 'mid' : 'high';
+      },
+
+      /* ---------- The Owlbear link ----------
+       * The companion extension in the Owlbear room sends the room's GM Aid tokens through the relay; this page turns
+       * the creatures into live targets and keeps your HP and your token's in step, both ways. The link comes in the
+       * address (#link=<code>, from the companion's Open Bone Ledger) or pasted in Settings, and is kept in this browser. */
+      startLink() {
+        const fromAddress = LK.codeFrom(window.location.hash);
+        if (fromAddress) {
+          try { localStorage.setItem(LINK_STORE, JSON.stringify({ code: fromAddress })); } catch (e) { /* this session only */ }
+          history.replaceState(null, '', window.location.pathname + window.location.search);   // not shared by copying the address
+        }
+        let code = fromAddress;
+        if (!code) { try { code = (JSON.parse(localStorage.getItem(LINK_STORE)) || {}).code || null; } catch (e) { code = null; } }
+        if (code) this.connectLink(code);
+      },
+      connectLink(code) {
+        if (this.linker) this.linker.close();
+        this.linker = null;
+        this.linkCode = code;
+        this.linkError = '';
+        this.linkSynced = {};
+        if (!LINK_RELAY) { this.linkError = 'The Owlbear link is not set up on this site yet (no relay address in link-config.js).'; return; }
+        this.linker = LK.connect({ relay: LINK_RELAY, code, role: 'ledger',
+          onStatus: (s) => {
+            const came = s.peers.owlbear && !this.linkState.peers.owlbear;
+            this.linkState = s;
+            if (s.state === 'open' && came) this.linker && this.linker.send({ type: 'hello' });
+          },
+          onMessage: (m) => this.onLinkMessage(m) });
+      },
+      linkFromPaste() {
+        const code = LK.codeFrom(this.linkPaste);
+        if (!code) { this.flash('That is not a Bone Ledger link: copy it from the Bone Ledger button in Owlbear.'); return; }
+        try { localStorage.setItem(LINK_STORE, JSON.stringify({ code })); } catch (e) { /* this session only */ }
+        this.linkPaste = '';
+        this.connectLink(code);
+      },
+      unlink() {
+        if (this.linker) this.linker.close();
+        this.linker = null;
+        this.linkCode = null;
+        this.room = null;
+        this.linkSynced = {};
+        this.linkState = { state: 'closed', peers: { owlbear: 0, ledger: 0 } };
+        try { localStorage.removeItem(LINK_STORE); } catch (e) { /* nothing kept */ }
+        if (this.tracker && this.targets.some((t) => t.live)) this.writeTracker(OB.mergeLive(this.tracker, []));
+      },
+      onLinkMessage(m) {
+        if (m.type === 'room' && Array.isArray(m.tokens)) { this.room = { player: m.player || null, tokens: m.tokens }; this.syncFromRoom(); }
+        else if (m.type === 'hp-result') this.linkError = m.ok ? '' : String(m.message || 'Owlbear did not take the HP change.');
+      },
+      /** A change that came from the room: saved, but not on the undo list (undoing it would only fight the GM). */
+      writeTracker(tr) {
+        this.trackers = Object.assign({}, this.trackers, { [this.activeId]: tr });
+        this.save();
+      },
+      /** The room's latest: live targets in, and your token's HP if it changed there (the GM's damage, or a player
+       * editing the bubble). The first time a token is seen its HP counts, since the GM Aid keeps the table's. */
+      syncFromRoom() {
+        if (!this.room || !this.tracker) return;
+        let tr = OB.mergeLive(this.tracker, OB.liveTargets(this.room.tokens));
+        const tok = this.myToken, hp = tok && OB.tokenHp(tok);
+        let log = null;
+        if (hp && hp.current !== null) {
+          const last = this.linkSynced[tok.id];
+          const mine = { current: this.hpNow, temp: (this.tracker.hp && this.tracker.hp.temp) || 0 };
+          const theirs = { current: hp.current, temp: hp.temp };
+          if (!last || last.current !== theirs.current || last.temp !== theirs.temp) {
+            if (mine.current !== theirs.current || mine.temp !== theirs.temp) {
+              tr = Object.assign({}, tr, { hp: theirs });
+              log = { title: last ? 'HP changed in Owlbear' : 'HP from Owlbear', sub: 'HP ' + mine.current + ' → ' + theirs.current + (theirs.temp ? ' (+' + theirs.temp + ' temp)' : '') + ' · ' + tok.name };
+            }
+            this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: theirs });
+          }
+        }
+        if (JSON.stringify(tr) !== JSON.stringify(this.tracker)) this.writeTracker(tr);
+        if (log) this.addLog(log);
+      },
+      /** Settings: which token is yours ('' for the one named like the character). */
+      setMyToken(id) {
+        const map = Object.assign({}, this.prefs.owlbearTokens || {});
+        if (id) map[this.activeId] = id; else delete map[this.activeId];
+        this.prefs.owlbearTokens = map;
+        this.linkSynced = {};
+        this.syncFromRoom();
+      },
+
+      /* ---------- Rolls ---------- */
+      /* fixed: Assurance's result, taken instead of a roll; no die, so no natural 20 or 1, and no modifiers. */
+      /* twice: a fortune effect's two d20s, the higher one used (Avenge Ally). */
+      rollCheck(title, roll, o, rollOnly, fixed, twice) {
+        const pair = !fixed && twice ? [Dice.d20(), Dice.d20()] : null;
+        const natural = fixed ? null : pair ? Math.max(pair[0], pair[1]) : Dice.d20();
+        const total = fixed || natural + roll.bonus;
+        const against = this.dcFor(o);
+        const dc = against ? against.dc : NaN;
+        const degree = Number.isFinite(dc) && dc > 0 ? R.degreeOfSuccess(total, dc, natural) : null;
+        const mods = roll.mods.filter((m) => m.applied).map((m) => m.label + ' ' + this.signed(m.value)).join(', ');
+        const how = fixed ? 'Assurance: ' + fixed + ', no roll and no other bonuses or penalties'
+          : (pair ? 'd20 ' + pair[0] + ' and ' + pair[1] + ', the higher ' + natural : 'd20 ' + natural) + ' ' + this.signed(roll.bonus) + (mods ? ' (' + mods + ')' : '');
+        const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (rollOnly ? ' · not spent' : ''),
+          total, natural, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '', dc: degree ? dc : null, strikeId: o && o.strike ? o.id : null,
+          vsText: degree && against.label ? (against.name + ' ' + against.label) : '' };
+        // Rolled with a target picked: what the result does is put on that target.
+        if (this.target && !this.manualDc() && !rollOnly) Object.assign(entry, { targetId: this.target.id, targetName: this.target.name });
+        return this.addLog(entry);
+      },
+
+      /* ---------- Targets ---------- */
+      manualDc() { const n = Number(this.dc); return Number.isFinite(n) && n > 0 && this.dc !== '' && this.dc !== null ? n : null; },
+      /** The DC a roll with option o is made against: the DC typed at the top, else the picked target's for it (its AC
+       * for an attack, its Reflex DC for a Trip...). { dc, name, label } or null. */
+      dcFor(o) {
+        const typed = this.manualDc();
+        if (typed) return { dc: typed, name: '', label: '' };
+        const d = O.targetDc(this.target, O.vsOf(o));
+        return d ? { dc: d.dc, name: this.target.name, label: d.label } : null;
+      },
+      /** A card's line about its target: "vs Ogre AC 13 (17, off-guard, frightened 2): hit on 7+, critical on 17+". */
+      targetLine(c) {
+        if (!this.target || this.manualDc()) return '';
+        const av = this.actView(c);
+        const o = av && av.strikes.length ? av.strikes[0].weapon : c.o;
+        const bonus = av && av.strikes.length ? av.strikes[0].bonus : c.view.roll ? c.view.roll.bonus : null;
+        const d = O.targetDc(this.target, O.vsOf(o));
+        if (!d || bonus === null) return '';
+        const n = O.needed(bonus, d.dc), at = (x) => (x >= 21 ? 'only a 20' : x + '+');
+        const word = O.vsOf(o) === 'ac' ? ['hit', 'critical'] : ['success', 'critical'];
+        return 'vs ' + this.target.name + ' ' + d.label + ' ' + d.dc + (d.mods.length ? ' (' + d.base + ', ' + d.mods.map((m) => m.label.toLowerCase()).join(', ') + ')' : '')
+          + ': ' + word[0] + ' on ' + at(n.hit) + ', ' + word[1] + ' on ' + at(n.crit);
+      },
+      /** A target's number in its panel: { text, lowered, tip }. */
+      targetStat(t, s) {
+        if (t[s.key] === null || t[s.key] === undefined) return { text: s.label + ' ?', lowered: false, tip: 'Not known yet: edit the target to add it' };
+        if (s.key === 'ac') { const d = O.targetDc(t, 'ac'); return { text: 'AC ' + d.dc, lowered: d.dc !== d.base, tip: d.mods.map((m) => m.label + ' ' + this.signed(m.value)).join(', ') || 'AC ' + d.base }; }
+        const sv = O.targetSave(t, s.key) || { bonus: t[s.key], mods: [] };
+        return { text: s.label + ' ' + this.signed(sv.bonus), lowered: sv.bonus !== t[s.key], tip: (sv.mods.map((m) => m.label + ' ' + this.signed(m.value)).join(', ') || s.label + ' ' + this.signed(t[s.key])) + ' · DC ' + (10 + sv.bonus) };
+      },
+      openTargetForm(t) {
+        this.targetForm = t ? Object.assign({}, t) : { name: 'Enemy ' + (this.targets.length + 1), ac: '', fortitude: '', reflex: '', will: '', perception: '', maxHp: '' };
+      },
+      saveTargetForm() {
+        const f = this.targetForm;
+        if (!f) return;
+        if (f.id) {
+          const t = this.targets.find((x) => x.id === f.id);
+          const patch = { name: f.name, maxHp: f.maxHp };
+          for (const s of O.TARGET_STATS) patch[s.key] = f[s.key];
+          // a new maximum with no damage taken yet: full HP
+          if (t && (t.hp === null || t.hp === t.maxHp)) patch.hp = f.maxHp;
+          this.setTracker(O.updateTarget(this.tracker, f.id, patch));
+        } else this.setTracker(O.addTarget(this.tracker, f));
+        this.targetForm = null;
+      },
+      pickTarget(id) { this.setTracker(O.pickTarget(this.tracker, id)); },
+      dropTarget(t) { this.setTracker(O.removeTarget(this.tracker, t.id)); },
+      addTargetCond(t) {
+        if (!this.targetCond) return;
+        const key = this.targetCond, def = O.CONDITION_LIST.find((c) => c.key === key);
+        this.targetCond = '';
+        this.setTracker(O.targetConditions(this.tracker, t.id, (c) => { const had = c.find((x) => x.key === key); return had && def.valued ? O.setConditionValue(c, key, had.value + 1) : had ? c : O.addCondition(c, key, 1); }));
+      },
+      bumpTargetCond(t, c, d) {
+        const def = O.CONDITION_LIST.find((x) => x.key === c.key);
+        this.setTracker(O.targetConditions(this.tracker, t.id, (list) => (def && def.valued && d > 0 ? O.setConditionValue(list, c.key, (c.value || 1) + 1) : def && def.valued ? O.setConditionValue(list, c.key, (c.value || 1) - 1) : O.removeCondition(list, c.key))));
+      },
+      dropTargetCond(t, c) { this.setTracker(O.targetConditions(this.tracker, t.id, (list) => O.removeCondition(list, c.key))); },
+      targetTurnEnded(t) {
+        const r = O.targetTurnEnded(this.tracker, t.id);
+        if (r.tracker !== this.tracker) this.setTracker(r.tracker);
+        this.flash(t.name + "'s turn ended" + (r.note ? ': ' + r.note + '.' : '.'));
+      },
+      /** Damage (or healing, kind 'heal') to a target: from its HP box, or a damage roll in the log. */
+      hurtTarget(t, amount, kind, e) {
+        const n = parseInt(amount, 10);
+        if (!t || !Number.isFinite(n) || n <= 0) return;
+        if (t.live) { this.flash(t.name + "'s HP is kept by the GM: tell them " + n + (kind === 'heal' ? ' healing.' : ' damage.')); return; }
+        const r = O.hurtTarget(this.tracker, t.id, kind === 'heal' ? -n : n);
+        if (r.before === null) { this.flash(t.name + ' has no HP set: edit it to add them.'); return; }
+        this.setTracker(r.tracker);
+        this.targetHp = '';
+        if (e) e.appliedTo = t.name;
+        this.addLog({ title: t.name + (kind === 'heal' ? ' healed ' : ' takes ') + n, sub: 'HP ' + r.before + ' → ' + r.after + (r.after === 0 ? ' (down)' : '') });
+      },
+      /** A save spell's target rolls its save, with its modifier and conditions, against the spell's DC. */
+      rollTargetSave(e) {
+        const t = this.target, sv = t && O.targetSave(t, e.save.statistic);
+        if (!sv || !Number.isFinite(e.save.dc)) return;
+        const natural = Dice.d20(), total = natural + sv.bonus;
+        e.targetRoll = { name: t.name, id: t.id, natural, total, bonus: sv.bonus, degree: R.degreeOfSuccess(total, e.save.dc, natural) };
+      },
+      /* A critical hit's specialization effect, put on the target from its log entry: the one it was rolled against, else
+       * the picked one. A button, not done by itself: what gives the effect may only cover some weapons. */
+      specTarget(e) { return this.targets.find((t) => t.id === e.targetId) || this.target || null; },
+      specEffect(e) { return e.outcome && e.outcome.spec && !e.rollOnly ? O.critSpecEffect(e.outcome.spec.group, this.character) : null; },
+      /** The target's Fortitude against your class DC; a failure puts the effect on. */
+      rollSpecSave(e) {
+        const t = this.specTarget(e), fx = this.specEffect(e), sv = t && fx && O.targetSave(t, fx.save);
+        if (!sv || !fx.dc) return;
+        const natural = Dice.d20(), total = natural + sv.bonus, degree = R.degreeOfSuccess(total, fx.dc, natural);
+        const roll = t.name + ' rolled ' + total + ' (d20 ' + natural + ' ' + this.signed(sv.bonus) + ') vs DC ' + fx.dc + ': ' + DEGREE_LABEL[degree];
+        this.applySpec(e, degree, roll);
+      },
+      applySpec(e, saveDegree, roll) {
+        const t = this.specTarget(e);
+        if (!t) return;
+        const r = O.applyCritSpec(this.tracker, t.id, e.outcome.spec.group, this.character, saveDegree);
+        if (r.tracker !== this.tracker) this.setTracker(r.tracker);
+        e.specDone = (roll ? roll + '. ' : '') + (r.resisted ? 'Nothing happens.' : r.applied.length ? 'On ' + t.name + ' now: ' + r.applied.join(', ') : t.name + ' already has it.');
+      },
+      saveRowFor(e) { return e.targetRoll ? e.save.results.find((r) => r.degree === e.targetRoll.degree) : null; },
+      /** Damage for a Strike: its damage now (from the card), or as it was at the attack (entries, from the log). */
+      rollStrikeDamage(o, crit, entries) {
+        const target = R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType });
+        const res = R.resolveModifiers(R.conditionModifiers(this.conditionMods, target));
+        const out = R.rollWeaponDamage({ entries: entries || this.strikeViews[o.id].damage, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, dice: Dice });
+        const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
+        this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : ''), total: out.total, damage: true });
+      },
+      /** Damage or Crit on an attack in the log: the damage the Strike had when it was made. */
+      damageFromLog(e, crit) {
+        const o = this.character && this.character.options.find((x) => x.id === e.strikeId);
+        if (o) this.rollStrikeDamage(o, crit, e.damage);
+      },
+      toggleExtra(x) {
+        if (x.auto) { this.flash(x.label.replace(/ \+.*$/, '') + ' is on ' + x.auto + ': it follows the state, not a switch.'); return; }
+        this.setTracker(O.toggleExtra(this.tracker, this.character, x.id));
+      },
+      /** Puts an entry at the top of the log and returns it as the log holds it, so later changes to it show. */
+      addLog(entry) {
+        this.log.unshift(Object.assign({ id: Date.now() + Math.random(), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, entry));
+        if (this.log.length > 80) this.log.pop();
+        return this.log[0];
+      },
+      toggle(id) { this.open = Object.assign({}, this.open, { [id]: !this.open[id] }); }
+    }
+  };
+  const app = Vue.createApp(ROOT);
+
+  /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
+   * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
+   * the step. */
+  const ROOT_DATA = ['open', 'castRank', 'prefs', 'activityPick'];
+  const forwarded = { computed: {}, methods: {} };
+  for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
+  for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };
+  delete forwarded.methods.act;
+  app.component('option-card', {
+    template: '#option-card',
+    props: { c: { type: Object, required: true }, step: { type: Object, default: null } },
+    computed: Object.assign({}, forwarded.computed, {
+      /** The grid's action button plans the step (only off the bar). */
+      planning() { return !this.step && this.$root.plansIt(this.c.o); }
+    }),
+    methods: Object.assign({}, forwarded.methods, {
+      act(actions, opts) { this.$root.act(this.c, actions, opts, this.step); },
+      actTitle(t) { return this.planning ? 'Add it to This turn' : t; }
+    })
+  });
+  app.mount('#app');
+})();

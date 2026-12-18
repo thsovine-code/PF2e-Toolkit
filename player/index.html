@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Everything comes from this folder and the shared one next to it; nothing from the internet. 'unsafe-eval' is only
+     for Vue, which compiles the template below inside the page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
+<title>Bone Ledger</title>
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+<div id="app" v-cloak>
+
+  <header class="top">
+    <div class="brand">Bone Ledger</div>
+    <div class="who" v-if="character">
+      <h1>{{ character.name }}</h1>
+      <div class="sub">{{ character.className }} {{ character.level }}<span v-if="character.ancestry"> &middot; {{ character.ancestry }}</span><span v-if="character.heritage"> ({{ character.heritage }})</span><span v-if="character.fromPdf"> &middot; from a PDF</span></div>
+    </div>
+    <div class="stats" v-if="character && defenses">
+      <div class="stat hp" :class="hpClass()" title="Hit points" v-if="!prefs.side">
+        <span class="k">HP</span>
+        <span class="v">{{ tracker.hp ? tracker.hp.current : hpMax }}<small>/{{ hpMax }}</small><em v-if="tracker.hp && tracker.hp.temp"> +{{ tracker.hp.temp }}</em></span>
+      </div>
+      <div class="stat" :class="{ up: defenses.ac.delta > 0, down: defenses.ac.delta < 0 }" :title="defenses.ac.mods || 'Armor Class'">
+        <span class="k">AC</span><span class="v">{{ defenses.ac.value }}</span>
+      </div>
+      <button v-for="s in ['fortitude','reflex','will','perception']" :key="s" class="stat roll" :class="{ up: defenses[s].delta > 0, down: defenses[s].delta < 0 }"
+        :title="'Roll ' + cap(s) + (defenses[s].mods ? ' (' + defenses[s].mods + ')' : '')"
+        @click="rollCheck(cap(s) + (s === 'perception' ? '' : ' save'), { bonus: defenses[s].value, mods: [], skill: null })">
+        <span class="k">{{ s === 'perception' ? 'Perc' : s.slice(0, 4) }}</span><span class="v">{{ signed(defenses[s].value) }}</span>
+      </button>
+    </div>
+    <div class="menu">
+      <select v-if="characterList.length > 1" :value="activeId" @change="pick($event.target.value)" title="Switch character">
+        <option v-for="c in characterList" :key="c.id" :value="c.id">{{ c.name }}</option>
+      </select>
+      <label class="btn gold" :class="{ busy }">{{ busy ? 'Loading...' : 'Import' }}<input type="file" accept=".json,application/json,.pdf" @change="importFile" hidden></label>
+      <select class="demo" @change="loadDemo($event.target.value); $event.target.value = ''" title="Load a demo character">
+        <option value="">Demo...</option>
+        <option v-for="d in demos" :key="d.key" :value="d.key">{{ d.label }}</option>
+      </select>
+      <button class="btn" v-if="characterList.length" @click="exportAll" title="Save every character and its state to a file">Export</button>
+      <button class="btn ghost" v-if="character" @click="removeCharacter" title="Remove this character from this browser">&times;</button>
+      <button class="link-chip" v-if="linkCode" :class="linkStatus.level" @click.stop="settingsOpen = true" :title="linkStatus.text">&#9679; Owlbear</button>
+      <div class="settings-wrap">
+        <button class="btn" :class="{ on: settingsOpen }" @click.stop="settingsOpen = !settingsOpen" title="Layout and how the app works" aria-haspopup="true" :aria-expanded="settingsOpen">&#9881; Settings</button>
+        <div class="settings" v-if="settingsOpen" @click.stop role="dialog" aria-label="Settings">
+          <h4>Your turn</h4>
+          <label class="check"><input type="checkbox" v-model="prefs.planTurn"> Plan the turn in a <b>This turn</b> bar</label>
+          <p class="hint">The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.</p>
+          <label class="check"><input type="checkbox" v-model="prefs.freeHands"> Changing what's in your hands costs no actions</label>
+          <h4>Cards</h4>
+          <label class="check"><input type="checkbox" v-model="prefs.hideBlocked"> Hide what I can't use</label>
+          <label class="check"><input type="checkbox" v-model="prefs.reminders"> Reminders from my feats</label>
+          <label class="check"><input type="checkbox" v-model="prefs.traits"> Traits</label>
+          <label class="check"><input type="checkbox" v-model="prefs.showText"> Rules text open on every card</label>
+          <label class="check"><input type="checkbox" v-model="prefs.compact"> Compact cards</label>
+          <h4>Layout</h4>
+          <label class="check"><input type="checkbox" v-model="prefs.side"> Side panel (hit points, hands, spells, conditions)</label>
+          <label class="check"><input type="checkbox" v-model="prefs.log"> Rolls column</label>
+          <h4>Colours</h4>
+          <div class="swatch-grid" role="group" aria-label="Colour scheme">
+            <button type="button" v-for="t in themes" :key="t.id" class="swatch-btn" :class="{ active: prefs.theme === t.id }" :aria-pressed="prefs.theme === t.id" @click="prefs.theme = t.id">
+              <span class="swatch" :style="themeSwatch(t)" aria-hidden="true"></span><span>{{ t.label }}</span>
+            </button>
+          </div>
+          <h4>Owlbear Rodeo</h4>
+          <template v-if="linkCode">
+            <p class="link-status" :class="linkStatus.level">{{ linkStatus.text }}</p>
+            <label class="pick-token" v-if="character && pcTokens.length">Your token
+              <select :value="(prefs.owlbearTokens || {})[activeId] || ''" @change="setMyToken($event.target.value)">
+                <option value="">The one named {{ character.name }}</option>
+                <option v-for="t in pcTokens" :key="t.id" :value="t.id">{{ t.name }}</option>
+              </select>
+            </label>
+            <p class="hint">The GM Aid's enemies on the map are your targets, and your HP and your token's stay the same both ways. Owlbear's turn order shows at the top: your reactions come first while it isn't your turn.</p>
+            <label class="check"><input type="checkbox" v-model="prefs.turnBorder"> Border round the page: yellow when you're up next, white on your turn</label>
+            <button class="btn small ghost" @click="unlink">Unlink</button>
+          </template>
+          <template v-else>
+            <p class="hint">In Owlbear, click the Bone Ledger extension's button, then <b>Open Bone Ledger</b>. Or paste the link it shows:</p>
+            <div class="link-paste">
+              <input v-model="linkPaste" placeholder="Bone Ledger link" @keydown.enter="linkFromPaste" aria-label="Bone Ledger link from Owlbear">
+              <button class="btn small" @click="linkFromPaste">Link</button>
+            </div>
+          </template>
+          <p class="link-error" v-if="linkError">{{ linkError }}</p>
+          <button class="btn small ghost" @click="resetPrefs">Back to the defaults</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <p class="store-error" v-if="storeError">{{ storeError }}</p>
+  <p class="store-error stale" v-if="staleNames.length">Imported with an older version: {{ staleNames.join(', ') }}. Import {{ staleNames.length === 1 ? 'its' : 'their' }} Pathbuilder file again (or load the demo again) to get what was added since (weapon groups for critical specialization, class DC, Assurance). Your turn state stays.</p>
+
+  <section class="welcome" v-if="!character">
+    <h2>A ledger of everything you can do</h2>
+    <p>Import a character exported from Pathbuilder 2e, as JSON (Menu &rarr; Export JSON) or as a PDF stat block, or try a demo. The app reads your feats, features, weapons and spells, then shows every option you have, and works out live which ones you can use this turn and why. A JSON knows a little more than a PDF (your full feat list and shield), so use it when you can.</p>
+    <div class="welcome-actions">
+      <label class="btn gold big">Import JSON or PDF<input type="file" accept=".json,application/json,.pdf,application/pdf" @change="importFile" hidden></label>
+      <button class="btn big" v-for="d in demos" :key="d.key" @click="loadDemo(d.key)" :disabled="busy">{{ d.label }}</button>
+    </div>
+  </section>
+
+  <template v-else>
+    <!-- Owlbear's turn order (linked): a border round the page when you're next (yellow) or it's your turn (white). -->
+    <div class="turn-frame" v-if="prefs.turnBorder && (turn.state === 'mine' || turn.state === 'next')" :class="turn.state" aria-hidden="true"></div>
+    <section class="turnbar">
+      <div class="turn-alert" v-if="turn.state" :class="turn.state" role="status" aria-live="polite">
+        <template v-if="turn.state === 'mine'">
+          <b>Your turn</b>
+          <button class="mini-btn primary" v-if="tracker.turn.ended" @click="newTurn" title="Starts your turn here: actions back, start-of-turn effects">Start my turn</button>
+        </template>
+        <template v-else-if="turn.state === 'next'"><b>You're up next</b><span>{{ turn.current.name }} is going</span></template>
+        <template v-else><b>{{ turn.current.name }}'s turn</b><span>{{ tracker.turn.reactionUsed ? 'Reaction used' : 'Reaction ready' }}</span></template>
+      </div>
+      <div class="round">Round {{ tracker.round || 1 }}</div>
+      <div class="pips" title="Actions this turn. Click a spent one to give it back.">
+        <span v-for="(p, i) in pips" :key="i" class="pip" :class="{ used: p.used, lost: p.lost, extra: p.extra, over: p.over }" @click="p.used && giveBackAction()">{{ p.lost ? '×' : '◆' }}</span>
+        <span class="pip reaction" :class="{ used: tracker.turn.reactionUsed, lost: !pool.reactions }" title="Reaction. Click to mark it used or give it back." @click="toggleReaction">&#x27f2;</span>
+      </div>
+      <div class="map" :class="{ hot: tracker.turn.attacks > 0 }">
+        <span>{{ mapLine }}</span>
+        <button class="mini" v-if="tracker.turn.attacks > 0" @click="adjustAttacks(-1)" title="One attack fewer (taken back, or not made)">&minus;</button>
+        <button class="mini" @click="adjustAttacks(1)" title="One attack more (made outside the app)">+</button>
+      </div>
+      <label class="dc target-pick" v-if="targets.length" title="Rolls are made against this target's AC or DC, unless a DC is typed">Target
+        <select :value="tracker.targetId || ''" @change="pickTarget($event.target.value)">
+          <option value="">None</option>
+          <option v-for="t in targets" :key="t.id" :value="t.id">{{ t.name }}{{ t.hp === 0 ? ' (down)' : '' }}</option>
+        </select>
+      </label>
+      <label class="dc" :title="target ? 'Leave empty to use ' + target.name + '\'s AC or DC for each roll' : 'The DC for the next rolls'">DC <input type="number" v-model.number="dc" min="0" :placeholder="target ? 'target' : '-'"></label>
+      <div class="turn-buttons">
+        <button class="btn ghost" @click="undo" :disabled="!undoStack.length" title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn" @click="endTurn" :disabled="tracker.turn.ended" :title="tracker.turn.ended ? 'Your turn has ended: press New turn when it comes round' : 'Your turn is over: frightened drops, and effects that last until your turn ends stop'">{{ tracker.turn.ended ? 'Turn ended' : 'End turn' }}</button>
+        <button class="btn gold" @click="newTurn" title="Starts your next turn (and ends this one first, if you haven't)">New turn</button>
+        <button class="btn" @click="endEncounter" title="Per-minute uses come back, panache and rage end">End encounter</button>
+        <button class="btn" @click="newDay" title="Daily preparations: every use back, HP to full">New day</button>
+      </div>
+      <ul class="notes" v-if="notes.length || pool.notes.length">
+        <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
+        <li v-for="(n, i) in pool.notes" :key="'p' + i" class="pool">{{ n }}</li>
+      </ul>
+    </section>
+
+    <div class="layout" :class="{ 'no-side': !prefs.side, 'no-log': !prefs.log }" :style="layoutStyle">
+      <aside class="side" v-if="prefs.side">
+        <section class="panel hp-panel">
+          <h4>Hit points</h4>
+          <div class="hp-big" :class="hpClass()">
+            <span class="cur">{{ hpNow }}</span><span class="max">/ {{ hpMax }}</span>
+            <span class="temp" v-if="tracker.hp && tracker.hp.temp" title="Temporary HP: damage comes off these first">+{{ tracker.hp.temp }} temp</span>
+          </div>
+          <div class="hp-bar" aria-hidden="true"><span :style="{ width: Math.round(100 * Math.min(1, hpNow / hpMax)) + '%' }"></span></div>
+          <div class="hp-row">
+            <input type="text" inputmode="text" autocomplete="off" v-model="hpInput" placeholder="-7  +5  30  t5" @keydown.enter="applyHp()"
+              title="-7: take 7 damage · +5: heal 5 · 30: set it to 30 · t5: 5 temporary HP. Enter to apply.">
+            <button class="btn small danger" @click="applyHp('damage')">Damage</button>
+            <button class="btn small" @click="applyHp('heal')">Heal</button>
+            <button class="btn small ghost" @click="applyHp('temp')" title="Temporary HP (the higher amount stays)">Temp</button>
+          </div>
+          <p class="quiet hp-help">Type <b>-7</b> for damage, <b>+5</b> to heal, <b>30</b> to set it, <b>t5</b> for temporary HP, then Enter.</p>
+          <p class="quiet hp-link" v-if="myToken && linkStatus.level === 'ok'">On your token in Owlbear ({{ myToken.name }}) too.{{ tokenMaxNote ? ' ' + tokenMaxNote + '.' : '' }}</p>
+          <p class="link-error" v-if="linkError && myToken">{{ linkError }}</p>
+        </section>
+
+        <div id="targets-left"></div>   <!-- Targets go here when the rolls column is off -->
+
+        <section class="panel hands" v-if="loadout && loadout.items.length">
+          <h4>Hands<span class="after-plan" v-if="planPending"> &middot; after your plan</span></h4>
+          <p class="quiet strap" v-if="prefs.planTurn">The buttons add a step to This turn.</p>
+          <div class="hand-slots">
+            <div v-for="(s, i) in handSlots" :key="i" class="hand" :class="{ empty: !s, both: s && s.both, shield: s && s.kind === 'shield' }">
+              <span class="hlabel">{{ i === 0 ? 'Hand 1' : 'Hand 2' }}</span>
+              <span class="hname">{{ s ? s.name : 'Free' }}</span>
+            </div>
+          </div>
+          <p class="quiet strap" v-if="loadout.buckler">{{ loadout.buckler.name }} strapped on{{ loadout.shield ? ': ready to raise' : ': free that hand to raise it' }}</p>
+          <ul class="gear">
+            <li v-for="g in gearRows" :key="g.id" :class="{ held: g.held !== null, dropped: g.dropped }">
+              <div class="gline">
+                <span class="gname">{{ g.name }}</span>
+                <span class="gtag">{{ g.dropped ? 'on the ground' : g.tag }}</span>
+              </div>
+              <div class="gbtns">
+                <template v-if="g.held !== null">
+                  <button v-if="g.twoHand && g.held === 1" class="mini-btn" @click="changeHands('regrip', g, 2)" title="Add your other hand: Interact">Both hands {{ prefs.freeHands ? '' : '◆' }}</button>
+                  <button v-if="g.twoHand && g.held === 2" class="mini-btn" @click="changeHands('regrip', g, 1)" title="Take a hand off: Release, a free action">One hand ◇</button>
+                  <button v-if="!g.buckler" class="mini-btn" @click="changeHands('stow', g)" title="Put it away: Interact">Stow {{ prefs.freeHands ? '' : '◆' }}</button>
+                  <button v-if="!g.buckler" class="mini-btn" @click="changeHands('drop', g)" title="Let go of it: Release, a free action">Drop ◇</button>
+                  <button v-else class="mini-btn" @click="changeHands('stow', g)" title="Take the buckler off: Interact">Unstrap {{ prefs.freeHands ? '' : '◆' }}</button>
+                </template>
+                <template v-else>
+                  <button class="mini-btn" @click="changeHands('draw', g, g.hold)" :title="(g.dropped ? 'Pick it up' : 'Draw it') + ': Interact'">{{ g.dropped ? 'Pick up' : g.buckler ? 'Strap on' : 'Draw' }} {{ prefs.freeHands ? '' : '◆' }}</button>
+                  <button v-if="g.twoHand" class="mini-btn" @click="changeHands('draw', g, 2)" title="Draw it in both hands: Interact">In both {{ prefs.freeHands ? '' : '◆' }}</button>
+                </template>
+              </div>
+            </li>
+          </ul>
+          <label class="check small"><input type="checkbox" v-model="prefs.freeHands"> Change without spending actions</label>
+        </section>
+
+        <section class="panel spells-panel" v-if="spellPanels.length">
+          <h4>Spells</h4>
+          <div v-for="en in spellPanels" :key="en.name" class="spell-entry">
+            <div class="ename">{{ en.name }}</div>
+            <div v-for="p in en.pools" :key="p.key" class="pool">
+              <span class="plabel">{{ p.kind === 'focus' ? 'Focus' : 'Rank ' + p.rank }}</span>
+              <span class="pips">
+                <button v-for="i in p.max" :key="i" class="spip" :class="{ spent: i - 1 >= p.max - p.used, focus: p.kind === 'focus' }"
+                  @click="tapPool(p, i - 1)" :title="i - 1 >= p.max - p.used ? 'Spent: click to get it back' : 'Click to spend one'"></button>
+                <span v-if="!p.max" class="quiet">none</span>
+              </span>
+              <span class="pcount">{{ p.max - p.used }}/{{ p.max }}</span>
+              <span class="resize" v-if="p.guess || p.kind === 'focus'">
+                <button class="mini" @click="resizePool(p, -1)" title="One fewer">&minus;</button><button class="mini" @click="resizePool(p, 1)" title="One more">+</button>
+              </span>
+            </div>
+            <p class="quiet" v-if="en.pools.some(p => p.guess)">Pathbuilder gave no slot count: set it with &minus; and +.</p>
+          </div>
+          <button class="btn small ghost" v-if="spellPanels.some(en => en.pools.some(p => p.kind === 'focus'))" @click="refocus" title="10 minutes: one Focus Point back">Refocus</button>
+        </section>
+
+        <section class="panel">
+          <h4>Conditions</h4>
+          <div class="cond-add">
+            <select v-model="condPick" @change="addCond">
+              <option value="">Add a condition...</option>
+              <option v-for="c in conditionList" :key="c.key" :value="c.key" :title="c.tip">{{ c.label }}</option>
+            </select>
+          </div>
+          <ul class="conds">
+            <li v-for="c in tracker.conditions" :key="c.key" :class="{ auto: c.auto }" :title="conditionTip(c.key)">
+              <span class="cname">{{ conditionLabel(c) }}<span class="until" v-if="c.until">{{ c.until.from ? c.until.from + ', ' : '' }}{{ untilText(c.until) }}</span></span>
+              <select class="timer" :class="{ on: c.until }" @change="setUntil(c, $event.target.value); $event.target.value = '-'" title="How long it lasts: it comes off by itself when the time is up" aria-label="How long it lasts">
+                <option value="-" selected hidden>&#9201;</option>
+                <option v-for="u in untilChoices" :key="u.key" :value="u.key">{{ u.label }}</option>
+              </select>
+              <button class="mini" @click="bumpCond(c, -1)" title="Lower, or take off">&minus;</button>
+              <button class="mini" v-if="conditionList.find(x => x.key === c.key)?.valued" @click="bumpCond(c, 1)" title="Raise">+</button>
+              <button class="mini" @click="dropCond(c)" title="Take off">&times;</button>
+            </li>
+            <li v-if="!tracker.conditions.length" class="none">None</li>
+          </ul>
+        </section>
+
+        <section class="panel" v-if="states.length">
+          <h4>States</h4>
+          <button v-for="s in states" :key="s.key" class="state" :class="{ on: tracker.states[s.key] }" :title="s.tip" @click="toggleState(s.key)">
+            <span class="dot"></span>{{ s.label }}
+          </button>
+        </section>
+
+        <section class="panel" v-if="character.unmatched.length">
+          <h4>Not in the rules data</h4>
+          <p class="quiet">{{ character.unmatched.map(u => u.name).join(', ') }}</p>
+        </section>
+      </aside>
+      <div class="vsplit" v-if="prefs.side" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the side panel" title="Drag to resize. Double-click for the default."
+        @pointerdown="startResize('sideW', $event)" @dblclick="resetWidth('sideW')" @keydown.left.prevent="nudgeWidth('sideW', -1)" @keydown.right.prevent="nudgeWidth('sideW', 1)"></div>
+
+      <main class="options">
+        <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
+        <section class="planbar" v-if="prefs.planTurn">
+          <div class="plan-head">
+            <h4>This turn</h4>
+            <span class="plan-sum" :class="{ over: planSummary.over }">{{ planSummary.text }}</span>
+            <button class="btn small ghost" v-if="plan.some(p => p.done)" @click="clearPlan(true)" title="Take the steps already done off the bar">Clear done</button>
+            <button class="btn small ghost" v-if="plan.length" @click="clearPlan(false)">Clear</button>
+          </div>
+          <p class="quiet plan-empty" v-if="!plan.length">Plan your turn here. The action buttons on the cards below, and the Hands panel's buttons, add a step to this bar instead of doing it. While a plan is up, the cards below show what you could do next, after it. Drag the steps into order, then do each one from here. Reactions are still used straight away.</p>
+          <div class="plan-row" v-else @dragover.prevent>
+            <div v-for="(s, i) in planned" :key="s.entry.key" class="plan-step" :class="{ done: s.entry.done, dragging: dragKey === s.entry.key, target: dropAt === i }"
+              :draggable="!s.entry.done" @dragstart="dragStart(s.entry, $event)" @dragend="dragKey = null; dropAt = null" @dragover.prevent="dropAt = i" @drop.prevent="dropOn(i)">
+              <div class="step-bar">
+                <span class="step-n" title="Drag to move">{{ i + 1 }}</span>
+                <span class="grip-dots" v-if="!s.entry.done" title="Drag to move">⠿</span>
+                <span class="step-done" v-if="s.entry.done">Done</span>
+                <span class="step-ctl">
+                  <button class="mini" v-if="!s.entry.done" :disabled="i === 0" @click="moveStep(s.entry, i - 1)" title="Earlier">&larr;</button>
+                  <button class="mini" v-if="!s.entry.done" :disabled="i === planned.length - 1" @click="moveStep(s.entry, i + 1)" title="Later">&rarr;</button>
+                  <button class="mini" @click="removeStep(s.entry)" title="Take it off the plan">&times;</button>
+                </span>
+              </div>
+              <option-card v-if="s.c && !s.entry.done" :c="s.c" :step="s.entry"></option-card>
+              <!-- a change of what is held: Interact (one action) or Release (free) -->
+              <article v-else-if="s.o && s.o.hand && s.view" class="card hand-step" :class="['st-' + s.view.status, { swap: s.o.swap }]">
+                <header><span class="cost">{{ glyph(s.o.cost) }}</span><h3>{{ s.o.name }}</h3><span class="status" v-if="s.view.status === 'blocked'">Blocked</span></header>
+                <div class="src">{{ s.o.source }}</div>
+                <p class="why blocked" v-for="r in s.view.reasons" :key="r">{{ r }}</p>
+                <div class="actions">
+                  <button class="btn small primary" :class="{ muted: s.view.status === 'blocked' }" @click="runHandStep(s.entry)" title="Do it now"><span class="cost">{{ glyph(s.o.cost) }}</span> Do it</button>
+                </div>
+              </article>
+              <div class="card done-card" v-else-if="s.o"><h3>{{ s.o.name }}</h3><span class="quiet">Done this turn</span></div>
+              <div class="card done-card" v-else><span class="quiet">No longer on this character</span></div>
+            </div>
+          </div>
+        </section>
+
+        <nav class="views">
+          <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" title="What you can do in an encounter, best first">Now</button>
+          <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
+          <button v-for="g in groups" :key="g.key" v-show="counts[g.key] && counts[g.key].all" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
+            {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
+          </button>
+        </nav>
+        <div class="filters">
+          <input type="search" v-model="search" placeholder="Search names, traits, sources">
+          <div class="kinds" role="group" aria-label="Show">
+            <button v-for="k in kinds" :key="k.key" :class="{ on: kindFilter === k.key }" :aria-pressed="kindFilter === k.key" :title="k.tip" @click="kindFilter = k.key">{{ k.label }}</button>
+          </div>
+          <label class="check"><input type="checkbox" v-model="prefs.hideBlocked"> Hide what I can't use</label>
+          <span class="dim-note" v-if="dimmedCount" title="Right-click a card to dim it for this encounter, or to bring it back. End encounter brings them all back.">{{ dimmedCount }} dimmed <button class="mini-btn" @click="undimAll">Bring back</button></span>
+          <span class="quiet dim-hint" v-else>Right-click a card to dim it for this encounter</span>
+        </div>
+
+        <section class="unlocked-strip" v-if="unlocked.length && prefs.view === 'now'">
+          <h4>Opened up by this turn</h4>
+          <button v-for="c in unlocked" :key="c.o.id" class="chip-unlocked" :title="c.view.unlockedBy" @click="toggle(c.o.id); prefs.view = c.o.group">
+            <span class="cost">{{ glyph(c.o.cost) }}</span> {{ c.o.name }}
+          </button>
+        </section>
+
+        <section v-for="s in shownSections" :key="s.group.key" class="group" :class="['g-' + s.group.key, { 'react-now': reactionTime && s.group.key === 'reaction' }]">
+          <h2>{{ s.group.label }} <span class="hidden-count" v-if="s.hidden">{{ s.hidden }} blocked hidden</span></h2>
+          <div class="grid">
+            <option-card v-for="c in s.cards" :key="c.o.id" :c="c"></option-card>
+          </div>
+        </section>
+        <p class="quiet empty-search" v-if="!sections.length">Nothing matches.</p>
+      </main>
+      <div class="vsplit" v-if="prefs.log" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the targets and rolls column" title="Drag to resize. Double-click for the default."
+        @pointerdown="startResize('logW', $event)" @dblclick="resetWidth('logW')" @keydown.left.prevent="nudgeWidth('logW', 1)" @keydown.right.prevent="nudgeWidth('logW', -1)"></div>
+
+      <aside class="log" v-if="prefs.log">
+        <div id="targets-right"></div>   <!-- Targets, above the rolls -->
+        <div class="log-head"><h4>Rolls</h4><button class="btn small ghost" v-if="log.length" @click="log = []">Clear</button></div>
+        <ul>
+          <li v-for="e in log" :key="e.id" :class="[e.degree, { divider: e.divider, damage: e.damage }]">
+            <div class="lt"><b>{{ e.title }}</b><span class="time">{{ e.time }}</span></div>
+            <div class="lv" v-if="e.total !== undefined"><span class="total">{{ e.total }}</span><span class="deg" v-if="e.degreeLabel">{{ e.degreeLabel }} vs {{ e.vsText ? e.vsText + ' ' + e.dc : 'DC ' + e.dc }}</span></div>
+            <div class="ls" v-if="e.sub">{{ e.sub }}</div>
+            <div class="lb" v-if="e.damage === true && e.total > 0 && target && target.hp !== null && !target.live">
+              <button class="mini-btn" v-if="!e.appliedTo" @click="hurtTarget(target, e.total, 'damage', e)" :title="'Take ' + e.total + ' off ' + target.name + '\'s HP (resistances and weaknesses are up to the GM)'">Apply {{ e.total }} to {{ target.name }}</button>
+              <span class="quiet" v-else>Applied to {{ e.appliedTo }}</span>
+            </div>
+            <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
+              <div><b>{{ e.outcome.label }}:</b> {{ e.outcome.text }}</div>
+              <div class="act-out" v-for="(t, i) in e.outcome.activity || []" :key="'a' + i">{{ t }}</div>
+              <div class="spec" v-if="e.outcome.spec">
+                <div><b>Critical specialization ({{ e.outcome.spec.group }}):</b> {{ e.outcome.spec.text }}</div>
+                <div class="quiet" v-for="w in e.outcome.spec.when" :key="w.from">From {{ w.from }}: {{ w.text }}</div>
+                <template v-if="specEffect(e) && specTarget(e)">
+                  <div class="on-target" v-if="e.specDone">{{ e.specDone }}</div>
+                  <div class="lb" v-else>
+                    <button class="mini-btn primary" v-if="specEffect(e).save && specEffect(e).dc && specTarget(e)[specEffect(e).save] !== null" @click="rollSpecSave(e)">Roll {{ specTarget(e).name }}'s {{ cap(specEffect(e).save) }} vs DC {{ specEffect(e).dc }}</button>
+                    <button class="mini-btn" :class="{ primary: !specEffect(e).save }" @click="applySpec(e)" :title="specEffect(e).ask || ''">{{ specEffect(e).save ? 'It failed: put' : specEffect(e).ask ? specEffect(e).ask + ': put' : 'Put' }} {{ specEffect(e).label.toLowerCase() }} on {{ specTarget(e).name }}</button>
+                  </div>
+                </template>
+              </div>
+              <div class="applied" v-if="e.outcome.applied.length">On you now: {{ e.outcome.applied.join(', ') }}</div>
+              <div class="applied on-target" v-if="e.outcome.onTarget && e.outcome.onTarget.length">On {{ e.targetName }} now: {{ e.outcome.onTarget.join(', ') }}</div>
+              <div class="quiet" v-if="e.outcome.notApplied">Roll only: nothing was put on you.</div>
+              <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}</button>
+            </div>
+            <div class="lb pick" v-else-if="e.skillAction && !e.degree">
+              <span class="quiet">How did it go?</span>
+              <button v-for="d in degreeChoices()" :key="d.key" class="mini-btn" @click="pickOutcome(e, d.key)">{{ d.label }}</button>
+            </div>
+            <div class="lb pick" v-else-if="e.attack && !e.degree">
+              <span class="quiet">Hit or miss?</span>
+              <button v-for="d in attackChoices()" :key="d.key" class="mini-btn" @click="pickAttack(e, d.key)">{{ d.label }}</button>
+            </div>
+            <!-- an attack's damage: once it is known to hit, the button for that result; before, both -->
+            <div class="lb" v-if="e.attack && e.damage && e.damage.length && (!e.outcome || e.outcome.hit)">
+              <button class="mini-btn" v-if="!e.outcome || !e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, false) : spellAttackDamage(e, false)">Damage</button>
+              <button class="mini-btn" v-if="!e.outcome || e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, true) : spellAttackDamage(e, true)">{{ e.outcome ? 'Double damage' : 'Crit' }}</button>
+            </div>
+            <!-- a save spell: what each of the target's results does; its damage rolled once, read off for each target -->
+            <div class="saves" v-if="e.save">
+              <div class="quiet">The target's {{ e.save.basic ? 'basic ' : '' }}{{ cap(e.save.statistic) }} save<span v-if="e.save.dc"> against DC {{ e.save.dc }}</span>:</div>
+              <div v-for="r in e.save.results" :key="r.degree" class="save-row" :class="[r.degree, { theirs: e.targetRoll && e.targetRoll.degree === r.degree }]">
+                <b>{{ r.label }}</b> {{ r.text }}<span class="took" v-if="r.after"> &rarr; {{ afterText(r.after) }}</span>
+              </div>
+              <div class="lb" v-if="target && target[e.save.statistic] !== null && e.save.dc && !e.targetRoll">
+                <button class="mini-btn" @click="rollTargetSave(e)">Roll {{ target.name }}'s save ({{ targetStat(target, targetStats.find(s => s.key === e.save.statistic)).text }})</button>
+              </div>
+              <div class="their-roll" v-if="e.targetRoll">{{ e.targetRoll.name }} rolled {{ e.targetRoll.total }} (d20 {{ e.targetRoll.natural }} {{ signed(e.targetRoll.bonus) }}): <b>{{ saveRowFor(e).label }}</b>
+                <button class="mini-btn" v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && !e.appliedTo && targets.find(t => t.id === e.targetRoll.id && !t.live)" @click="hurtTarget(targets.find(t => t.id === e.targetRoll.id), saveRowFor(e).after.total, 'damage', e)">Apply {{ saveRowFor(e).after.total }} to {{ e.targetRoll.name }}</button>
+              </div>
+              <div class="lb" v-if="e.rollable">
+                <button class="mini-btn" :class="{ primary: !e.rolled }" @click="rollSaveDamage(e)">{{ e.rolled ? 'Roll again' : 'Roll damage' }}</button>
+                <span class="quiet" v-if="e.rolled">{{ e.rolled.total }} rolled: {{ e.rolled.text }}</span>
+              </div>
+            </div>
+          </li>
+          <li v-if="!log.length" class="none">Rolls and actions show here.</li>
+        </ul>
+      </aside>
+
+      <!-- Targets: what the GM has told you about the enemies. Rolls are made against the picked one. Shown above the
+           rolls, or in the side panel when the rolls column is off. -->
+      <teleport defer :to="prefs.log ? '#targets-right' : '#targets-left'" v-if="prefs.log || prefs.side">
+        <section class="panel targets">
+          <h4>Targets</h4>
+          <ul class="tlist" v-if="targets.length">
+            <li v-for="t in targets" :key="t.id" :class="{ on: t.id === tracker.targetId, down: t.hp === 0, live: t.live, [t.stance || 'enemy']: t.live }">
+              <div class="tline">
+                <button class="tname" @click="pickTarget(t.id === tracker.targetId ? '' : t.id)" :title="t.id === tracker.targetId ? 'Picked: click to roll against no one' : 'Roll against this one'">{{ t.name }}</button>
+                <span class="live-tag" v-if="t.live" :title="'From the GM Aid, through Owlbear' + (t.stance !== 'enemy' ? ' (' + t.stance + ')' : '') + ': its numbers and HP are the GM\'s'">{{ t.stance === 'enemy' ? 'live' : t.stance }}</span>
+                <span class="thp" v-if="t.hp !== null">{{ t.hp }}<template v-if="t.maxHp !== null">/{{ t.maxHp }}</template> HP</span>
+                <template v-if="!t.live">
+                  <button class="mini" @click="openTargetForm(t)" title="Edit">&#9998;</button>
+                  <button class="mini" @click="dropTarget(t)" title="Take it off the list">&times;</button>
+                </template>
+              </div>
+              <div class="tstats">
+                <span v-for="s in targetStats" :key="s.key" :class="{ lowered: targetStat(t, s).lowered, unknown: t[s.key] === null }" :title="targetStat(t, s).tip">{{ targetStat(t, s).text }}</span>
+              </div>
+              <ul class="conds tconds gm" v-if="t.live && t.gmConditions.length">
+                <li v-for="c in t.gmConditions" :key="'gm' + c.key" :title="'Put on by the GM (already in its numbers): ' + conditionTip(c.key)"><span class="cname">{{ conditionLabel(c) }}</span></li>
+              </ul>
+              <ul class="conds tconds" v-if="t.conditions.length">
+                <li v-for="c in t.conditions" :key="c.key" :class="{ auto: c.auto }" :title="conditionTip(c.key)">
+                  <span class="cname">{{ conditionLabel(c) }}<span class="until" v-if="c.until">{{ c.until.from ? c.until.from + ', ' : '' }}{{ untilText(c.until) }}</span></span>
+                  <button class="mini" @click="bumpTargetCond(t, c, -1)" title="Lower, or take off">&minus;</button>
+                  <button class="mini" v-if="conditionList.find(x => x.key === c.key)?.valued" @click="bumpTargetCond(t, c, 1)" title="Raise">+</button>
+                  <button class="mini" @click="dropTargetCond(t, c)" title="Take off">&times;</button>
+                </li>
+              </ul>
+              <div class="tctl" v-if="t.id === tracker.targetId">
+                <select v-model="targetCond" @change="addTargetCond(t)" aria-label="Add a condition to the target">
+                  <option value="">Add a condition...</option>
+                  <option v-for="c in conditionList" :key="c.key" :value="c.key" :title="c.tip">{{ c.label }}</option>
+                </select>
+                <span class="thp-row" v-if="t.hp !== null && !t.live">
+                  <input type="number" v-model="targetHp" min="1" placeholder="HP" @keydown.enter="hurtTarget(t, targetHp, 'damage')">
+                  <button class="mini-btn" @click="hurtTarget(t, targetHp, 'damage')">Damage</button>
+                  <button class="mini-btn" @click="hurtTarget(t, targetHp, 'heal')">Heal</button>
+                </span>
+                <button class="mini-btn" @click="targetTurnEnded(t)" title="Its own turn is over: its frightened goes down by 1">Its turn ended</button>
+              </div>
+            </li>
+          </ul>
+          <form class="tform" v-if="targetForm" @submit.prevent="saveTargetForm">
+            <label class="wide">Name <input v-model="targetForm.name" required></label>
+            <label v-for="s in targetStats" :key="s.key">{{ s.key === 'ac' ? 'AC' : s.label + ' +' }} <input type="number" v-model="targetForm[s.key]" :placeholder="s.key === 'ac' ? 'AC' : 'mod'"></label>
+            <label>HP <input type="number" v-model="targetForm.maxHp" min="1" placeholder="max"></label>
+            <div class="wide tform-btns">
+              <button class="btn small primary" type="submit">{{ targetForm.id ? 'Save' : 'Add' }}</button>
+              <button class="btn small ghost" type="button" @click="targetForm = null">Cancel</button>
+            </div>
+            <p class="quiet wide">Saves and Perception are modifiers (+12), as the GM would say them. Leave out what you don't know: rolls against it then use the DC box.</p>
+          </form>
+          <button class="btn small" v-else @click="openTargetForm()">Add a target</button>
+        </section>
+      </teleport>
+    </div>
+  </template>
+
+  <div class="toast" v-if="message" @click="message = ''">{{ message }}</div>
+</div>
+
+<!-- One option's card. The grid shows one per option; the This turn bar shows a copy per planned step (step set), assessed
+     as the turn would stand by then. Its buttons call act(): in the grid with planning on, that plans the step; in the bar
+     it does it. Everything else it reads from the app (see the card component in app.js). -->
+<template id="option-card">
+  <article class="card" :class="['st-' + c.view.status, { open: isOpen(c.o.id), planned: !!step, compact: prefs.compact, dimmed: !step && isDimmed(c.o.id) }]"
+    @contextmenu="step || dimMenu($event, c.o)" :title="!step && isDimmed(c.o.id) ? 'Dimmed for this encounter: right-click to bring it back' : null">
+    <header @click="toggle(c.o.id)">
+      <span class="cost" v-if="c.o.costs">{{ step && step.actions ? glyph(step.actions) : glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
+      <span class="cost" v-else-if="c.o.cost">{{ glyph(c.o.cost) }}</span>
+      <h3>{{ c.o.name }}</h3>
+      <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
+    </header>
+    <div class="src" v-if="!prefs.compact">{{ c.o.source }}<span v-if="c.view.roll && c.view.roll.skill"> &middot; {{ cap(c.view.roll.skill) }}</span><span v-if="versus(c.o)">&nbsp;{{ versus(c.o) }}</span></div>
+    <ul class="traits" v-if="c.o.traits.length && prefs.traits">
+      <li v-for="t in c.o.traits" :key="t" :title="traitTip(t)">{{ t.replace(/-/g, ' ') }}</li>
+    </ul>
+    <p class="why blocked" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
+    <p class="why unlocked" v-if="c.view.unlockedBy">{{ c.view.unlockedBy }}</p>
+    <p class="why check" v-for="k in c.view.checks" :key="k">{{ k }}</p>
+    <p class="meta" v-if="c.o.trigger"><b>Trigger</b> {{ c.o.trigger }}</p>
+    <p class="meta" v-if="c.o.requirements && !prefs.compact && !c.view.checks.includes(c.o.requirements) && c.view.unlockedBy !== c.o.requirements"><b>Requirements</b> {{ c.o.requirements }}</p>
+    <p class="meta" v-if="c.o.frequency"><b>Frequency</b> {{ c.o.frequency }}<span v-if="c.view.frequency && tracker.uses[c.o.id]"> &middot; used {{ tracker.uses[c.o.id] }}/{{ c.view.frequency.limit }}</span></p>
+    <p class="meta" v-if="c.o.strike"><b>Damage</b> {{ damageText(c.o, c.view) }}<span class="grip" v-if="gripNote(c.o, c.view)"> · {{ gripNote(c.o, c.view) }}</span></p>
+    <div class="extras" v-if="c.o.strike && svOf(c.o, c.view) && svOf(c.o, c.view).extras.length">
+      <button v-for="x in svOf(c.o, c.view).extras" :key="x.id" class="extra" :class="{ on: x.on, auto: x.auto }"
+        :title="x.tip + (x.auto ? ' On ' + x.auto + '.' : '')" @click="toggleExtra(x)">{{ x.label }}</button>
+    </div>
+    <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o)"> &middot; <b>{{ spellDamage(c.o) }}</b></span></p>
+    <ul class="reminders" v-if="prefs.reminders && cardReminders(c).length">
+      <li v-for="r in cardReminders(c)" :key="r.kind + r.from" :class="r.kind">
+        <template v-if="r.kind === 'related'">
+          <button class="rlink" @click="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">See also {{ r.from }}<span v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
+          <span class="rtext" v-if="open['rem:' + c.o.id + ':' + r.from]"> {{ r.text }}</span>
+        </template>
+        <template v-else><b class="rfrom">{{ r.from }}:</b> {{ r.text }}</template>
+      </li>
+    </ul>
+    <p class="spell-count" v-if="c.view.spell" :class="{ out: c.view.spell.left <= 0 }">
+      <span>{{ spellCount(c.view) }}</span>
+      <select v-if="castRanks(c.o).length" class="rank-pick" :value="castRank[c.o.id] || c.o.spell.rank" @change="setCastRank(c.o, $event.target.value)" title="Cast it in a higher slot (signature spells, or a spell you know at that rank)">
+        <option v-for="r in castRanks(c.o)" :key="r" :value="r">{{ r === Number(c.o.spell.rank) ? 'Rank ' + r : 'Rank ' + r + ' slot' }}</option>
+      </select>
+    </p>
+
+    <!-- a Strike activity: the weapon for each Strike, with its attack and damage as they would be -->
+    <div class="act-strikes" v-if="actView(c) && actView(c).strikes.length">
+      <div class="act-row" v-for="s in actView(c).strikes" :key="s.i" :class="{ away: !s.inHand }">
+        <span class="act-n" v-if="actView(c).strikes.length > 1">{{ s.i + 1 }}</span>
+        <select v-if="actView(c).weapons.length > 1 && (actView(c).activity.eachWeapon || s.i === 0)" class="act-pick" :value="s.weapon.id" @change="setActWeapon(c, s.i, $event.target.value)" :aria-label="'Weapon for Strike ' + (s.i + 1)">
+          <option v-for="w in actView(c).weapons" :key="w.o.id" :value="w.o.id">{{ w.o.name }}{{ w.inHand ? '' : ' (not in hand)' }}</option>
+        </select>
+        <b v-else class="act-w">{{ s.weapon.name }}</b>
+        <span class="act-bonus" :title="s.mods.filter(m => m.applied).map(m => m.label + ' ' + signed(m.value)).join(', ')">{{ signed(s.bonus) }}</span>
+        <span class="act-dmg">{{ damageLine(s.damage) }}</span>
+      </div>
+      <label class="act-targets" v-if="actView(c).activity.each">Enemies in reach <input type="number" min="1" max="12" :value="(activityPick[c.o.id] || {}).targets || 1" @change="setActTargets(c.o, $event.target.value)"></label>
+      <p class="act-note" v-if="actView(c).activity.rollTwice">Fortune: roll twice and use the higher.</p>
+      <p class="act-note" v-if="actView(c).activity.mapAdd === 2 && actView(c).activity.count === 1">{{ actView(c).lowered ? 'Counts as one attack for the multiple attack penalty (' + actView(c).lowered + ').' : 'Counts as two attacks for the multiple attack penalty.' }}</p>
+    </div>
+
+    <p class="vs-target" v-if="targetLine(c)">{{ targetLine(c) }}</p>
+
+    <div class="actions" v-if="c.o.group !== 'passive'">
+      <template v-if="c.o.costs">
+        <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
+      </template>
+      <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll')">
+        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : c.o.strike ? 'Attack' : 'Roll' }} {{ signed(c.view.roll.bonus) }}
+      </button>
+      <button v-else-if="actView(c) && actView(c).strikes.length" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll its Strikes')">
+        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Attack' }} {{ signed(actView(c).strikes[0].bonus) }}<template v-if="actView(c).strikes.length > 1"> &times;{{ actView(c).strikes.length }}</template>
+      </button>
+      <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">
+        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Use' }}
+      </button>
+      <button v-if="c.view.roll && assuranceFor(c.o) && !planning" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act(undefined, { fixed: assuranceFor(c.o) })" :title="'Assurance: a result of ' + assuranceFor(c.o) + ' instead of rolling, with no other bonuses or penalties'">Assurance {{ assuranceFor(c.o) }}</button>
+      <button v-if="c.view.roll" class="btn small ghost" @click="rollOnly(c)" title="Roll without spending anything">Roll only</button>
+      <template v-if="c.o.strike">
+        <button class="btn small ghost" @click="rollStrikeDamage(c.o, false, svOf(c.o, c.view).damage)">Damage</button>
+        <button class="btn small ghost" @click="rollStrikeDamage(c.o, true, svOf(c.o, c.view).damage)">Crit</button>
+      </template>
+    </div>
+
+    <div class="text" v-if="isOpen(c.o.id) && c.o.text">
+      <p v-for="(p, i) in paragraphs(c.o.text)" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
+    </div>
+    <button class="more" v-if="c.o.text" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Rules text' }}</button>
+  </article>
+</template>
+
+<script src="../shared/vendor/vue.global.prod.js"></script>
+<script src="../shared/src/dice.js"></script>
+<script src="../shared/src/rules.js"></script>
+<script src="../shared/src/search.js"></script>
+<script src="../shared/src/spells.js"></script>
+<script src="../shared/src/spell-use.js"></script>
+<script src="../shared/src/pathbuilder.js"></script>
+<script src="../shared/src/pdf-text.js"></script>
+<script src="../shared/src/damage-text.js"></script>
+<script src="../shared/src/reference.js"></script>
+<script src="../shared/src/strike-extras.js"></script>
+<script src="../shared/src/skill-actions.js"></script>
+<script src="src/character.js"></script>
+<script src="src/options.js"></script>
+<script src="src/link-config.js"></script>
+<script src="src/link.js"></script>
+<script src="src/owlbear.js"></script>
+<script src="src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,413 @@
+# PF2e Toolkit
+
+One folder for the Pathfinder 2e rules code that the GM Aid and the Bone Ledger player app share, and the rebuilt
+Bone Ledger itself.
+
+- `shared/`: the rules core: modifiers and conditions, degrees of success, dice, spells, Pathbuilder import, the rules
+  reference lists, Strike extras, skill actions, and the scripts that build the data from Foundry's pf2e files.
+- `player/`: **Bone Ledger (rebuild)**, the player's app: every option your character has, and which ones you can use
+  right now.
+
+The older versions are untouched and still work: the single-file Bone Ledger builds under
+`Action Tracker\Bone Ledger - Build 2\`, and the GM Aid under `Monster Templates\Claude Builds\Refactored\`.
+
+## Run it
+
+Needs Node.js (any recent version) and nothing else: no `npm install`.
+
+```powershell
+npm run serve      # then open http://localhost:8770/player/
+npm run relay      # only for the Owlbear Rodeo link, on this computer
+npm test           # every shared, player and relay test
+```
+
+The page has to be opened through `npm run serve`, not by double-clicking `index.html`, because it reads the rules
+data from `shared/data` next to it.
+
+## Bone Ledger (rebuild)
+
+**Getting a character in.** **Import** takes a Pathbuilder 2e export: the JSON (in Pathbuilder: Menu, Export JSON) or
+the PDF stat block. Or pick a demo. Characters and their turn state are saved in the browser and are there next time.
+Importing the same character again, from either kind of file, updates it and keeps its turn state. **Export** saves
+every character to a file.
+- **After an update:** the file a character came from is kept with it, so when a new version of the app builds
+  characters differently, saved ones are built again by themselves.
+- **Older imports:** characters imported before the file was kept show a note at the top asking you to import them
+  once more.
+
+A PDF works, but a JSON knows more, so use the JSON when you have it:
+- A PDF prints the feats and actions you use in full, and only names the rest ("Additional Feats"). The app looks those
+  up by name. One the rules lists don't have keeps the PDF's own text, marked "From your PDF".
+- A PDF prints rules text as one run, so for a feat the lists lack, the app can't split off its trigger or requirements.
+- Items with an activation (potions, wands, worn items) become cards marked "Item".
+- The only shields it finds are the ones in the Items line.
+- A pet's or companion's PDF is refused: import the character's own.
+- The header says "from a PDF" so you know which kind of file you used.
+- The PDF is read in the browser. Nothing is uploaded anywhere.
+
+**What it shows.** Every option the character has, as cards:
+- one Strike per weapon, with its traits from the gear list (agile, finesse, deadly...);
+- class and feat actions, including ones a class feature hands out ("You gain the Rage action"), by their Remaster
+  names (Attack of Opportunity shows as Reactive Strike, Power Attack as Vicious Swing);
+- spells, with their cast time as the cost, heightened damage, range, area and save DC;
+- the basic actions everyone has, with the skill that rolls them;
+- passive feats and features, and anything the rules data doesn't have, listed by name.
+
+Each card's rules text, trigger, requirements and frequency come from the shared reference lists.
+
+**What changes as you play.** Each card is worked out live:
+- **Ready**: you can use it.
+- **Unlocked** (gold, and listed under "Opened up by this turn"): something this turn made it possible. Stand and Crawl
+  when you're prone, Escape when you're grabbed, press actions after an attack, finishers once you have panache, Shield
+  Block once your shield is raised.
+- **Check** (amber): a requirement the app can't know, such as being adjacent to an enemy. It's shown for you to
+  decide. Requirements about the target ("your target can't be more than one size larger") stay on the card without
+  turning it amber.
+- **Blocked** (red, hidden in the Now view unless you untick "Hide what I can't use"): with the reason. Not enough
+  actions left, reaction used, prone or grabbed, a flourish already used, open after an attack, used up for the
+  round/day, not trained, no free hand, weapon not in hand, no shield, no panache.
+
+The rules it applies:
+- **Actions:** three pips. Stunned and slowed take some away (stunned is paid off when the turn starts), and quickened
+  adds one. Paralyzed or unconscious means no actions; stunned or confused means no reaction.
+- **Multiple attack penalty:** every attack-trait action counts, Trip and Grapple included, and agile weapons take less.
+  The bonus on every attack card already includes it.
+- **Conditions:** frightened, sickened, clumsy, enfeebled, prone and the rest change your numbers through the shared
+  rules, with the usual stacking. Prone, grabbed and restrained bring off-guard along.
+- **Timed conditions:** a condition can have a timer, and it comes off by itself when the time is up.
+  - Set one with the clock button on the condition's row. The choices are until your turn ends, until your next turn
+    starts, until the end of your next turn, 2 or 3 rounds, or 1 minute. The row says how long is left ("for 3 more
+    rounds") and the clock turns gold.
+  - Outcomes set their own timers. A critically failed Feint leaves you off-guard until the end of your next turn. A
+    critically failed Disarm leaves you off-guard until your next turn starts.
+  - "Your next turn" counts from whether it's your turn now. After **End turn**, the coming turn is your next one.
+  - A timed off-guard you get while prone outlasts standing up. If its time runs out while you're still prone, prone's
+    own off-guard stays.
+  - When a condition ends, the turn notes and the log say so ("Off-Guard (Feint) has ended.").
+  - **End encounter** takes off every timed condition. Conditions without a timer stay until you take them off.
+- **States:** Shield raised (AC goes up by the shield's bonus), Panache, Raging. Only the ones your character can have
+  are offered.
+- **Frequency:** "once per round" comes back on your next turn, "once per minute / 10 minutes" when the encounter ends,
+  "once per hour / day" at daily preparations.
+
+**Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries. A new
+character starts with their first weapon ready (a bow or two-handed weapon in both hands) and a shield in the other hand
+if one is free; a buckler is strapped on.
+- **Draw**, **Stow** and **Pick up** are an Interact (one action). **Drop** is a Release (free). Tick "Change without
+  spending actions" to set up before a fight.
+- **Swap:** a Draw and a Stow of another item straight after each other are one Interact (Player Core: Interact). The
+  second one costs nothing, and the log says "Swap". It works either way round:
+  - Stow the sword, then Draw the bow: the Draw is free.
+  - In This turn, Draw the bow, then Stow the sword, even with both hands on the sword: the planner frees the hand
+    first. Both steps are marked "Swap", and "Do it" on the Draw does both.
+  - Anything done in between (a Stride, a Drop) makes them two Interacts. So does Picking up something off the ground,
+    and taking the same weapon back out.
+- A Strike needs its weapon in hand. A bow is carried in one hand, but your other hand must be free to fire it.
+- A weapon with two-hand (the bastard sword) has **Both hands** / **One hand**. In both, its card shows and rolls the
+  bigger dice.
+- A thrown weapon you Strike with (a bola) lands on the ground and has to be picked up again.
+- Hands open and close options:
+  - Grapple, Shove, Disarm and the other maneuvers need a free hand, unless the weapon has the trait of that name (a
+    guisarme can Trip).
+  - Climb needs both hands free.
+  - Feats know when you hold a weapon in two hands (Brutish Shove, Hammer Quake), or two weapons (Twin Takedown).
+  - A shield has to be in hand to raise it. A buckler can be raised only while that hand holds no weapon.
+    Putting a shield away lowers it.
+
+**Skill action outcomes.** Trip, Grapple, Shove, Disarm, Escape, Feint, Demoralize, Create a Diversion, Hide, Sneak,
+Seek, Recall Knowledge and the other skill actions aimed at someone know what each result does:
+- The card says what the roll is against ("vs the target's Will DC"), and which ones the GM usually rolls in secret.
+- With a DC typed in, the log shows the outcome under the roll: "Success: The target is frightened 1. The target is then
+  immune to your Demoralize for 10 minutes."
+- With no DC (the GM keeps it to themselves), the log asks "How did it go?" with four buttons. Pick the result the GM
+  announces.
+- What happens to you is put on your conditions, and the cards follow:
+  - a critically failed Trip or Shove leaves you prone;
+  - a successful Escape frees you;
+  - a critically failed Feint or Disarm leaves you off-guard.
+  The log says what was put on ("On you now: Prone"). Undo takes it back.
+- What happens to the target is told, not tracked. A critical Trip has a button to roll its 1d6.
+- **Roll only** shows the outcome but puts nothing on you.
+
+**This turn: planning a turn.** A bar at the top of the cards column holds the turn you're planning, step by step.
+The Rolls column stays where it is beside it.
+- With it on, a card's action button (Plan, or a spell's ◆ buttons) adds the card to the bar instead of using it.
+  That includes free actions. Each copy in the bar is the full card, with its rolls, extras, damage buttons and rules
+  text.
+- The Hands panel's buttons add steps too: "One hand off Bastard Sword" (Release ◇), "Both hands on Bastard Sword"
+  (Interact ◆), Draw, Stow, Drop. So "One hand off > Trip > Both hands on > Strike" and "Stride > Strike > One hand
+  off > Grapple" can be planned and done in order.
+- Each step is worked out as the turn would stand after the steps before it:
+  - Put Brutish Shove (press) first and it's greyed out with "Press: make an attack first". Drag Trip in front, and
+    Brutish Shove lights up as unlocked.
+  - A Trip with both hands on a weapon is greyed out with "No free hand" until a step before it frees one.
+  - A fourth action is greyed out with "No actions left".
+  - A later attack shows its multiple attack penalty.
+  - A Strike shows its damage with the grip it will have then (d12s in both hands).
+  - A greyed-out step still counts as written, so the steps after it see it (a Press still counts as an attack).
+- While the bar has steps to do, **the cards below and the Hands panel show the turn after them**, so each card says
+  what it would do as the next step. The panel's title says "after your plan".
+- Drag the steps to reorder them, or use ← and →. × takes a step off, and Clear empties the bar.
+- Using a step from the bar works as it does on the grid, against the turn as it really stands, and marks it Done.
+  New turn takes the done steps off and keeps the rest, so you can plan your next turn while the others act.
+- The summary line says how many actions are planned, plus free actions and attacks: "3 of 3 actions left planned ·
+  1 free · 2 attacks planned, 2 this turn in all (next −10)".
+- Reactions are used straight away, since they happen on someone else's turn.
+- The plan is saved with the character, and Undo takes plan changes back too.
+
+**Targets.** The Targets panel (right column, above the rolls; in the side column when the Rolls column is off) keeps the enemies you're fighting, with what the GM has told you about
+them: AC, Fortitude, Reflex, Will and Perception modifiers, and HP. Anything left blank stays unknown.
+- **Picking a target:** click a name, or use the Target box at the top. Each roll is then made against that target's
+  number for it: AC for a Strike, an activity's Strikes or a spell attack; Reflex DC for a Trip; Will DC for Demoralize;
+  and so on. A DC typed in the DC box still wins over the target's.
+- **Its conditions count:** prone or off-guard takes 2 off its AC, frightened lowers its DCs and saves. Lowered numbers
+  show in gold in the panel. Each card with a roll shows the line "vs Ogre AC 15 (17, off-guard): hit on 7+, critical
+  on 17+".
+- **Results go on it:** a skill action rolled at a target puts its result there, and the log says "On Ogre now: Prone".
+  - Trip puts on prone, Demoralize frightened, Grapple grabbed or restrained, Feint off-guard.
+  - A frightened value is raised, never lowered.
+  - Grabbed and a Feint's off-guard last until the end of your next turn, and come off by themselves.
+  - Its frightened drops when you press "Its turn ended" on it.
+- **Damage:** each damage roll in the log has "Apply N to Ogre", and the target's own box takes damage or healing
+  typed in. Resistances and weaknesses are still up to the GM.
+- **Save spells:** the log has "Roll Wolf's save (Will +5)". It rolls the target's save, with its conditions, against
+  your spell DC, and highlights the result row. Once damage is rolled, "Apply 16 to Wolf" takes that result's damage
+  off.
+- **Critical specialization:** a critical hit's effect gets a button on its log entry. It goes on the target the
+  Strike was rolled against.
+  - **Condition effects:** sword (off-guard until your next turn), spear (clumsy 1 until your next turn), and hammer
+    and flail (prone) get "Put ... on Ogre".
+  - **Bow:** the button says "If it is beside a surface: put immobilized on Ogre".
+  - **Saves:** brawling, firearm and sling get "Roll Ogre's Fortitude vs DC 20". It rolls against your class DC, and
+    on a failure puts on slowed 1 (until the end of your next turn) or stunned 1. "It failed: put ... on" is there for
+    when the GM rolls.
+  - **Why it's a button:** the feat that grants it may only cover some weapons, so it isn't put on by itself. Forced
+    movement, splash, bleed and the pick's extra damage stay as text.
+- **The end of the fight:** End encounter clears the targets. Undo brings them back.
+
+**Strike activities.** An action that makes Strikes rolls them from its own card: Vicious Swing, Brutish Shove,
+Felling Strike, Whirlwind Strike, Avenge Ally, Confident Finisher, Twin Takedown, Double Slice and the like. What
+each does is read from its rules text, so ones the demos don't have work too.
+- **The weapon:** the card shows each Strike with a weapon picker, its attack bonus and its damage.
+  - Only weapons the activity allows are offered: melee for "a melee Strike", a two-handed weapon in both hands for
+    Brutish Shove, a different weapon for each Strike for Twin Takedown.
+  - Weapons in hand come first. One that isn't is marked "(not in hand)", and the card is blocked when nothing that
+    fits is in hand.
+- **The penalty:**
+  - Each Strike has its multiple attack penalty: the normal one for Twin Takedown, the same one for all of them for
+    Whirlwind Strike, and Double Slice's −2 for a second weapon that isn't agile.
+  - Vicious Swing counts as two attacks, or one with Furious Focus when the weapon is in both hands.
+  - Whirlwind Strike has an "Enemies in reach" box, with one Strike for each.
+- **The damage:** Vicious Swing adds its extra weapon dice (two at 10th level, three at 18th). A finisher uses the
+  Finisher's damage.
+- **Fortune:** Avenge Ally rolls two d20s and uses the higher, and the log shows both.
+- **The log:** each Strike is a log entry of its own, with its damage buttons and critical specialization. It also
+  shows the activity's own lines: Brutish Shove's failure effect, Felling Strike's "If the attack is a critical hit…".
+- **The planner:** an activity planned in This turn shows its Strikes as they'd be at that point in the turn.
+
+**Multiple attack penalty.** The count at the top ("2 attacks made") is what you've really done this turn.
+- Clicking a spent action pip to give it back also gives back the attack, if the last thing used was one.
+- − and + beside the count put it right by hand.
+- Actions that make Strikes without the attack trait count too: Brutish Shove, Vicious Swing, Felling Strike,
+  Confident Finisher, Avenge Ally, Whirlwind Strike (one each), and Twin Takedown (two). Reactive Strike doesn't count,
+  since it happens on someone else's turn.
+
+**Hit points.** The Hit points box at the top of the side column shows them large, with a bar that turns gold at half
+and red at a quarter. Type into it and press Enter:
+- **-7** takes 7 damage (temporary HP first);
+- **+5** heals 5 (up to your maximum);
+- **30** (or **=30**) sets them to 30;
+- **t5** gives 5 temporary HP (the higher amount stays).
+The Damage, Heal and Temp buttons still work with a plain number. With the side panel off, HP shows in the header.
+
+**Finding cards.**
+- **Search** looks in names, traits and sources.
+- **Class / Standard / Gear**, beside the search, narrow the cards down. Class is your class features, feats and spells.
+  Standard is the basic actions everyone has (Stride, Trip, Demoralize). Gear is your weapons' Strikes and items.
+- **Dimming:** right-click a card you won't use this encounter. It fades and moves to the end of its section.
+  Right-click it again to bring it back, or use "Bring back" beside the filters. End encounter brings them all back.
+  Shift+right-click still opens the browser's own menu.
+
+**Settings** (⚙ in the top right):
+- **Your turn:** the This turn bar on or off; hand changes without spending actions.
+- **Cards:** hide what you can't use; feat reminders; traits; rules text open on every card; compact cards.
+- **Layout:** the side panel; the Rolls column (with Targets above the rolls). Drag the thin dividers between the
+  columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
+  The widths are saved.
+- **Owlbear Rodeo:** the link, your token, and the turn border (below).
+- **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
+  (light).
+- **Back to the defaults** resets them all except the colours. Settings are saved in this browser.
+
+**Reminders from your feats.** A card shows what your other feats and features say about it:
+- A feat or feature that names the action changes how it works for you. The card shows the sentence that says how.
+  "Intimidating Glare: You can Demoralize with a mere glare." Titan Wrestler shows on Trip, Grapple, Shove, Reposition
+  and Disarm.
+- An action that names it shows as **See also**: You're Next on Demoralize, Opportune Riposte on Disarm. Click it for
+  the sentence.
+- Left out on purpose:
+  - a feat that names more than five actions (Direct Follower names eleven), because it's about actions in general;
+  - a sentence that only hands an action out ("You gain the Reactive Strike reaction");
+  - a name inside a longer one ("Magic Hide" isn't Hide, "Brutish Shove" isn't Shove).
+- **Assurance:** a card that rolls that skill gets an **Assurance** button with your fixed result (10 + your
+  proficiency bonus), next to Roll. The log shows the result against the DC with no die, so no natural 20 or 1, and
+  the outcome follows as usual. A PDF doesn't give the skill's rank, so there the card shows a note instead of the
+  button.
+- Reminders are worked out each time from the character, so saved characters have them. Assurance needs the character
+  imported again.
+
+**Critical specialization.** On a critical hit with a Strike, the log adds the weapon group's effect: "Critical
+specialization (flail): The target is knocked prone."
+- It shows only when something gives you the effect. That can be a feature such as Weapon Expertise, Mauler Dedication
+  or Weapon Tricks, or a grievous rune on the weapon. Below the effect, the log shows the sentence that gives it, so
+  you can check that its condition is met (expert proficiency, the hunted prey, an off-guard target).
+- Numbers are filled in: your class DC for brawling, firearm and sling saves, the potency rune on knife, dart and
+  crossbow bleed, and 2 per damage die for picks.
+- A PDF doesn't give the class DC, so there the save says "your class DC". The weapon group comes from the reference
+  gear list. A weapon it doesn't know (a custom one) gets no effect.
+
+**Strike and spell outcomes.**
+- **Strikes and spell attacks:** with a DC (the target's AC) typed in, the log says what the roll did: "Critical hit:
+  Double damage, plus 1d10 (deadly)." Only that result's damage button is shown, and a miss shows none.
+- With no DC, the log asks "Hit or miss?". Pick what the GM says. A hit picked there also switches off extras that last
+  until a hit, such as a ranger's precision edge.
+- A spell attack with result lines of its own shows them.
+- **Save spells:** casting one puts a table in the log of what each of the target's save results does, against your
+  spell DC:
+  - A basic save gives none, half, full or double damage.
+  - Any other save gives the spell's own lines ("Failure The target is Frightened 2.").
+  - **Roll damage** rolls once and shows what each result takes. That suits an area spell, where every target saves
+    on its own. Half rounds down, but is at least 1.
+  - Persistent damage is shown after the roll, as each result leaves it: half, full, doubled or none.
+  - A spell whose only damage is persistent shows it straight away, with nothing to roll.
+- **Roll only** on a Strike shows the outcome, but picking Hit then doesn't spend anything.
+
+**Strike extras.** Damage that only applies sometimes shows as switches on the Strike cards that can deal it. Which
+ones a character has comes from their class, level and feats:
+- Sneak Attack, Precise Strike, Finisher, Rage by instinct, a ranger's precision edge, Strategic Strike, Arcane Cascade,
+  Implement's Empowerment, Exploit Vulnerability, One Shot One Kill, and more.
+- Switched on, the extra joins the card's damage line ("2d4+4 bludgeoning + 3 precision") and the Damage roll.
+- Some follow a state instead of a switch: Precise Strike is on while you have panache, Rage while you're raging.
+- A Finisher's dice replace Precise Strike's for one attack, then the switch goes off.
+- A precision edge goes off when an attack hits (with a DC typed in).
+- Sneak Attack stays as you set it, because whether the target is off-guard is up to you.
+- An attack in the log has its own **Damage** and **Crit** buttons. They roll the damage the Strike had when it was
+  made, so a Finisher's dice are still there after its switch goes off. Crit is highlighted on a critical hit.
+- If Pathbuilder has Sneak Attack typed into a weapon's extra damage, the switch replaces it, so it isn't counted twice.
+
+Vicious Swing, Double Slice, Flurry of Blows and Spellstrike aren't switches: they're action cards of their own.
+
+**Spells.** The Spells panel shows what's left of the day's magic:
+- A spontaneous caster's slots for each rank (the counts come from Pathbuilder).
+- Focus Points, with a **Refocus** button (10 minutes, one point back).
+- Click a full pip to spend it by hand, or a spent one to get it back.
+- Where Pathbuilder gave no count, set it with − and +. The Focus pool can be resized the same way.
+
+Each spell card says what it draws on:
+- "Rank 1 slots 2/3", "Focus Points 1/1", or "Once a day" for prepared, innate and staff spells. A spell prepared twice
+  counts both copies.
+- Cantrips and focus cantrips draw on nothing.
+- Casting from the card spends it. With none left the card is blocked, with the reason.
+- A spontaneous caster's card has a rank picker for casting in a higher slot. Its damage shows heightened for that rank.
+  When a rank's slots run out but higher ones are left, the card turns amber: a higher slot works only for a signature
+  spell, which Pathbuilder's export doesn't say.
+- **New day** brings every slot, Focus Point and daily spell back. **End encounter** doesn't.
+
+**Turn buttons.**
+- **End turn:** press it when your turn is over. Frightened drops by 1 and timers that run "until your turn ends" are
+  counted, before the others act. It's optional: New turn does it for you if you skip it.
+- **New turn:** starts your next turn: actions and reaction back, shield lowered, stunned paid off, and timers that
+  run "until your next turn starts" or in rounds counted.
+- **End encounter:** per-minute uses come back; panache, rage and timed conditions end.
+- **New day:** every use comes back and HP goes to full.
+- **Undo** (Ctrl+Z) takes back the last change. A spent action pip can be clicked to give it back.
+
+**Rolling.**
+- Using a card with a roll rolls it and spends it. **Roll only** rolls without spending.
+- Type a DC in the bar to see the degree of success.
+- Strikes also have **Damage** and **Crit**, which apply deadly and fatal.
+- Fort, Ref, Will and Perception in the header roll too.
+
+**Phones and tablets.** Below 1100 px wide the page stacks into one column.
+
+## Owlbear Rodeo link
+
+The Bone Ledger stays its own page (its own tab, or a tablet beside you) and links to your Owlbear room through a
+small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbear bridge:
+
+- **Enemies are targets.** The GM Aid's creatures on the map turn up in Targets, marked **live**: enemies first, then
+  neutrals and allies. Their AC (and saves and Perception, if the GM shares them: the GM Aid's Owlbear setting "Enemy
+  defenses for players' Bone Ledger") are the GM Aid's own numbers, its conditions already counted. Conditions the GM
+  put on show dashed. Conditions you put on (a Trip's prone) count until the GM puts the same one on. Their HP shows
+  unless the GM hides it. Creatures the GM hides, or hides from players, are not sent at all.
+- **Your HP is on your token.** Damage, healing and temporary HP typed in the Bone Ledger go onto your token's Stat
+  Bubbles, and the GM's changes there come back (the log says "HP changed in Owlbear"). The first time the link sees
+  your token, the token's HP is taken. Your token is the one named like your character; pick another in Settings.
+- Live enemies' HP is the GM's: there is no Damage box on them, and a damage roll doesn't offer to apply itself.
+- **Whose turn it is.** With the GM Aid putting initiative in Owlbear's Initiative Tracker, the turn bar starts with
+  a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
+  ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.
+  While it isn't your turn, Reactions & free actions move to the top of the cards and are picked out.
+- **Turn border** (Settings, on by default): a yellow border round the whole page when you're up next, white on your
+  turn, and none otherwise. Turn it off to keep just the heads-up.
+
+**Linking.** In Owlbear, click the Bone Ledger extension's button, then **Open Bone Ledger**. The page opens linked,
+and stays linked in that browser. For another device, **Copy** the link there, or paste it in Settings, Owlbear Rodeo.
+**Unlink** is in Settings too. The header's **Owlbear** chip shows the link: green when linked, amber when waiting.
+
+**What the GM sets up.** In the GM Aid: the Owlbear link on, and "Take HP changes made in Owlbear" on (or players' HP
+changes are written over). In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
+their own tokens (the GM can make a token a player's, or turn Owner Only off).
+
+**Hosting it for your group.** The page, the companion and a relay have to be online:
+1. The site: the PF2e Toolkit folder on GitHub Pages (a public repository) or Cloudflare Pages (a private one works).
+   Leave out `shared/test/fixtures`: it holds real characters' exports. Licence notices for the rules data (ORC and
+   OGL) belong on a public site.
+2. The relay: a Cloudflare Worker on the free plan. Steps in `relay/README.md`; then its address goes in
+   `player/src/link-config.js`.
+3. Owlbear: the GM adds the extension from its manifest address,
+   `https://<your site>/player/owlbear/manifest.json`, and turns it on in the room.
+
+On this computer it all runs with `npm run serve` and `npm run relay`. `player/owlbear/dev-room.html` plays an Owlbear
+room for trying it without one.
+
+Not checked in a real Owlbear room yet: that Owlbear finds the companion's files from a manifest in a sub-folder
+(GitHub Pages sites are), that **Open Bone Ledger** can open a tab from Owlbear (if not, **Copy** works), and that
+players get the extension when the GM turns it on in the room.
+
+## Shared core
+
+Copied on 16 December 2026 from the experimental GM Aid (`pf2e-gm-aid-experimental`): `src/` modules, their tests
+and fixtures, `data/` and the import scripts, plus Vue's browser build in `shared/vendor`. The GM Aid itself still uses
+its own copies; it has not been switched over to this folder yet. Two of its tests stay with the GM Aid because they
+check that app's own page and installer, not the rules (a note in `combat.test.js` and `reference.test.js` says so).
+
+To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run import-spells`, `import-reference`,
+`import-spell-slots`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
+(about 290 MB; the GM Aid holds them), so name the folder, for example
+`npm run import-spells -- "..\pf2e-master Data\pf2e-master\packs"`.
+
+## What comes next
+
+- Spells, still to come:
+  - Signature spells, marked by hand.
+  - Staff charges (staff spells now count as once a day each).
+  - Prepared casters swapping what they prepared.
+  - Heal and Harm's 1-, 2- and 3-action versions on the card (the shared `spell-use.js` `version` has them).
+- Hands, still to come: Quick Draw (draw and Strike in one action), reloading crossbows and firearms, and items other
+  than weapons and shields (a staff, a wand, a healer's toolkit).
+- Strike extras, still to come:
+  - Extra damage added by hand (the shared module supports it; the screen has no form for it yet).
+  - Devise a Stratagem's planned d20.
+- Targets, still to come:
+  - Strike activity effects (Brutish Shove's off-guard) and persistent bleed (knife, dart, crossbow critical
+    specialization) on the target.
+  - A save spell's conditions ("If the target critically fails, it is also stunned 1" sits outside its result lines).
+  - Resistances and weaknesses, and the target's Athletics DC for Escape.
+  - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
+- Owlbear, still to come: damage and conditions on live enemies sent to the GM Aid for the GM to accept, and rolls
+  shown in Dice+.
+- Timers on effects that aren't conditions (a spell's bonus for 1 minute, Demoralize immunity for 10 minutes).
+- Reminders the other way round: a feat's own card listing the actions it changes.
+- A single-file build for sharing with players who won't run a server.
+- Pointing the GM Aid at `shared/` instead of its own copies.

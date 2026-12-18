@@ -1,0 +1,18 @@
+# The Bone Ledger relay on Cloudflare Workers. See relay/README.md for the steps.
+name = "bone-ledger-relay"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Only pages from these origins may use the relay: the site the Bone Ledger is hosted on (no path, no slash at the
+# end), and the local server for trying it out. Leave it empty ("") to let any site connect.
+[vars]
+ALLOWED_ORIGINS = "http://localhost:8770"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+# The free plan needs SQLite-backed Durable Objects.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]

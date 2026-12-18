@@ -1,0 +1,104 @@
+/* What the Bone Ledger reads off an Owlbear room's tokens (player/src/owlbear.js): the GM Aid's creatures as targets,
+ * the player's own token, and the HP written back to it. */
+const test = require('node:test');
+const assert = require('node:assert');
+const OB = require('../src/owlbear');
+const O = require('../src/options');
+
+const B = OB.BUBBLES, L = OB.LINK, T = OB.TARGET;
+const token = (id, name, metadata, extra) => Object.assign({ id, type: 'IMAGE', layer: 'CHARACTER', name, visible: true, metadata: metadata || {} }, extra || {});
+const ogreTarget = { v: 1, stance: 'enemy', ac: 15, fortitude: 12, reflex: 6, will: 4, perception: 9, conditions: [{ key: 'off-guard', value: null }] };
+const room = [
+  token('o1', 'Ogre', { [L]: { key: 'c:a' }, [B]: { health: 40, 'max health': 50, 'temporary health': 0, 'armor class': 15, hide: false }, [T]: ogreTarget }),
+  token('g1', 'Goblin', { [L]: { key: 'c:b' }, [B]: { health: 9, 'max health': 9, 'armor class': 16, hide: true }, [T]: { v: 1, stance: 'enemy', ac: 16, fortitude: null, reflex: null, will: null, perception: null, conditions: [] } }),
+  token('s1', 'Spy', { [L]: { key: 'c:c' }, [B]: { health: 20 }, [T]: { v: 1, hidden: true } }),
+  token('h1', 'Hidden by hand', { [L]: { key: 'c:d' }, [T]: { v: 1, stance: 'enemy', ac: 14 } }, { visible: false }),
+  token('a1', 'Guard', { [L]: { key: 'c:e' }, [B]: { health: 30, 'max health': 30, 'armor class': 18 }, [T]: { v: 1, stance: 'ally', ac: 18, conditions: [] } }),
+  token('old', 'Bandit', { [L]: { key: 'c:f' }, [B]: { health: 12, 'max health': 12, 'armor class': 13 } }),
+  token('p1', 'Bufor Rutius', { [L]: { key: 'pc:x' }, [B]: { health: 60, 'max health': 68, 'temporary health': 0 } }, { createdUserId: 'me' }),
+  token('n1', 'Just a map pin', {}),
+  Object.assign(token('m', 'Map'), { layer: 'MAP' })
+];
+
+test('owlbear: the GM Aid\'s creatures on the map are targets; hidden ones, PCs and other tokens are not', () => {
+  const live = OB.liveTargets(room);
+  assert.deepStrictEqual(live.map((t) => t.name), ['Bandit', 'Goblin', 'Ogre', 'Guard'], 'enemies first, then allies, by name');
+  const ogre = live.find((t) => t.name === 'Ogre');
+  assert.deepStrictEqual([ogre.id, ogre.live, ogre.ac, ogre.fortitude, ogre.will, ogre.hp, ogre.maxHp], ['live:o1', true, 15, 12, 4, 40, 50]);
+  assert.deepStrictEqual(ogre.gmConditions, [{ key: 'off-guard', value: null }]);
+  const goblin = live.find((t) => t.name === 'Goblin');
+  assert.deepStrictEqual([goblin.hp, goblin.maxHp, goblin.ac, goblin.reflex], [null, null, 16, null], 'the GM hides its HP; saves not shared');
+  assert.strictEqual(live.find((t) => t.name === 'Bandit').ac, 13, 'a bridge from before the target data: AC from Stat Bubbles');
+});
+
+test('owlbear: live targets replace the old live ones, keep hand-typed targets and the player\'s own conditions', () => {
+  let tr = O.addTarget(O.freshTracker(), { name: 'Typed', ac: 20 });
+  const typedId = tr.targetId;
+  tr = OB.mergeLive(tr, OB.liveTargets(room));
+  assert.deepStrictEqual(tr.targets.map((t) => t.name), ['Typed', 'Bandit', 'Goblin', 'Ogre', 'Guard']);
+  assert.strictEqual(tr.targetId, typedId);
+  // The player Trips the Ogre: prone is theirs until the GM puts it on in the GM Aid.
+  tr = O.pickTarget(tr, 'live:o1');
+  tr = O.targetConditions(tr, 'live:o1', (c) => O.addCondition(c, 'prone'));
+  tr = OB.mergeLive(tr, OB.liveTargets(room));
+  const ogre = O.currentTarget(tr);
+  assert.ok(ogre.conditions.some((c) => c.key === 'prone'), 'kept across an update');
+  // AC 15 from the GM Aid already counts its off-guard; the player's prone adds its own −2 only once (off-guard).
+  assert.strictEqual(O.targetDc(ogre, 'ac').dc, 15, 'prone brings off-guard, which the GM already counted');
+  tr = O.targetConditions(tr, 'live:o1', (c) => O.addCondition(O.removeCondition(c, 'prone'), 'frightened', 1));
+  assert.strictEqual(O.targetDc(O.currentTarget(tr), 'ac').dc, 14, 'frightened 1 the GM has not put on yet');
+  assert.strictEqual(O.targetDc(O.currentTarget(tr), 'will').dc, 13, 'Will 4 + 10, less frightened');
+  // The GM puts frightened on: theirs counts, the player's copy goes.
+  const gmFrightened = room.map((t) => (t.id === 'o1' ? token('o1', 'Ogre', Object.assign({}, t.metadata, { [T]: Object.assign({}, ogreTarget, { ac: 14, conditions: [{ key: 'frightened', value: 1 }] }) })) : t));
+  tr = OB.mergeLive(tr, OB.liveTargets(gmFrightened));
+  assert.deepStrictEqual(O.currentTarget(tr).conditions, []);
+  assert.strictEqual(O.targetDc(O.currentTarget(tr), 'ac').dc, 14);
+  // The Ogre leaves the map: so does the target, and nothing is picked.
+  tr = OB.mergeLive(tr, OB.liveTargets(room.filter((t) => t.id !== 'o1')));
+  assert.strictEqual(tr.targetId, null);
+  assert.ok(!tr.targets.some((t) => t.name === 'Ogre'));
+});
+
+test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the player stands in it', () => {
+  const I = OB.INIT;
+  const inInit = (id, name, count, active, meta, extra) => token(id, name, Object.assign({ [I]: { count, active } }, meta || {}), extra);
+  const tokens = [
+    inInit('p1', 'Bufor Rutius', '14', false, { [L]: { key: 'pc:x' } }),
+    inInit('o1', 'Ogre', '20', true, { [L]: { key: 'c:a' } }),
+    inInit('v1', 'Valeros', '9', false, { [L]: { key: 'pc:y' } }),
+    inInit('w1', 'Wolf', '14', false),                                     // the GM's own token, not linked
+    inInit('s1', 'Spy', '17', false, { [L]: { key: 'c:s' } }, { visible: false }),
+    inInit('x1', 'Nobody', 'abc', false),
+    token('n1', 'Not in it', { [L]: { key: 'c:z' } })
+  ];
+  assert.deepStrictEqual(OB.turnOrder(tokens).map((e) => e.name), ['Ogre', 'Bufor Rutius', 'Wolf', 'Valeros', 'Nobody'], 'highest first, ties by name, hidden left out');
+  const at = (activeId) => tokens.map((t) => (OB.initOf(t) ? token(t.id, t.name, Object.assign({}, t.metadata, { [I]: { count: t.metadata[I].count, active: t.id === activeId } }), { visible: t.visible }) : t));
+  assert.strictEqual(OB.turnInfo(at('o1'), 'p1').state, 'next', 'right after the Ogre');
+  assert.strictEqual(OB.turnInfo(at('p1'), 'p1').state, 'mine');
+  assert.strictEqual(OB.turnInfo(at('w1'), 'p1').state, 'other');
+  assert.strictEqual(OB.turnInfo(at('w1'), 'p1').current.name, 'Wolf');
+  assert.strictEqual(OB.turnInfo(at('x1'), 'o1').state, 'next', 'round the end of the order');
+  assert.strictEqual(OB.turnInfo(at(null), 'p1').state, null, 'no turn running');
+  assert.strictEqual(OB.turnInfo(at('o1'), 'n1').state, null, 'not in the order');
+  // The companion sends the tracker's unlinked tokens too, but never hidden ones or anything else of theirs.
+  const sent = OB.roomTokens(tokens.concat(token('plain', 'Tree', { other: 1 })));
+  assert.deepStrictEqual(sent.map((t) => t.id), ['p1', 'o1', 'v1', 'w1', 'x1', 'n1']);
+  assert.deepStrictEqual(sent.find((t) => t.id === 'w1').metadata, { [I]: { count: '14', active: false } });
+});
+
+test('owlbear: the player\'s own token, and their HP written to it', () => {
+  const ch = { name: 'Bufor Rutius' };
+  assert.strictEqual(OB.myToken(room, ch, 'me').id, 'p1');
+  assert.strictEqual(OB.myToken(room, { name: 'Bufor' }, null).id, 'p1', 'a first-name match');
+  assert.strictEqual(OB.myToken(room, { name: 'Ogre' }, null), null, 'only tokens linked to a PC');
+  assert.strictEqual(OB.myToken(room, ch, null, 'a1').id, 'a1', 'one picked by hand wins');
+  const two = room.concat(token('p2', 'Bufor Rutius', { [L]: { key: 'pc:y' } }, { createdUserId: 'someone' }));
+  assert.strictEqual(OB.myToken(two, ch, 'someone').id, 'p2', 'the one the player owns');
+
+  const mine = OB.myToken(room, ch, 'me');
+  assert.deepStrictEqual(OB.tokenHp(mine), { current: 60, temp: 0, max: 68 });
+  const u = OB.hpUpdate(mine, { current: 53, temp: 5 });
+  assert.deepStrictEqual(u.metadata[B], { health: 53, 'max health': 68, 'temporary health': 5 });
+  assert.deepStrictEqual(u.metadata[L], { key: 'pc:x' }, 'the rest of the token is kept');
+  assert.strictEqual(OB.hpUpdate(mine, { current: 60, temp: 0 }), null, 'nothing to write');
+});

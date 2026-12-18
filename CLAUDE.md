@@ -1,0 +1,222 @@
+# PF2e Toolkit: working notes for Claude
+
+The user's Pathfinder 2e tools, rebuilt around one shared rules core. Started 16 December 2026 as the rebuild of the
+Bone Ledger player app. `README.md` is the user-facing manual; update it when behaviour changes.
+
+**Leave the older versions alone** unless the user asks: the single-file Bone Ledger builds in
+`..\Action Tracker\Bone Ledger - Build 2\*` and the GM Aid in `..\Monster Templates\Claude Builds\Refactored\*` (the
+experimental fork has its own CLAUDE.md). Read them for reference; never write there. The user wants to be able to go
+back to them.
+
+## Commands
+
+```powershell
+npm test           # node --test over shared/test, player/test and relay/test. Must stay green.
+npm run serve      # player/serve.js: static server for the toolkit folder, http://localhost:8770/player/
+npm run relay      # relay/dev-server.js: the Owlbear link's relay on ws://localhost:8771
+```
+
+No dependencies to install, no bundler, no build step. The player page loads `shared/vendor/vue.global.prod.js` and
+the modules with plain `<script>` tags; Vue compiles the in-DOM template.
+
+## Layout
+
+- `shared/src/*.js`: copied from the GM Aid experimental fork. UMD modules: `require` in Node, `window.PF2E*` in the
+  page. Keep them free of anything app-specific, so the GM Aid can later load them from here. Their tests are in
+  `shared/test`. When changing one, remember the GM Aid's copy is separate until it is switched over.
+- `shared/data/`: `spells.json`, `creatures.json`, `reference/*.json` (generated from Foundry pf2e by the scripts in
+  `shared/scripts`).
+- `player/src/character.js` (`BLCharacter`): a Pathbuilder export to the player's character, with every option as a
+  card object: `{ id, name, cost: 1|2|3|'reaction'|'free'|null, costs?, traits, trigger, requirements, frequency, text,
+  source, group, skill, trainedOnly, strike?, spell? }`. Groups: strike, offense, feat, spell, defense, move, reaction,
+  skill, utility, exploration, passive.
+- `player/src/options.js` (`BLOptions`): the engine. `assess(option, ctx)` gives `{ status: ready|unlocked|check|blocked,
+  reasons, checks, unlockedBy, roll, frequency }`. `use`, `newTurn`, `endTurn`, `endEncounter`, `newDay` return new
+  trackers and never change the one passed in (the screen keeps old ones for Undo). Tracker: `{ conditions, states,
+  turn: { actionsUsed, reactionUsed, attacks, flourish, used, last }, uses, round, hp, held, dropped, spells, extras }`.
+- Strike extras: `tracker.extras` is the shared strike-extras state (`{ on: [ids] }`). `extrasOf(ch)` is `SE.known`
+  minus activities (kind, d20, group 'activity'), which are cards of their own here. `AUTO_EXTRAS` ties extras to
+  states: precise ↔ panache, rage ↔ rage. `strikeView(o, ch, tracker, loadout)` gives the damage with grip and extras
+  and the switches. Always roll damage from it: the app's `strikeViews` computed. A typed-in precision entry in the
+  base damage is dropped when a precision switch exists. `afterStrike` spends one-attack extras, and until-hit extras
+  only when `hit === true`. The app stores the attack's damage on its log entry for the log's Damage/Crit buttons.
+- Spells: `tracker.spells` is the shared spell-use state `{ used, max }`, keyed by names. `spellUse(ch, tracker.spells)`
+  runs the shared `track()` over `sheet.spellcasting` and maps each spell card (by `spell.ci`, its casting's index) to
+  `{ kind: slots|focus|each, uses, pools, rank }`. `assess` returns `spell: { kind, left, max, rank }`. Pass
+  `ctx.spellUse` so it is worked out once for all the cards, and `ctx.castRank` for a slot picked on a card.
+  `use(tracker, o, actions, { character, castRank })` spends the slot. `newDay` rests the spells; `refocus`,
+  `adjustSpell` and `resizePool` are for the panel.
+- The card is a component now: `<template id="option-card">` in index.html (outside `#app`), registered in app.js.
+  It forwards every root method and computed value, plus the data in `ROOT_DATA`, under the same names, so its
+  template reads like the root's. Add new data the card reads to `ROOT_DATA`. The component's own `planning` (this
+  button plans) shadows nothing: the root's is called `planPending`. Props: `c` ({ o, view }) and `step`
+  (a This turn step, or null). Its action buttons call `act(actions, opts)`, which goes to root `act(card, actions,
+  opts, step)`: with a step, it does it (using the card as it is now, with `opts.planKey`, which `use` marks done).
+  Without one, `plansIt(o)` decides between planning it and doing it.
+- This turn: `tracker.plan` = [{ key, id, actions?, done? }], or [{ key, hand: { what, id, hands? }, done? }] for a
+  hand change. It is kept on the tracker so Undo covers it.
+  - `O.planTurn(tracker, ch, plan, { castRank, freeHands })` returns `{ steps, end }`. It plays the undone steps out in
+    order with `assess`/`use` (`handChange` for hands). A blocked step is still applied. Strike views get `sv`/`lo`
+    (strikeView and loadout at that step). `O.handOption` names a hand step and gives its cost.
+  - The app has two states. `cards`, `held`, `loadout`, `strikeViews` and `gearRows` show `shown`, which is
+    `planResult.end` while `planPending`, so the grid and Hands panel are "the next step". `cardsNow`, `heldNow`,
+    `loadoutNow`, `strikeViewsNow` and `gearRowsNow` are the real state. Doing anything (`use`, `afterStrike`,
+    `afterHit`, shield checks, defenses, real hand changes) must use the Now ones.
+  - `act()` always does the real card. `changeHands(what, row, hands, { now, planKey })` plans unless `now` is set.
+  - `O.movePlanned`; `O.contextOf` builds assess's ctx from a tracker. `newTurn` in app.js drops done steps.
+- Rebuilds:
+  - `C.BUILD` (character.js) stamps `built` on each character. **Raise it whenever character.js adds or fixes
+    something on the built character.**
+  - The app keeps `ch.source` ({ json } or { pdf: lines }), and `rebuildOld()` (on mount) builds again any character
+    with a source and an old `built`.
+  - Characters with no source show in `staleNames`. A missing classDc marks the ones from before BUILD existed.
+- Crit spec on targets: `O.CRIT_SPEC_EFFECT` (sword, spear, flail, hammer, bow ask; brawling, firearm and sling save),
+  `O.critSpecEffect(group, ch)`, and `O.applyCritSpec(tr, id, group, ch, saveDegree)`. The app uses buttons in the
+  log's spec block (`specEffect`, `specTarget`, `rollSpecSave`, `applySpec`, `e.specDone`). Never automatic, since
+  the sources can be limited to some weapons.
+- Targets: `tracker.targets` = [{ id, name, ac, fortitude, reflex, will, perception (modifiers; null when unknown),
+  hp, maxHp, conditions }], plus `tracker.targetId`.
+  - Engine helpers: `O.addTarget` / `updateTarget` / `removeTarget` / `pickTarget` / `targetConditions(tr, id, fn)` /
+    `hurtTarget` / `targetTurnEnded`.
+  - `O.vsOf(o)` gives 'ac' or the skill action's vs. `O.targetDc(t, vs)` gives { dc, base, mods, label }, lowered by
+    R.conditionModifiers. `O.targetSave`, `O.needed(bonus, dc)`.
+  - `O.applyToTarget(tr, id, skillAction, degree)` uses `targetEffects` and `applyConds`. applyConds is shared with
+    applyOutcome; its `against` is the target's wording.
+  - Timers: target timers count the player's turns (`tickTargets` in newTurn/endTurn). endEncounter clears the targets.
+  - App:
+    - `dcFor(o)`: the typed DC (`manualDc()`) wins, else the target's. rollCheck stamps targetId/targetName.
+    - `resolve()` applies to `e.targetId`.
+    - `targetLine(c)` on cards; `rollTargetSave(e)` on save spells; `hurtTarget(t, n, kind, e)` from the log.
+- Strike activities: `O.strikeActivity(o, ch)` reads one from its text (MAKES_STRIKES) and gives count, each,
+  mapAdd, samePenalty, secondPenalty, melee/ranged/unarmed, twoHanded, eachWeapon, extraDice, rollTwice, finisher,
+  and the hit/crit sentences. It is null for Strikes, spells, skill actions, reactions and options with the attack
+  trait.
+  - `activityWeapons` gives the fitting Strikes with inHand. `activityBlock` is the assess reason.
+  - `activityStrikes(o, ch, tracker, pick)` gives `{ activity, weapons, strikes: [{ i, weapon, bonus, mods, damage }],
+    mapAdd, lowered }`. `lowered` names a passive that makes it count as one attack (Furious Focus).
+  - `activityOutcome(o, degree, ch)` gives the result line or the hit/crit sentences.
+  - App: `activityPick` (in ROOT_DATA), `activityViews`, `actView(c)` (a plan step's `view.act` first), and
+    `useActivity`, which `use()` calls first. It passes `attacks: av.mapAdd` to O.use. Log entries carry
+    `activityId`, and `attackResult` adds `outcome.activity`. `rollCheck`'s 6th argument rolls twice for fortune.
+- MAP: `O.attackCount(o)`: 1 for the attack trait, the Strikes an activity makes ("Make two Strikes" → 2), 0 for
+  reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes back the last used option's count. The app's
+  `adjustAttacks(±1)` drives the − and + by the count.
+- Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, compact, side, log, showText, hideBlocked,
+  freeHands, theme). `isOpen(id)` flips the card's open state when showText is on.
+- Colour schemes: `THEMES` in app.js (bone, and the GM Aid's midnight, ember, frost, verdant, crimson, parchment).
+  The watcher on `prefs.theme` sets `data-theme` on `<html>`. The colours are `:root[data-theme=...]` blocks in
+  styles.css, on this app's own variable names (--ink is the page, --surface the panels, --bone the text, --gold the
+  accent). Don't hard-code colours: use a variable (--gold-ink, --amber-dim, --garnet-text, --top-bg, --plan-bg were
+  added for that), or parchment (light) breaks.
+- Swap (Player Core Interact): `interact(tr, free, hand)` in options.js remembers the last Draw or Stow in
+  `turn.lastHand` ({ what, id, at }). A Draw after a Stow (or the reverse) of another item, with `turn.last` still
+  'core:interact' and no action spent since, costs nothing; `draw`/`stow` then return `swap: true`. Drop and
+  giveBackAction clear lastHand; picking up off the ground makes no Swap. `swapHands(tr, ch, drawHand, stowId)` does
+  a Draw-then-Stow with no free hand (Stow first). planTurn marks both steps' `o.swap` and source; the app's
+  `changeHands` does both steps on "Do it" for that case.
+- Kind filter and dimming: `O.KINDS` / `O.kindOf(o)` (core → standard, Strike or Item → gear, else class); the app's
+  `kindFilter` (not saved). `tracker.dimmed` = [option ids], toggled by `O.toggleDim` from the card's right-click
+  (`dimMenu`), cleared by endEncounter; `sections` puts dimmed cards last.
+- Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
+  Hit points box shows them; the header's HP stat only shows with the side panel off.
+- Reminders: `character.js reminders(ch)` gives `{ optionId: [{ from, fromId, kind: feat|related|assurance, cost,
+  text, value }] }`. It is worked out at runtime (the app's `reminders` computed), not stored. A name counts through
+  `mentionRe`: a capitalised word before it makes it part of a longer name unless the word is in `PLAIN_CAPS`
+  ("You", "When"...). `GRANT` sentences are skipped, and so are sources naming more than `MAX_NAMED` (5) actions.
+  `ch.assurance` (`{ skill: value | null }`) is stored at import, from feats `["Assurance", "Athletics", ...]` and
+  specials "Assurance (X)". The value is 10 + level + `build.proficiencies[skill]`. The app's Assurance button calls
+  `use(card, undefined, { fixed })`, and `rollCheck` takes `fixed` in place of a d20.
+- Critical specialization: a Strike option's `strike` carries `weaponGroup` (gear record's group; unarmed is
+  'brawling'), `potency` and `grievous` (`weaponFacts` in character.js); the character carries `classDc` (JSON only,
+  else null). `options.js CRIT_SPEC` holds one short text per group. `critSpecSources(ch)` finds sentences matching
+  `CRIT_SPEC_GRANT`. `critSpec(o, ch)` returns null unless there is a source or a grievous rune. `attackOutcome(o,
+  degree, ch)` adds `spec` on a critical hit; the app passes the character and shows `e.outcome.spec`.
+  Saved characters need importing again to get the weapon groups.
+- Strike and spell outcomes: options.js now also takes the shared spells (SP) and damage-text (DT) modules, and the page
+  loads `damage-text.js`. `attackOutcome(o, degree)` works for Strikes and spell attacks (`isSpellAttack`).
+  `saveResults(o)` gives `{ basic, statistic, dc, onSuccess, results: [{ degree, label, text, share }] }`, using
+  `SP.saveScale` for a non-basic save and `DT.SAVE_MULTIPLIER` for a basic one. `rollSpellDamage` uses
+  `R.rollWeaponDamage` with no traits. `damageAfterSave` uses `DT.persistentAfterSave`. `afterHit` spends extras that
+  last until a hit when the hit is picked after the roll. Log entries carry `attack`, `strikeId`/`spellId`, `damage`
+  (entries), `outcome` (with `cls`, `hit`, `crit`), `save`, `rollable` and `rolled`.
+- Timed conditions: a condition may carry `until: { at: 'start'|'end', left, from }`. `tick(conds, at)` runs it down;
+  `newTurn` ticks 'start' and `endTurn` ticks 'end'. `endTurn` sets `turn.ended` and does nothing a second time.
+  `newTurn` calls `endTurn` first when the turn hasn't ended. `isMyTurn(tracker)` is `!turn.ended`, and
+  `untilFor(choice, inTurn)` uses it: "end of your next turn" is `left: 2` in your turn and 1 outside it.
+  `removeCondition` keeps an auto (brought) condition that has a timer. When a timer runs out while something still
+  brings the condition, `tick` makes it auto again instead of removing it. `outcomeOf` turns a skill action's `effect`
+  (rounds 1 or 2) into `self: [{ add, until: 'start-next'|'end-next', from }]`. `endEncounter` removes timed
+  conditions.
+- PDF import: `shared/src/pdf-text.js` is UMD now (`window.PF2EPdfText`). In Node, `extractLines(buffer)` uses zlib.
+  In the browser, `extractLinesAsync(arrayBuffer)` first unpacks every compressed stream except images with
+  DecompressionStream, then runs the same sync reader with a lookup in place of zlib (`openPdf(buf, inflate)`).
+  `character.js characterFromPdf(lines, libs)` and `buildCharacter(json, libs)` both end in `assemble(build, conv, L,
+  own)`. For a PDF, `pdfBuild` makes a stand-in build from the converted sheet: class from `sheet.source`, feats and
+  specials from the description's "Additional ..." notes (cut at the player's "Notes:"), and shields from "Items".
+  `own` is the PDF's printed abilities. Each is matched to the feats, features or actions list; if none has it, the
+  card is `own:` with the PDF's text. `gearRecord(gear, name)` drops leading words ("+1 Striking") until a gear
+  record matches, for hands and shields. The test `player/test/pdf-import.test.js` runs the file in a `vm` context
+  with no require or Buffer, to check the browser path.
+- Hands: `held` is `[{ id, hands }]` (a Strike's option id or a shield's `shield:N`); `dropped` lists ids on the ground.
+  A tracker with no `held` (saved before hands existed, or `freshTracker()` with no character) gets
+  `defaultLoadout(character)`. `loadout(ch, held)` works out free hands, weapons in hand and the shield that can be
+  raised. `draw`, `stow`, `drop`, `regrip` return `{ tracker }` or `{ error }`. A Strike option's `strike.hands` is
+  `{ hold, strike, twoHand }`, from the gear list's `usage` (character.js `handsFor`).
+- Skill outcomes: `skillAction(o)` matches a card to the shared skill-actions list by name. `outcomeOf(action, degree,
+  name)` gives `{ text, self, damage }`, where `self` is only what happens to the player. `applyOutcome(tracker,
+  outcome)` puts it on. The app keeps the outcome on the roll's log entry: `addLog` returns the entry as the log holds
+  it, so change that object, not the one you passed in.
+- Requirements are checked sentence by sentence. A rule's `check` returns null (met), a reason (blocked), or
+  `{ check }` (the app knows part of it and leaves the rest to the player). A sentence about the target is left on the
+  card and not turned into a check.
+- `player/src/app.js`: the Vue app. Screen wiring and localStorage only (`bone-ledger.player.v1`); rules go in
+  character.js / options.js so they can be tested.
+- `player/data/core-actions.json`: which basic actions everyone has, their group, skill and whether training is
+  needed. Text, cost and traits come from `shared/data/reference/actions.json`. A test checks that every name resolves.
+- `player/data/examples/`: demo characters (copied from the old Bone Ledger).
+- The Owlbear Rodeo link (README "Owlbear Rodeo link"). Owlbear rooms send `Cross-Origin-Opener-Policy: same-origin`
+  and its extension frames are storage-partitioned, so a separate Bone Ledger tab can't talk to an extension directly:
+  both connect to a relay instead.
+  - `player/src/owlbear.js` (`BLOwlbear`): reads the PF2e GM Aid bridge's token metadata (Stat Bubbles,
+    `com.pf2e-gm-aid/link`, `com.pf2e-gm-aid/target`). `liveTargets`, `mergeLive` (live targets have id
+    `live:<token id>`, `live: true`, `gmConditions`), `myToken`, `tokenHp`, `hpUpdate`, `roomTokens` (what the
+    companion sends: linked tokens only, hidden creatures never). options.js `countedConditions`: a live target's
+    numbers already count the GM's conditions, so only the player's others are added.
+  - `player/src/link.js` (`BLLink`): the relay client for both ends, reconnecting. Message types are in its header.
+    `link-config.js` holds the relay address (localhost: the dev relay; hosted: `RELAY`, empty until deployed).
+  - `player/owlbear/`: the companion extension (manifest with relative paths, background + popover pages).
+    `companion-core.js` (`BLCompanion`) is the logic with Owlbear passed in, so it is tested in Node;
+    `companion.js` wires it to `obr-client.js` (a trimmed copy of the GM Aid bridge's SDK-protocol client).
+    `dev-room.html` plays an Owlbear room on localhost (companion.js trusts its own origin only there).
+  - `relay/`: `rules.js` shared by `worker.js` (Cloudflare Worker + one Durable Object per channel, hibernating
+    WebSockets) and `dev-server.js` (plain Node WebSocket server, also used by the tests). Tests need Node 22+.
+  - app.js: room changes go through `writeTracker` (saved, not on the undo list). `linkSynced` holds the HP each
+    token and the page last agreed on; the `hpSignature` watcher sends local changes, `syncFromRoom` takes the
+    token's when it changed there. Live targets have no HP controls (the GM's HP).
+  - Turn order: `OB.turnInfo(tokens, myTokenId)` from Owlbear's Initiative Tracker metadata
+    (`rodeo.owlbear.initiative-tracker/metadata`, which `roomTokens` also sends for unlinked tokens). app.js `turn`,
+    `reactionTime` (reactions section first, `react-now`), `.turn-frame` (prefs.turnBorder), the tab title.
+- Layout: `.layout` columns come from the `layoutStyle` computed (`--cols`, prefs.sideW / logW, clamped by `WIDTHS`),
+  with `.vsplit` dividers (startResize / nudgeWidth / resetWidth, as in the GM Aid). The Targets panel is one
+  `<teleport defer>` to `#targets-right` (top of the rolls column) or `#targets-left` (side panel) when rolls are off.
+
+## Conventions
+
+- Plain JavaScript, no new dependencies unless the user agrees. Nothing may load from the internet (CSP `<meta>` in
+  `player/index.html`); the only outside connection is the Owlbear link's WebSocket to the relay (`connect-src`).
+- Comments are plain sentences explaining why, in the voice of the shared code (British spelling: colour, armour).
+- Requirement handling: add a rule to `REQUIREMENT_RULES` in options.js when the app can know the answer for sure; set
+  `unlocks: true` when meeting it is a state the turn brought about. Anything else stays a "check" for the player.
+- The reference lists hold monster versions of some PC actions under the same names (Reactive Strike, Shield Block).
+  Always build lookups with `BLCharacter.pcLibrary`, which drops Bestiary / Monster Core / NPC Core records.
+- Edit files with the editing tools, not PowerShell `Get-Content`/`Set-Content`: Windows PowerShell reads them as
+  ANSI and writes a byte-order mark.
+- Add a test for each fix or feature. Player tests use `player/test/helpers.js`, which builds characters from the
+  user's real Yaratza export (`shared/test/fixtures`) and the demos.
+
+## Checking in a browser
+
+Run `npm run serve` in the background, open `http://localhost:8770/player/` in the browser pane at about 1600x1000.
+The app instance: `document.getElementById('app').__vue_app__._container._vnode.component.proxy` (e.g.
+`vm.loadDemo('bard')`, `vm.addFromJson(json)`). The user's real export can be loaded with
+`fetch('../shared/test/fixtures/yaratza-pathbuilder2e.json')`.

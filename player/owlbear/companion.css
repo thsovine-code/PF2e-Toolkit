@@ -1,0 +1,19 @@
+/* The companion's popover in Owlbear: small, dark, in the Bone Ledger's own colours. */
+:root { color-scheme: dark; }
+body { margin: 0; padding: 12px 14px; font: 14px/1.4 system-ui, sans-serif; color: #e8e2d4; background: #1e1c24; }
+h1 { margin: 0 0 8px; font: 600 16px Georgia, serif; color: #c9a45c; }
+p { margin: 6px 0; }
+.small { font-size: 12px; }
+.muted { color: #9c96a8; }
+.ok { color: #7cc77e; }
+.warn { color: #e0913a; }
+.btn { display: inline-block; padding: 7px 14px; border-radius: 6px; background: #c9a45c; color: #14131a; font-weight: 600; text-decoration: none; }
+.btn:hover { background: #dbb86e; }
+.btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.row { display: flex; gap: 6px; margin-top: 8px; }
+input { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid #3a3644; border-radius: 5px; background: #14131a; color: #e8e2d4; font: 12px ui-monospace, monospace; }
+button { padding: 5px 10px; border: 1px solid #3a3644; border-radius: 5px; background: #2a2732; color: #e8e2d4; cursor: pointer; }
+button.link { padding: 0; border: 0; background: none; color: #c9a45c; text-decoration: underline; }
+.status { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
+.status li { margin: 2px 0; }
+#error:empty, #copied:empty { display: none; }

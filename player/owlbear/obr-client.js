@@ -1,0 +1,96 @@
+/* A small client for the messages an Owlbear Rodeo extension exchanges with Owlbear, used in place of the
+ * @owlbear-rodeo/sdk package so the companion runs no code from anywhere else. It follows the message names and shapes
+ * of that package's version 3.1.0 (MIT licence, Owlbear Rodeo) and covers only what the companion uses. A trimmed copy
+ * of the PF2e GM Aid bridge's client (obr-bridge/obr-client.js).
+ * Owlbear opens the page with ?obrref=<base64 "origin roomId">, then posts OBR_READY with a ref that every request
+ * carries. A request posts { id, data, ref, nonce } to the parent; the answer comes back as <id>_RESPONSE<nonce> (or
+ * _ERROR<nonce>). Messages are only taken from the parent window, and only when it is Owlbear Rodeo itself. */
+const OWLBEAR_ORIGINS = ['https://www.owlbear.rodeo', 'https://owlbear.rodeo'];
+
+function readRef() {
+  const ref = new URLSearchParams(window.location.search).get('obrref');
+  if (!ref) return { origin: '', roomId: '' };
+  let text = '';
+  try { text = atob(ref); } catch (e) { return { origin: '', roomId: '' }; }
+  const parts = text.split(' ');
+  return parts.length === 2 ? { origin: parts[0], roomId: parts[1] } : { origin: '', roomId: '' };
+}
+
+function makeNonce() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') return '_' + window.crypto.randomUUID();
+  return '_' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+/* origins: the parents trusted to be Owlbear (the tests' stand-in page passes its own). */
+export function createOwlbear(origins) {
+  const { origin, roomId } = readRef();
+  const available = (origins || OWLBEAR_ORIGINS).includes(origin);
+  const listeners = new Map();
+  let ref = null;
+  let ready = false;
+
+  const on = (id, fn) => { if (!listeners.has(id)) listeners.set(id, new Set()); listeners.get(id).add(fn); };
+  const off = (id, fn) => { const set = listeners.get(id); if (set) set.delete(fn); };
+  const emit = (id, data) => { const set = listeners.get(id); if (set) for (const fn of Array.from(set)) fn(data); };
+
+  if (available) {
+    window.addEventListener('message', (event) => {
+      if (event.origin !== origin || event.source !== window.parent) return;
+      const m = event.data;
+      if (!m || typeof m !== 'object' || typeof m.id !== 'string') return;
+      if (m.id === 'OBR_READY') { ready = true; ref = m.data && m.data.ref; }
+      emit(m.id, m.data);
+    });
+  }
+
+  function send(id, data, nonce) {
+    if (!ref) throw new Error('Owlbear is not ready');
+    window.parent.postMessage({ id, data, ref, nonce }, origin);
+  }
+
+  function call(id, data, timeout) {
+    const nonce = makeNonce();
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const done = () => { off(id + '_RESPONSE' + nonce, ok); off(id + '_ERROR' + nonce, fail); clearTimeout(timer); };
+      const ok = (value) => { done(); resolve(value); };
+      const fail = (err) => { done(); reject(err instanceof Error ? err : new Error(String((err && err.message) || err))); };
+      on(id + '_RESPONSE' + nonce, ok);
+      on(id + '_ERROR' + nonce, fail);
+      timer = setTimeout(() => fail(new Error(id + ' took too long')), timeout || 5000);
+      try { send(id, data, nonce); } catch (e) { fail(e); }
+    });
+  }
+
+  function subscribe(subscribeId, eventId, unsubscribeId, pick, callback) {
+    const handler = (data) => callback(pick(data));
+    send(subscribeId, {});
+    on(eventId, handler);
+    return () => { try { send(unsubscribeId, {}); } catch (e) { /* gone */ } off(eventId, handler); };
+  }
+
+  return {
+    available,
+    roomId,
+    onReady(callback) {
+      if (!available) return;
+      if (ready) callback();
+      else { const once = () => { off('OBR_READY', once); callback(); }; on('OBR_READY', once); }
+    },
+    player: {
+      getRole: () => call('OBR_PLAYER_GET_ROLE', {}).then((r) => r.role),
+      getName: () => call('OBR_PLAYER_GET_NAME', {}).then((r) => r.name),
+      getId: () => call('OBR_PLAYER_GET_ID', {}).then((r) => r.id)
+    },
+    scene: {
+      isReady: () => call('OBR_SCENE_IS_READY', {}).then((r) => r.ready),
+      onReadyChange: (cb) => subscribe('OBR_SCENE_READY_SUBSCRIBE', 'OBR_SCENE_EVENT_READY_CHANGE', 'OBR_SCENE_READY_UNSUBSCRIBE', (d) => d.ready, cb)
+    },
+    items: {
+      getAll: () => call('OBR_SCENE_ITEMS_GET_ALL_ITEMS', {}).then((r) => r.items || []),
+      get: (ids) => call('OBR_SCENE_ITEMS_GET_ITEMS', { ids }).then((r) => r.items || []),
+      update: (updates) => (updates.length ? call('OBR_SCENE_ITEMS_UPDATE_ITEMS', { updates }) : Promise.resolve()),
+      onChange: (cb) => subscribe('OBR_SCENE_ITEMS_SUBSCRIBE', 'OBR_SCENE_ITEMS_EVENT_CHANGE', 'OBR_SCENE_ITEMS_UNSUBSCRIBE', (d) => d.items || [], cb)
+    }
+  };
+}

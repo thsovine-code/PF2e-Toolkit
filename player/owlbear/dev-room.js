@@ -1,0 +1,88 @@
+/* The stand-in Owlbear room (dev-room.html): answers the companion's Owlbear messages the way Owlbear's SDK protocol
+ * does (see obr-client.js), from a few tokens shaped like the PF2e GM Aid bridge's. */
+(function () {
+  const B = 'com.owlbear-rodeo-bubbles-extension/metadata', L = 'com.pf2e-gm-aid/link', T = 'com.pf2e-gm-aid/target';
+  const I = 'rodeo.owlbear.initiative-tracker/metadata';
+  const tok = (id, name, meta, extra) => Object.assign({ id, type: 'IMAGE', layer: 'CHARACTER', name, visible: true, createdUserId: 'gm', metadata: meta }, extra || {});
+  let items = [
+    tok('t-bufor', 'Bufor Rutius', { [L]: { key: 'pc:bufor' }, [B]: { health: 68, 'max health': 68, 'temporary health': 0, 'armor class': 22 } }, { createdUserId: 'player-1' }),
+    tok('t-ogre', 'Ogre Warrior', { [L]: { key: 'c:ogre1' }, [B]: { health: 50, 'max health': 50, 'temporary health': 0, 'armor class': 17, hide: false },
+      [T]: { v: 1, stance: 'enemy', ac: 17, fortitude: 13, reflex: 6, will: 4, perception: 8, conditions: [] } }),
+    tok('t-gob', 'Goblin Warrior', { [L]: { key: 'c:gob1' }, [B]: { health: 6, 'max health': 6, 'armor class': 16, hide: true },
+      [T]: { v: 1, stance: 'enemy', ac: 16, fortitude: null, reflex: null, will: null, perception: null, conditions: [] } }),
+    tok('t-wolf', 'Wolf (GM\'s own token)', {}),
+    tok('t-map', 'Lantern', {})
+  ];
+  // Initiative, as the GM Aid puts it in Owlbear's Initiative Tracker. The Ogre goes first.
+  const INIT_COUNTS = { 't-ogre': '20', 't-bufor': '14', 't-wolf': '11', 't-gob': '8' };
+  items = items.map((i) => (INIT_COUNTS[i.id] ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: { count: INIT_COUNTS[i.id], active: i.id === 't-ogre' } }) }) : i));
+  const ref = 'dev-ref';
+  const frames = [document.getElementById('background'), document.getElementById('popover')];
+  const subs = new Set();       // frames subscribed to item changes
+  const obrref = btoa(location.origin + ' dev-room-1');
+  frames[0].src = 'background.html?obrref=' + encodeURIComponent(obrref);
+  frames[1].src = 'popover.html?obrref=' + encodeURIComponent(obrref);
+  for (const f of frames) f.addEventListener('load', () => f.contentWindow.postMessage({ id: 'OBR_READY', data: { ref } }, location.origin));
+
+  const answer = (win, m, data) => win.postMessage({ id: m.id + '_RESPONSE' + m.nonce, data }, location.origin);
+  const fail = (win, m, message) => win.postMessage({ id: m.id + '_ERROR' + m.nonce, data: { message } }, location.origin);
+  function changed() {
+    render();
+    for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin);
+  }
+  window.addEventListener('message', (ev) => {
+    if (ev.origin !== location.origin) return;
+    const m = ev.data, win = ev.source;
+    if (!m || m.ref !== ref) return;
+    switch (m.id) {
+      case 'OBR_PLAYER_GET_ID': return answer(win, m, { id: 'player-1' });
+      case 'OBR_PLAYER_GET_NAME': return answer(win, m, { name: 'Tess' });
+      case 'OBR_PLAYER_GET_ROLE': return answer(win, m, { role: 'PLAYER' });
+      case 'OBR_SCENE_IS_READY': return answer(win, m, { ready: true });
+      case 'OBR_SCENE_ITEMS_GET_ALL_ITEMS': return answer(win, m, { items });
+      case 'OBR_SCENE_ITEMS_GET_ITEMS': return answer(win, m, { items: items.filter((i) => m.data.ids.includes(i.id)) });
+      case 'OBR_SCENE_ITEMS_SUBSCRIBE': subs.add(win); return;
+      case 'OBR_SCENE_ITEMS_UNSUBSCRIBE': subs.delete(win); return;
+      case 'OBR_SCENE_ITEMS_UPDATE_ITEMS':
+        // A player may change only a token they own (Owlbear's Owner Only).
+        for (const u of m.data.updates) { const it = items.find((i) => i.id === u.id); if (!it || it.createdUserId !== 'player-1') return fail(win, m, 'permission'); }
+        items = items.map((i) => { const u = m.data.updates.find((x) => x.id === i.id); return u ? Object.assign({}, i, u) : i; });
+        answer(win, m, {});
+        return changed();
+      default: return;
+    }
+  });
+
+  const edit = (id, fn) => { items = items.map((i) => (i.id === id ? fn(JSON.parse(JSON.stringify(i))) : i)); changed(); };
+  document.getElementById('frighten').onclick = () => edit('t-ogre', (i) => { i.metadata[T].conditions = [{ key: 'frightened', value: 1 }]; i.metadata[T].ac = 16; i.metadata[T].will = 3; i.metadata[T].fortitude = 12; i.metadata[T].reflex = 5; i.metadata[T].perception = 7; return i; });
+  document.getElementById('hide').onclick = () => edit('t-gob', (i) => { i.visible = !i.visible; return i; });
+  // Next turn: the next visible token in the tracker, highest count first, round to the top.
+  document.getElementById('next').onclick = () => {
+    const order = items.filter((i) => i.metadata[I] && i.visible).sort((a, b) => Number(b.metadata[I].count) - Number(a.metadata[I].count));
+    const at = order.findIndex((i) => i.metadata[I].active);
+    const nextId = order[(at + 1) % order.length].id;
+    items = items.map((i) => (i.metadata[I] ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: { count: i.metadata[I].count, active: i.id === nextId } }) }) : i));
+    changed();
+  };
+  document.getElementById('hurt-pc').onclick = () => edit('t-bufor', (i) => { i.metadata[B].health = Math.max(0, i.metadata[B].health - 5); return i; });
+  // Owlbear's own bubble editing: click a token's HP to type a new value, as a player or the GM would.
+  function render() {
+    document.getElementById('tokens').innerHTML = '';
+    for (const i of items) {
+      const b = i.metadata[B] || {}, t = i.metadata[T] || {};
+      const tr = document.createElement('tr');
+      const init = i.metadata[I];
+      const cells = [(init && init.active ? '▶ ' : '') + i.name + (i.visible ? '' : ' (hidden)') + (init ? ' · init ' + init.count : ''), b.health === undefined ? '' : b.health + '/' + b['max health'] + (b['temporary health'] ? ' +' + b['temporary health'] : ''), t.ac || b['armor class'] || '', (t.conditions || []).map((c) => c.key + (c.value ? ' ' + c.value : '')).join(', ')];
+      for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); }
+      const td = document.createElement('td');
+      if (b.health !== undefined) {
+        const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Set HP';
+        btn.onclick = () => { const v = prompt('HP for ' + i.name, b.health); if (v !== null && /^\d+$/.test(v.trim())) edit(i.id, (x) => { x.metadata[B].health = Number(v); return x; }); };
+        td.appendChild(btn);
+      }
+      tr.appendChild(td);
+      document.getElementById('tokens').appendChild(tr);
+    }
+  }
+  render();
+})();

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self' ws://localhost:8771 wss:">
+  <title>Bone Ledger companion</title>
+</head>
+<!-- Runs while the Owlbear room is open: passes the room's tokens to the player's Bone Ledger, and its HP back. -->
+<body data-mode="background">
+  <script src="../src/link-config.js"></script>
+  <script src="../src/link.js"></script>
+  <script src="../src/owlbear.js"></script>
+  <script src="companion-core.js"></script>
+  <script type="module" src="companion.js"></script>
+</body>
+</html>
