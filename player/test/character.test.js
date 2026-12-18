@@ -136,3 +136,9 @@ test('what is not a Pathbuilder export is refused, and feats the data lacks are 
   const names = character('yaratza').unmatched.map((u) => u.name);
   assert.ok(names.includes('Knockdown'), names.join(', '));
 });
+
+test('skill ranks: the letter for each skill from the export (U, T, E, M, L), lores by their names', () => {
+  const sw = character('swashbuckler');
+  assert.deepStrictEqual([C.skillRank(sw, 'athletics'), C.skillRank(sw, 'deception'), C.skillRank(sw, 'arcana'), C.skillRank(sw, 'gladiatorial lore')], ['E', 'T', 'U', 'T']);
+  assert.strictEqual(C.skillRank(sw, null), null);
+});

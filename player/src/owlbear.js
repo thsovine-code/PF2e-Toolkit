@@ -4,9 +4,10 @@
  * The PF2e GM Aid's Owlbear bridge links tokens to its creatures and PCs and keeps on each linked token:
  *   - Stat Bubbles for D&D: { health, 'max health', 'temporary health', 'armor class', hide };
  *   - com.pf2e-gm-aid/link: { key: 'c:<uid>' for a creature, 'pc:<id>' for a PC };
- *   - com.pf2e-gm-aid/target (creatures only): { v, stance, ac, fortitude, reflex, will, perception, conditions } as the
- *     GM Aid works them out, conditions and effects in; saves and Perception only when the GM shares them; just
- *     { v, hidden: true } for a creature the GM hides.
+ *   - com.pf2e-gm-aid/target (creatures only): { v, stance, ac, fortitude, reflex, will, perception, conditions, damage }
+ *     as the GM Aid works them out, conditions and effects in; saves and Perception only when the GM shares them; damage
+ *     'ask' or 'auto' when the GM takes damage from Bone Ledgers. Just { v, hidden: true } for a creature the GM hides,
+ *     and { v, off: true } for one not in a live encounter (the fight is over, or not begun).
  * A player's change to their own token's health in Owlbear reaches the GM Aid (its "Take HP changes made in Owlbear"). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -46,9 +47,11 @@
       if (!isToken(item) || item.visible === false) continue;
       const key = linkOf(item);
       if (!key || !key.startsWith('c:')) continue;
+      // Only a creature of the GM Aid's live encounter is a target: one with no target data (an older GM Aid, or a token
+      // the bridge no longer looks after) or with off is left out, so a finished fight's creatures stop being "live".
       const t = metaOf(item)[TARGET];
-      if (t && t.hidden === true) continue;
-      const tg = t && typeof t === 'object' ? t : {};
+      if (!t || typeof t !== 'object' || t.hidden === true || t.off === true) continue;
+      const tg = t;
       const b = bubblesOf(item);
       const hidden = b.hide === true;
       const ac = num(tg.ac) !== null ? num(tg.ac) : num(b['armor class']);
@@ -58,11 +61,20 @@
         stance: ['enemy', 'neutral', 'ally'].includes(tg.stance) ? tg.stance : 'enemy',
         ac, fortitude: num(tg.fortitude), reflex: num(tg.reflex), will: num(tg.will), perception: num(tg.perception),
         hp: hidden ? null : num(b.health), maxHp: hidden ? null : num(b['max health']),
+        damage: ['ask', 'auto'].includes(tg.damage) ? tg.damage : null,
         gmConditions: (Array.isArray(tg.conditions) ? tg.conditions : []).filter((c) => c && COND_KEY_RE.test(String(c.key))).slice(0, 20)
           .map((c) => ({ key: c.key, value: num(c.value) }))
       });
     }
     return out.sort((a, b) => STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] || a.name.localeCompare(b.name));
+  }
+
+  /** Whether the GM takes damage from Bone Ledgers for this token: { key, mode: 'ask' | 'auto' }, or null. */
+  function damageTarget(item) {
+    if (!isToken(item)) return null;
+    const key = linkOf(item), t = metaOf(item)[TARGET];
+    if (!key || !key.startsWith('c:') || !t || t.hidden === true || t.off === true || !['ask', 'auto'].includes(t.damage)) return null;
+    return { key, mode: t.damage };
   }
 
   /**
@@ -187,5 +199,5 @@
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable };
+  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable };
 });

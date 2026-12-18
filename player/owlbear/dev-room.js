@@ -7,7 +7,7 @@
   let items = [
     tok('t-bufor', 'Bufor Rutius', { [L]: { key: 'pc:bufor' }, [B]: { health: 68, 'max health': 68, 'temporary health': 0, 'armor class': 22 } }, { createdUserId: 'player-1' }),
     tok('t-ogre', 'Ogre Warrior', { [L]: { key: 'c:ogre1' }, [B]: { health: 50, 'max health': 50, 'temporary health': 0, 'armor class': 17, hide: false },
-      [T]: { v: 1, stance: 'enemy', ac: 17, fortitude: 13, reflex: 6, will: 4, perception: 8, conditions: [] } }),
+      [T]: { v: 1, stance: 'enemy', ac: 17, fortitude: 13, reflex: 6, will: 4, perception: 8, conditions: [], damage: 'ask' } }),
     tok('t-gob', 'Goblin Warrior', { [L]: { key: 'c:gob1' }, [B]: { health: 6, 'max health': 6, 'armor class': 16, hide: true },
       [T]: { v: 1, stance: 'enemy', ac: 16, fortitude: null, reflex: null, will: null, perception: null, conditions: [] } }),
     tok('t-wolf', 'Wolf (GM\'s own token)', {}),
@@ -38,6 +38,11 @@
       case 'OBR_PLAYER_GET_ID': return answer(win, m, { id: 'player-1' });
       case 'OBR_PLAYER_GET_NAME': return answer(win, m, { name: 'Tess' });
       case 'OBR_PLAYER_GET_ROLE': return answer(win, m, { role: 'PLAYER' });
+      case 'OBR_PLAYER_GET_CONNECTION_ID': return answer(win, m, { connectionId: 'conn-1' });
+      // Broadcasts: taken and shown in the console. No Dice+ here, so the companion's rolls fall back to the page's
+      // own after its 3-second ready check; damage for the GM Aid is logged, as there is no bridge to take it.
+      case 'OBR_BROADCAST_SEND_MESSAGE': console.info('Broadcast on', m.data.channel, m.data.data); return answer(win, m, {});
+      case 'OBR_BROADCAST_SUBSCRIBE': case 'OBR_BROADCAST_UNSUBSCRIBE': return;
       case 'OBR_SCENE_IS_READY': return answer(win, m, { ready: true });
       case 'OBR_SCENE_ITEMS_GET_ALL_ITEMS': return answer(win, m, { items });
       case 'OBR_SCENE_ITEMS_GET_ITEMS': return answer(win, m, { items: items.filter((i) => m.data.ids.includes(i.id)) });

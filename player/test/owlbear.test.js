@@ -15,6 +15,7 @@ const room = [
   token('h1', 'Hidden by hand', { [L]: { key: 'c:d' }, [T]: { v: 1, stance: 'enemy', ac: 14 } }, { visible: false }),
   token('a1', 'Guard', { [L]: { key: 'c:e' }, [B]: { health: 30, 'max health': 30, 'armor class': 18 }, [T]: { v: 1, stance: 'ally', ac: 18, conditions: [] } }),
   token('old', 'Bandit', { [L]: { key: 'c:f' }, [B]: { health: 12, 'max health': 12, 'armor class': 13 } }),
+  token('done', 'Wolf', { [L]: { key: 'c:g' }, [B]: { health: 0, 'max health': 18, 'armor class': 15 }, [T]: { v: 1, off: true } }),
   token('p1', 'Bufor Rutius', { [L]: { key: 'pc:x' }, [B]: { health: 60, 'max health': 68, 'temporary health': 0 } }, { createdUserId: 'me' }),
   token('n1', 'Just a map pin', {}),
   Object.assign(token('m', 'Map'), { layer: 'MAP' })
@@ -22,20 +23,34 @@ const room = [
 
 test('owlbear: the GM Aid\'s creatures on the map are targets; hidden ones, PCs and other tokens are not', () => {
   const live = OB.liveTargets(room);
-  assert.deepStrictEqual(live.map((t) => t.name), ['Bandit', 'Goblin', 'Ogre', 'Guard'], 'enemies first, then allies, by name');
+  assert.deepStrictEqual(live.map((t) => t.name), ['Goblin', 'Ogre', 'Guard'], 'enemies first, then allies, by name');
   const ogre = live.find((t) => t.name === 'Ogre');
   assert.deepStrictEqual([ogre.id, ogre.live, ogre.ac, ogre.fortitude, ogre.will, ogre.hp, ogre.maxHp], ['live:o1', true, 15, 12, 4, 40, 50]);
   assert.deepStrictEqual(ogre.gmConditions, [{ key: 'off-guard', value: null }]);
   const goblin = live.find((t) => t.name === 'Goblin');
   assert.deepStrictEqual([goblin.hp, goblin.maxHp, goblin.ac, goblin.reflex], [null, null, 16, null], 'the GM hides its HP; saves not shared');
-  assert.strictEqual(live.find((t) => t.name === 'Bandit').ac, 13, 'a bridge from before the target data: AC from Stat Bubbles');
+  assert.ok(!live.some((t) => t.name === 'Bandit'), 'no target data (a token the bridge no longer looks after): not live');
+  assert.ok(!live.some((t) => t.name === 'Wolf'), 'target data off (no live encounter): not live');
+  assert.strictEqual(ogre.damage, null, 'the GM takes no damage from Bone Ledgers unless the token says so');
+});
+
+test('owlbear: a creature whose GM takes damage from the Bone Ledger says so, and how', () => {
+  const asks = token('o2', 'Ogre', { [L]: { key: 'c:a' }, [B]: { health: 40 }, [T]: Object.assign({}, ogreTarget, { damage: 'ask' }) });
+  const auto = token('o3', 'Imp', { [L]: { key: 'c:h' }, [T]: { v: 1, stance: 'enemy', ac: 17, damage: 'auto' } });
+  const odd = token('o4', 'Odd', { [L]: { key: 'c:i' }, [T]: { v: 1, stance: 'enemy', ac: 17, damage: 'yes please' } });
+  const live = OB.liveTargets([asks, auto, odd]);
+  assert.deepStrictEqual(live.map((t) => [t.name, t.damage]), [['Imp', 'auto'], ['Odd', null], ['Ogre', 'ask']]);
+  assert.deepStrictEqual(OB.damageTarget(asks), { key: 'c:a', mode: 'ask' });
+  assert.strictEqual(OB.damageTarget(odd), null);
+  assert.strictEqual(OB.damageTarget(room.find((t) => t.id === 'done')), null, 'off: no damage');
+  assert.strictEqual(OB.damageTarget(token('p', 'PC', { [L]: { key: 'pc:x' }, [T]: { v: 1, damage: 'auto' } })), null, 'never a PC');
 });
 
 test('owlbear: live targets replace the old live ones, keep hand-typed targets and the player\'s own conditions', () => {
   let tr = O.addTarget(O.freshTracker(), { name: 'Typed', ac: 20 });
   const typedId = tr.targetId;
   tr = OB.mergeLive(tr, OB.liveTargets(room));
-  assert.deepStrictEqual(tr.targets.map((t) => t.name), ['Typed', 'Bandit', 'Goblin', 'Ogre', 'Guard']);
+  assert.deepStrictEqual(tr.targets.map((t) => t.name), ['Typed', 'Goblin', 'Ogre', 'Guard']);
   assert.strictEqual(tr.targetId, typedId);
   // The player Trips the Ogre: prone is theirs until the GM puts it on in the GM Aid.
   tr = O.pickTarget(tr, 'live:o1');

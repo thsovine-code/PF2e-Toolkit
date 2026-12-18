@@ -1,0 +1,112 @@
+/* The Owlbear companion (player/owlbear/companion-core.js, companion-dice.js) with a stand-in Owlbear and relay: rolling
+ * the Bone Ledger's damage with Dice+, and passing its damage on to the GM Aid's bridge only where the GM takes it. */
+const test = require('node:test');
+const assert = require('node:assert');
+const OB = require('../src/owlbear');
+const CD = require('../owlbear/companion-dice');
+const CC = require('../owlbear/companion-core');
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+async function settle() { for (let i = 0; i < 6; i++) await tick(); }
+
+/* A stand-in Owlbear room: broadcasts reach every listener, with the sender's connection id. */
+function fakeObr(items, opts) {
+  const o = opts || {};
+  const listeners = {}, sent = [];
+  const obr = {
+    sent,
+    player: { getId: async () => 'u1', getName: async () => 'Kim', getRole: async () => 'PLAYER', getConnectionId: async () => 'conn-me' },
+    items: { getAll: async () => items, get: async (ids) => items.filter((i) => ids.includes(i.id)), update: async () => {}, onChange: () => {} },
+    scene: { isReady: async () => true, onReadyChange: () => {} },
+    broadcast: {
+      send: async (channel, data) => {
+        sent.push({ channel, data });
+        if (o.onSend) o.onSend(channel, data, obr);
+      },
+      on: (channel, cb) => { (listeners[channel] = listeners[channel] || []).push(cb); return () => { listeners[channel] = listeners[channel].filter((x) => x !== cb); }; }
+    },
+    emit: (channel, data, connectionId) => (listeners[channel] || []).forEach((cb) => cb({ data, connectionId }))
+  };
+  return obr;
+}
+function fakeLink() {
+  const out = [];
+  let onMessage = null;
+  return {
+    out,
+    connect: (o) => { onMessage = o.onMessage; return { send: (m) => { out.push(m); return true; }, close: () => {} }; },
+    deliver: (m) => onMessage(m)
+  };
+}
+const T = OB.TARGET, L = OB.LINK;
+const ogre = (damage) => ({ id: 'o1', type: 'IMAGE', layer: 'CHARACTER', name: 'Ogre', visible: true, metadata: { [L]: { key: 'c:a' }, [T]: Object.assign({ v: 1, stance: 'enemy', ac: 15 }, damage ? { damage } : {}) } });
+
+test('companion dice: a Dice+ request only from clean notation; the answer\'s dice read back, kept dice only', () => {
+  const me = { id: 'u1', name: 'Kim' };
+  assert.deepStrictEqual(CD.request({ id: 'r1', notation: '2d6+1d4', rollAs: 'Fireball · DC 22 Reflex' }, me, 'x', 5),
+    { rollId: 'x', playerId: 'u1', playerName: 'Kim', rollTarget: 'everyone', diceNotation: '2d6+1d4', showResults: true, timestamp: 5, source: 'bone-ledger', rollAs: 'Fireball · DC 22 Reflex' });
+  for (const bad of ['1d20; x', '2d20kh1', '', 'd6']) assert.strictEqual(CD.request({ id: 'r1', notation: bad }, me, 'x', 1), null, bad);
+  const r = CD.readResult({ rollId: 'x', result: { groups: [{ diceType: 'd6', dice: [{ value: 2 }, { value: 6, kept: false }, { value: 5 }] }, { diceType: 'd4', dice: [{ value: 4 }] }] } }, 'x');
+  assert.deepStrictEqual(r, { dice: [[6, 2], [6, 5], [4, 4]] });
+  assert.strictEqual(CD.readResult({ rollId: 'y', result: {} }, 'x'), null, 'another roll');
+  assert.match(CD.readResult({ rollId: 'x', result: { groups: [{ diceType: 'd6', dice: [{ value: 9 }] }] } }, 'x').error, /cannot read/);
+  assert.ok(CD.isBusy({ error: 'Roll in progress' }));
+});
+
+test('companion dice: rolls one at a time, takes answers from its own tab only, and says when Dice+ is not there', async () => {
+  const replies = [];
+  const obr = fakeObr([], {
+    onSend: (channel, data, o) => {
+      if (channel === CD.CHANNEL.ready) setTimeout(() => o.emit(CD.CHANNEL.ready, { ready: true, requestId: data.requestId }, 'conn-me'), 0);
+      if (channel === CD.CHANNEL.roll) setTimeout(() => {
+        o.emit(CD.CHANNEL.result, { rollId: data.rollId, result: { groups: [{ diceType: 'd6', dice: [{ value: 1 }, { value: 1 }] }] } }, 'conn-someone-else');
+        o.emit(CD.CHANNEL.result, { rollId: data.rollId, result: { groups: [{ diceType: 'd6', dice: [{ value: 3 }, { value: 4 }] }] } }, 'conn-me');
+      }, 0);
+    }
+  });
+  let n = 0;
+  const roller = CD.createRoller({ obr, reply: (m) => replies.push(m), uuid: () => 'u' + (++n) });
+  roller.roll({ id: 'a', notation: '2d6', rollAs: 'Flail damage' });
+  roller.roll({ id: 'b', notation: '2d6' });
+  await new Promise((r) => setTimeout(r, 400));
+  const rolled = replies.filter((m) => m.type === 'rolled');
+  assert.deepStrictEqual(rolled, [{ type: 'rolled', id: 'a', dice: [[6, 3], [6, 4]] }, { type: 'rolled', id: 'b', dice: [[6, 3], [6, 4]] }], 'the made-up answer from another tab is ignored');
+  assert.strictEqual(obr.sent.filter((s) => s.channel === CD.CHANNEL.roll)[0].data.rollAs, 'Flail damage');
+  roller.stop();
+
+  const lonely = fakeObr([]);
+  const out = [];
+  const r2 = CD.createRoller({ obr: lonely, reply: (m) => out.push(m), uuid: () => 'q' });
+  const t0 = Date.now();
+  await r2.roll({ id: 'c', notation: '1d8' });
+  assert.ok(Date.now() - t0 >= 2900);
+  assert.deepStrictEqual(out, [{ type: 'rolled', id: 'c', error: 'Dice+ is not running in your Owlbear tab.' }]);
+  r2.stop();
+});
+
+test('companion: damage goes to the GM Aid only for a creature whose token says the GM takes it, and the answer comes back', async () => {
+  for (const [damage, sent, note] of [[null, false, /not taking damage/], ['ask', true, /waiting for the GM/], ['auto', true, /applies it/]]) {
+    const obr = fakeObr([ogre(damage)]);
+    const lk = fakeLink();
+    const c = CC.start({ obr, relay: 'ws://x', code: 'abc', connect: lk.connect, debounceMs: 0 });
+    await settle();
+    lk.deliver({ type: 'damage', id: 'd1', tokenId: 'o1', amount: 12, parts: [{ type: 'fire', amount: 12 }, { type: 'BAD', amount: 3 }], title: 'Fireball', from: 'Kim' });
+    await settle();
+    const dmg = obr.sent.filter((s) => s.channel === CC.DAMAGE_CHANNEL);
+    assert.strictEqual(dmg.length, sent ? 1 : 0, String(damage));
+    const result = lk.out.find((m) => m.type === 'damage-result');
+    assert.strictEqual(result.ok, sent);
+    assert.match(result.message, note);
+    if (sent) {
+      assert.deepStrictEqual(dmg[0].data, { id: 'd1', tokenId: 'o1', amount: 12, parts: [{ type: 'fire', amount: 12 }], title: 'Fireball', from: 'Kim', key: 'c:a', player: 'Kim' });
+      obr.emit(CC.DAMAGE_RESULT, { id: 'd1', ok: true, status: 'applied', message: 'Ogre takes 12 damage.' }, 'conn-gm');
+      obr.emit(CC.DAMAGE_RESULT, { id: 'not-mine', ok: true, status: 'applied', message: 'x' }, 'conn-gm');
+      const back = lk.out.filter((m) => m.type === 'damage-result');
+      assert.deepStrictEqual(back[back.length - 1], { type: 'damage-result', id: 'd1', ok: true, status: 'applied', message: 'Ogre takes 12 damage.' });
+      assert.strictEqual(back.length, 2, 'only answers for damage this companion sent');
+    }
+    c.stop();
+  }
+  assert.strictEqual(CC.damageMessage({ id: 'd1', tokenId: 'o1', amount: 0 }), null, 'no damage');
+  assert.strictEqual(CC.damageMessage({ id: 'd 1', tokenId: 'o1', amount: 3 }), null);
+});

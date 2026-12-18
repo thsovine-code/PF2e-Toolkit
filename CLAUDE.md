@@ -102,7 +102,18 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes back the last used option's count. The app's
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, compact, side, log, showText, hideBlocked,
-  freeHands, theme). `isOpen(id)` flips the card's open state when showText is on.
+  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, condMore, dicePlus, targetSaves).
+  `isOpen(id)` flips the card's open state when showText is on.
+- Cards: `sections()` filters (blocked, untrained skills via `C.skillRank`, reactions when `reactColOn`) and sorts
+  with `O.sortCards` (modifier / alpha / level). Spell sections carry `subs` by `O.spellRankOf`. `ch.skillRanks` is
+  built in character.js (`skillRanksOf`; raise `BUILD` when what a character holds changes, so saved ones rebuild).
+  The card component's `row` prop draws a spell as `.spell-row`. `v-hold` (app.js directive) is right-click plus a
+  touch long-press; use it instead of `@contextmenu`.
+- HP and conditions panel: `.hp-in` (parseHp: -n damage, +n heal, n set, tn temp) and `.temp-box` (`applyHp`
+  'setTemp'); condition chips from `QUICK_CONDITIONS` (`condChips`, `quickCond(key, lower)`).
+- This turn and the Reactions column are one `<teleport defer>` to `#turn-wide` (prefs.turnWide) or `#turn-inline`.
+  `.react-col` uses `contain: size` so it takes the bar's height and scrolls. Off-turn Strikes: `O.offTurnStrikes`
+  (no MAP, or `tracker.readied.attacks` after Ready; ON_USE 'ready' sets it, newTurn/endEncounter drop it).
 - Colour schemes: `THEMES` in app.js (bone, and the GM Aid's midnight, ember, frost, verdant, crimson, parchment).
   The watcher on `prefs.theme` sets `data-theme` on `<html>`. The colours are `:root[data-theme=...]` blocks in
   styles.css, on this app's own variable names (--ink is the page, --surface the panels, --bone the text, --gold the
@@ -179,8 +190,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   both connect to a relay instead.
   - `player/src/owlbear.js` (`BLOwlbear`): reads the PF2e GM Aid bridge's token metadata (Stat Bubbles,
     `com.pf2e-gm-aid/link`, `com.pf2e-gm-aid/target`). `liveTargets`, `mergeLive` (live targets have id
-    `live:<token id>`, `live: true`, `gmConditions`), `myToken`, `tokenHp`, `hpUpdate`, `roomTokens` (what the
-    companion sends: linked tokens only, hidden creatures never). options.js `countedConditions`: a live target's
+    `live:<token id>`, `live: true`, `gmConditions`, `damage`), `damageTarget`, `myToken`, `tokenHp`, `hpUpdate`,
+    `roomTokens` (what the companion sends: linked tokens only, hidden creatures never). A creature is live only
+    with TARGET data that isn't `{ off: true }` (the GM Aid writes off outside a live encounter; bridge version 15). options.js `countedConditions`: a live target's
     numbers already count the GM's conditions, so only the player's others are added.
   - `player/src/link.js` (`BLLink`): the relay client for both ends, reconnecting. Message types are in its header.
     `link-config.js` holds the relay address (localhost: the dev relay; hosted: `RELAY`, empty until deployed).
@@ -191,6 +203,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `companion-core.js` (`BLCompanion`) is the logic with Owlbear passed in, so it is tested in Node;
     `companion.js` wires it to `obr-client.js` (a trimmed copy of the GM Aid bridge's SDK-protocol client).
     `dev-room.html` plays an Owlbear room on localhost (companion.js trusts its own origin only there).
+    `companion-dice.js` (`BLCompanionDice`) rolls the ledger's `roll` messages with Dice+ (source `bone-ledger`,
+    answers from this tab's own connection only, one roll at a time). The companion forwards `damage` on
+    `com.pf2e-gm-aid/damage` only for a token whose TARGET has `damage` 'ask'/'auto', and relays the bridge's
+    `com.pf2e-gm-aid/damage-result` back. Changing companion files means players reload the Owlbear room.
+  - Dice+ damage in app.js: `rollWith(label, run)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
+    copy of the GM Aid's: keep them the same), asks the companion, checks the answer, and replays `run` with
+    `RD.queue`; anything wrong rolls here. `rollWaits` holds the pending rolls. `sendDamage(t, amount, e, parts)` uses
+    `O.damageParts` (weapon letters written out, a save's share applied). `gmRollsSave(e)` / `pickSaveResult`: a live
+    target's save is the GM's unless `prefs.targetSaves`.
   - `relay/`: `rules.js` shared by `worker.js` (Cloudflare Worker + one Durable Object per channel, hibernating
     WebSockets) and `dev-server.js` (plain Node WebSocket server, also used by the tests). Tests need Node 22+.
   - app.js: room changes go through `writeTracker` (saved, not on the undo list). `linkSynced` holds the HP each

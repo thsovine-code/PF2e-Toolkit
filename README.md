@@ -75,9 +75,9 @@ The rules it applies:
 - **Conditions:** frightened, sickened, clumsy, enfeebled, prone and the rest change your numbers through the shared
   rules, with the usual stacking. Prone, grabbed and restrained bring off-guard along.
 - **Timed conditions:** a condition can have a timer, and it comes off by itself when the time is up.
-  - Set one with the clock button on the condition's row. The choices are until your turn ends, until your next turn
-    starts, until the end of your next turn, 2 or 3 rounds, or 1 minute. The row says how long is left ("for 3 more
-    rounds") and the clock turns gold.
+  - Set one with the ⏱ on the condition's chip. The choices are until your turn ends, until your next turn starts,
+    until the end of your next turn, 2 or 3 rounds, or 1 minute. A list under the chips says how long is left ("for 3
+    more rounds").
   - Outcomes set their own timers. A critically failed Feint leaves you off-guard until the end of your next turn. A
     critically failed Disarm leaves you off-guard until your next turn starts.
   - "Your next turn" counts from whether it's your turn now. After **End turn**, the coming turn is your next one.
@@ -168,11 +168,16 @@ them: AC, Fortitude, Reflex, Will and Perception modifiers, and HP. Anything lef
   - A frightened value is raised, never lowered.
   - Grabbed and a Feint's off-guard last until the end of your next turn, and come off by themselves.
   - Its frightened drops when you press "Its turn ended" on it.
+- **Its conditions show as chips** under its numbers: the GM's dashed (you can't change those), yours plain.
+  Right-click (or long-press) one of yours to take it off. There is no menu to add conditions by hand: they come from
+  your rolls (a Trip's prone) and from the GM.
+- **Off-guard to me** is a switch on the picked target, for flanking and the like: its AC is 2 lower for your rolls
+  only. It is greyed out when the GM already has the creature off-guard.
 - **Damage:** each damage roll in the log has "Apply N to Ogre", and the target's own box takes damage or healing
   typed in. Resistances and weaknesses are still up to the GM.
 - **Save spells:** the log has "Roll Wolf's save (Will +5)". It rolls the target's save, with its conditions, against
   your spell DC, and highlights the result row. Once damage is rolled, "Apply 16 to Wolf" takes that result's damage
-  off.
+  off. A live creature's save is the GM's to roll (below).
 - **Critical specialization:** a critical hit's effect gets a button on its log entry. It goes on the target the
   Strike was rolled against.
   - **Condition effects:** sword (off-guard until your next turn), spear (clumsy 1 until your next turn), and hammer
@@ -212,29 +217,61 @@ each does is read from its rules text, so ones the demos don't have work too.
   Confident Finisher, Avenge Ally, Whirlwind Strike (one each), and Twin Takedown (two). Reactive Strike doesn't count,
   since it happens on someone else's turn.
 
-**Hit points.** The Hit points box at the top of the side column shows them large, with a bar that turns gold at half
-and red at a quarter. Type into it and press Enter:
+**Hit points and conditions.** The panel at the top of the side column shows HP large, in a darker box you type into,
+with a bar that turns gold at half and red at a quarter. Type and press Enter (Esc clears it):
 - **-7** takes 7 damage (temporary HP first);
 - **+5** heals 5 (up to your maximum);
 - **30** (or **=30**) sets them to 30;
 - **t5** gives 5 temporary HP (the higher amount stays).
-The Damage, Heal and Temp buttons still work with a plain number. With the side panel off, HP shows in the header.
+The **Temp** box on the right sets temporary HP to what you type (0 clears it). With the side panel off, HP shows in
+the header.
+
+Below HP are the conditions, as chips:
+- **Click** a chip to put it on or raise it (frightened 1, 2, 3...). **Right-click** it to lower or take it off. On a
+  touch screen, a long press (half a second) is the right-click.
+- The common ones show: off-guard, frightened, sickened, prone, grabbed, clumsy, enfeebled, stupefied, drained,
+  fatigued, slowed, stunned, wounded, dying, doomed. **More…** shows every condition; **Fewer** hides the rest again.
+  A condition you have always shows, common or not.
+- Each chip you have has a ⏱ for its timer (below).
 
 **Finding cards.**
 - **Search** looks in names, traits and sources.
+- **Sort:** Modifier (the default: the best roll first, a save spell sitting with its DC less 10, cards with nothing
+  to roll last), A–Z, or Level (a feat's level, a spell's rank).
+- **Hide what I can't use** and **Hide untrained skills** are switches beside the search. Untrained hides the skill
+  actions of skills you aren't trained in (Command an Animal for a fighter with no Nature). The section heading says
+  how many are hidden.
+- **Rank letters:** a skill action's name has the skill's proficiency after it: U, T, E, M or L (Seek **E**). A PDF
+  import knows only trained or not, so it shows U for skills the sheet leaves out and nothing for the rest.
+- **Spells** are grouped by rank: Cantrips, Rank 1, Rank 2... then Focus spells. A save spell shows its save big
+  under its name (**Reflex DC 22**, basic or not), coloured by save. **Rows** in the Spells heading (or Settings)
+  lays them out as one line each, with the same buttons; **Cards** goes back.
 - **Class / Standard / Gear**, beside the search, narrow the cards down. Class is your class features, feats and spells.
   Standard is the basic actions everyone has (Stride, Trip, Demoralize). Gear is your weapons' Strikes and items.
 - **Dimming:** right-click a card you won't use this encounter. It fades and moves to the end of its section.
   Right-click it again to bring it back, or use "Bring back" beside the filters. End encounter brings them all back.
-  Shift+right-click still opens the browser's own menu.
+  Shift+right-click still opens the browser's own menu. On a touch screen, a long press does it.
+
+**Reactions column.** Reactions sit in a column one card wide to the right of This turn, so they're there while
+others act (Settings, Layout: on by default). It lights up when it isn't your turn.
+- Its head shows whether your reaction is **Ready** or **Used**; click it to put that right by hand.
+- **Strike as a reaction** lists the Strikes you could make with what's in your hands, with no multiple attack
+  penalty: the penalty is for your own turn.
+- **Readied:** after you use **Ready**, the readied Strike keeps the multiple attack penalty you had when you Readied
+  (two Strikes, then Ready: the third-attack penalty). Rolling it uses up your reaction. A readied action lasts until
+  your next turn; × drops it.
+- The reaction cards (Reactive Strike, Shield Block...) follow, and leave the grid below.
 
 **Settings** (⚙ in the top right):
-- **Your turn:** the This turn bar on or off; hand changes without spending actions.
-- **Cards:** hide what you can't use; feat reminders; traits; rules text open on every card; compact cards.
+- **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
+  columns, across the page); the Reactions column; hand changes without spending actions.
+- **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders; traits; rules text open on
+  every card; compact cards. Switches like these are drawn as toggles.
 - **Layout:** the side panel; the Rolls column (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
   The widths are saved.
-- **Owlbear Rodeo:** the link, your token, and the turn border (below).
+- **Owlbear Rodeo:** the link, your token, the turn border, rolling damage with Dice+, and rolling the GM's
+  creatures' saves (below).
 - **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
   (light).
 - **Back to the defaults** resets them all except the colours. Settings are saved in this browser.
@@ -343,7 +380,22 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **Your HP is on your token.** Damage, healing and temporary HP typed in the Bone Ledger go onto your token's Stat
   Bubbles, and the GM's changes there come back (the log says "HP changed in Owlbear"). The first time the link sees
   your token, the token's HP is taken. Your token is the one named like your character; pick another in Settings.
+- **Only while the fight is live.** Creatures are live targets only while the GM Aid has an encounter live in
+  Owlbear. When it stops (or the GM Aid is closed for a minute), they drop out of Targets, and the **live** tag with
+  them. Creatures of an encounter the GM is still setting up don't show.
 - Live enemies' HP is the GM's: there is no Damage box on them, and a damage roll doesn't offer to apply itself.
+- **Their saves are the GM's to roll.** A save spell against a live creature has no "Roll its save" button: the GM
+  rolls it, and you click the result row they tell you (Success, Failure...). That row is picked, as if you'd rolled,
+  and its damage follows. Settings, "Let me roll the GM's creatures' saves" brings the button back.
+- **Damage rolled with Dice+** (Settings, on by default). With the Dice+ extension in the room, your damage rolls are
+  rolled by Dice+ in your Owlbear tab, so the table sees the dice. The roll is titled with what it is: "Flail damage",
+  "Fireball · DC 22 Reflex (basic)". The Bone Ledger checks the dice and works the rest out as usual; the log adds
+  "· Dice+". If Dice+ isn't there or doesn't answer, the roll is made here and a note says why; Dice+ missing turns
+  it off until **Try again** in Settings. Checks (attacks, skills) are still rolled in the Bone Ledger.
+- **Sending damage to the GM.** When the GM lets the GM Aid take damage from the Bone Ledger, a damage roll against a
+  live creature has **Send N to Ogre** (a save spell's, once you pick its result: the damage for that result). The GM
+  Aid works out the creature's resistances and weaknesses from the damage types and either applies it at once or asks
+  the GM first, as the GM chose. The log entry says what happened ("Waiting for the GM", "Ogre takes 12 damage").
 - **Whose turn it is.** With the GM Aid putting initiative in Owlbear's Initiative Tracker, the turn bar starts with
   a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
   ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.
@@ -356,7 +408,10 @@ and stays linked in that browser. For another device, **Copy** the link there, o
 **Unlink** is in Settings too. The header's **Owlbear** chip shows the link: green when linked, amber when waiting.
 
 **What the GM sets up.** In the GM Aid: the Owlbear link on, and "Take HP changes made in Owlbear" on (or players' HP
-changes are written over). In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
+changes are written over). For players to send damage: "Damage from players' Bone Ledger" set to **Ask me** (each
+waits in a box at the bottom of the GM Aid, with Apply, Apply as sent, and ×) or **Apply at once** (logged, and Undo
+takes it back). It is Off by default. Encounters must be marked live (the tab's menu, Make live in Owlbear) for
+players to see their creatures. In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
 their own tokens (the GM can make a token a player's, or turn Owner Only off).
 
 **Hosting it for your group.** Step by step in `HOSTING.md`. In short, the page, the companion and a relay have to
@@ -407,7 +462,7 @@ To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run im
   - A save spell's conditions ("If the target critically fails, it is also stunned 1" sits outside its result lines).
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
-- Owlbear, still to come: damage and conditions on live enemies sent to the GM Aid for the GM to accept, and rolls
+- Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept; checks (not just damage)
   shown in Dice+.
 - Timers on effects that aren't conditions (a spell's bonus for 1 minute, Demoralize immunity for 10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.

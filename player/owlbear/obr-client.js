@@ -80,7 +80,19 @@ export function createOwlbear(origins) {
     player: {
       getRole: () => call('OBR_PLAYER_GET_ROLE', {}).then((r) => r.role),
       getName: () => call('OBR_PLAYER_GET_NAME', {}).then((r) => r.name),
-      getId: () => call('OBR_PLAYER_GET_ID', {}).then((r) => r.id)
+      getId: () => call('OBR_PLAYER_GET_ID', {}).then((r) => r.id),
+      getConnectionId: () => call('OBR_PLAYER_GET_CONNECTION_ID', {}).then((r) => r.connectionId)
+    },
+    // Messages between extensions in the room (Dice+, and damage for the GM Aid). A listener gets { data,
+    // connectionId }: who sent it, set by Owlbear.
+    broadcast: {
+      send: (channel, data, destination) => call('OBR_BROADCAST_SEND_MESSAGE', { channel, data, options: { destination } }),
+      on(channel, callback) {
+        const id = 'OBR_BROADCAST_MESSAGE_' + channel;
+        send('OBR_BROADCAST_SUBSCRIBE', { channel });
+        on(id, callback);
+        return () => { try { send('OBR_BROADCAST_UNSUBSCRIBE', { channel }); } catch (e) { /* gone */ } off(id, callback); };
+      }
     },
     scene: {
       isReady: () => call('OBR_SCENE_IS_READY', {}).then((r) => r.ready),

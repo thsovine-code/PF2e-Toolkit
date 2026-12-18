@@ -3,6 +3,10 @@
  * in character.js / options.js; this file only wires them to the page and saves to the browser's storage. */
 (function () {
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
+  const RD = window.PF2ERemoteDice;
+  /* Damage rolls out with Dice+ through the Owlbear companion: { roll id: { finish(answer), restart() } }. */
+  const rollWaits = new Map();
+  const DICE_WAIT_MS = 40000;    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
   const STORE = 'bone-ledger.player.v1';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
@@ -50,8 +54,17 @@
   }
 
   /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
+  /* sortBy: the cards' order in each section (O.SORTS). spellRows: spells as rows, not cards. hideUntrained: skill actions
+   * of untrained skills hidden. reactCol: the Reactions column beside This turn. turnWide: This turn across the whole
+   * width, above the columns. condMore: every condition in the Hit points panel, not just the common ones.
+   * dicePlus: damage rolled with Dice+ in Owlbear when linked. targetSaves: roll the GM's creatures' saves here (off:
+   * the GM rolls them, and you pick the result they say). */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, compact: false, side: true, log: true, theme: 'bone', owlbearTokens: {},
-    turnBorder: true, sideW: 230, logW: 270 };
+    turnBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false, condMore: false,
+    dicePlus: true, targetSaves: false };
+  /* The conditions the Hit points panel always shows as chips; the rest come with More. Ones on you always show. */
+  const quickAt = (key) => { const i = QUICK_CONDITIONS.indexOf(key); return i < 0 ? 100 : i; };
+  const QUICK_CONDITIONS = ['off-guard', 'frightened', 'sickened', 'prone', 'grabbed', 'clumsy', 'enfeebled', 'stupefied', 'drained', 'fatigued', 'slowed', 'stunned', 'wounded', 'dying', 'doomed'];
   /* Column widths the dividers may set (px): the side panel and the rolls column. */
   const WIDTHS = { sideW: [180, 440], logW: [220, 560] };
 
@@ -97,10 +110,11 @@
         castRank: {},          // { spell option id: the slot rank picked on its card }
         activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
         targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
-        targetCond: '',
         targetHp: '',
         targetStats: O.TARGET_STATS,
         hpInput: '',
+        tempInput: '',
+        sorts: O.SORTS,
         demos: [{ key: 'bard', label: 'Bard 5' }, { key: 'ranger', label: 'Ranger 5' }, { key: 'rogue', label: 'Rogue 5' }, { key: 'swashbuckler', label: 'Swashbuckler 5' }],
         groups: GROUPS,
         conditionList: O.CONDITION_LIST,
@@ -114,7 +128,9 @@
         linkError: '',
         room: null,
         linkSynced: {},
-        linkRelay: LINK_RELAY
+        linkRelay: LINK_RELAY,
+        rolling: 0,            // damage rolls out with Dice+
+        diceDown: ''           // why Dice+ is off for this session (it didn't answer), or ''
       };
     },
     computed: {
@@ -160,6 +176,8 @@
         if (!s.peers.owlbear) return { level: 'wait', text: 'Waiting for Owlbear: open the room with the Bone Ledger extension on' };
         return { level: 'ok', text: 'Linked to Owlbear' + (this.myToken ? ' · your token: ' + this.myToken.name : ' · no token of yours found') };
       },
+      /** Damage is rolled with Dice+: the setting on, linked to Owlbear, and Dice+ answering. */
+      diceOn() { return !!(this.prefs.dicePlus && this.linker && this.linkStatus.level === 'ok' && !this.diceDown); },
       /** Changes to HP that go to your token: "<token id>:<current>:<temp>", watched. */
       hpSignature() {
         if (!this.myToken || !this.tracker) return '';
@@ -174,7 +192,7 @@
       reactionTime() { return this.turn.state === 'other' || this.turn.state === 'next'; },
       /** The card sections, the reactions first while it isn't your turn. */
       shownSections() {
-        if (!this.reactionTime) return this.sections;
+        if (!this.reactionTime || this.reactColOn) return this.sections;   // the column has them
         const r = this.sections.filter((s) => s.group.key === 'reaction');
         return r.concat(this.sections.filter((s) => s.group.key !== 'reaction'));
       },
@@ -297,12 +315,53 @@
             continue;
           }
           let list = this.cards.filter((c) => c.o.group === g.key && match(c.o));
-          if (view === 'now') list = O.rank(list);
-          const hide = this.prefs.hideBlocked && !q;
-          const hidden = hide ? list.filter((c) => c.view.status === 'blocked').length : 0;
-          if (hide) list = list.filter((c) => c.view.status !== 'blocked');
-          if (list.length || hidden) out.push({ group: g, cards: dimLast(list), hidden });
+          // Reactions have their own column beside This turn (reaction spells stay with the spells too).
+          if (this.reactColOn) list = list.filter((c) => c.o.cost !== 'reaction' || c.o.spell);
+          list = O.sortCards(list, this.prefs.sortBy, view === 'now');
+          const hideBlocked = this.prefs.hideBlocked && !q;
+          const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
+          const keep = list.filter((c) => !(hideBlocked && c.view.status === 'blocked') && !untrained(c));
+          const hidden = list.length - keep.length;
+          if (!keep.length && !hidden) continue;
+          const sec = { group: g, cards: dimLast(keep), hidden };
+          // Spells by rank: cantrips, each rank, focus spells.
+          if (g.key === 'spell') {
+            const subs = new Map();
+            for (const c of sec.cards) {
+              const r = O.spellRankOf(c.o);
+              if (!subs.has(r.key)) subs.set(r.key, Object.assign({ cards: [] }, r));
+              subs.get(r.key).cards.push(c);
+            }
+            sec.subs = [...subs.values()].sort((a, b) => a.order - b.order);
+          }
+          out.push(sec);
         }
+        return out;
+      },
+      /** The chips in the Hit points panel: the common conditions (every one with More), and any other that is on you.
+       * [{ key, label, valued, tip, value, on, auto, until }]. */
+      condChips() {
+        const conds = this.tracker ? this.tracker.conditions : [];
+        return O.CONDITION_LIST.filter((d) => this.prefs.condMore || QUICK_CONDITIONS.includes(d.key) || conds.some((c) => c.key === d.key))
+          .map((d) => { const c = conds.find((x) => x.key === d.key); return Object.assign({}, d, { on: !!c, value: c ? c.value || 1 : 0, auto: !!(c && c.auto), until: c ? c.until || null : null, cond: c || null }); })
+          .sort((a, b) => quickAt(a.key) - quickAt(b.key));   // the common ones in their order, then the rest by name
+      },
+      /** Conditions with a timer, for the line under the chips. */
+      timedConds() { return this.tracker ? this.tracker.conditions.filter((c) => c.until) : []; },
+      /* ---------- Off your turn: the Reactions column ---------- */
+      /** Whether the Reactions column is shown (it sits beside This turn, or alone where This turn is off). */
+      reactColOn() { return !!(this.prefs.reactCol && this.character && this.reactionCards.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
+      /** Your reactions, as the turn really stands (they are used straight away, never planned). */
+      reactionCards() { return this.character ? O.sortCards(this.cardsNow.filter((c) => c.o.cost === 'reaction'), 'alpha', false) : []; },
+      /** Whether it is your turn: Owlbear's turn order when linked, else whether you have ended your turn here. */
+      myTurnNow() { return this.turn.state ? this.turn.state === 'mine' : !(this.tracker && this.tracker.turn.ended); },
+      /** The Strikes a reaction could make off your turn (no multiple attack penalty), and a readied Strike's (the
+       * penalty you had when you used Ready): { strikes: [{ o, roll }], readied: [{ o, roll }] | null }. */
+      offTurn() {
+        const out = { strikes: [], readied: null };
+        if (!this.character || !this.ctxNow) return out;
+        if (this.reactionCards.some((c) => O.reactionStrikes(c.o))) out.strikes = O.offTurnStrikes(this.character, this.ctxNow, null).filter((s) => s.roll);
+        if (this.tracker.readied) out.readied = O.offTurnStrikes(this.character, this.ctxNow, this.tracker.readied).filter((s) => s.roll);
         return out;
       },
       states() { return this.character ? O.statesFor(this.character) : []; },
@@ -425,8 +484,16 @@
         if (s.area) bits.push('Area ' + s.area);
         if (s.target) bits.push('Targets ' + s.target);
         if (s.duration) bits.push('Duration ' + s.duration);
-        if (s.save) bits.push((s.save.basic ? 'basic ' : '') + this.cap(s.save.statistic) + (Number.isFinite(s.dc) ? ' DC ' + s.dc : ''));
-        return bits.join(' · ');
+        return bits.join(' · ');           // the save has its own badge (saveBadge)
+      },
+      /** A save spell's badge: "Reflex DC 22 · basic", coloured by the save. null for a spell with no save. */
+      saveBadge(o) {
+        const sv = o.spell && o.spell.save;
+        if (!sv || !sv.statistic) return null;
+        const stat = String(sv.statistic).toLowerCase();
+        const dc = Number.isFinite(o.spell.dc) ? ' DC ' + o.spell.dc : '';
+        return { stat, text: this.cap(stat) + dc + (sv.basic ? ' · basic' : ''),
+          tip: 'The target rolls a ' + (sv.basic ? 'basic ' : '') + this.cap(stat) + ' save' + (dc ? ' against' + dc : '') + (sv.basic ? ': full damage on a failure, half on a success, double on a critical failure, none on a critical success.' : '.') };
       },
       spellDamage(o) {
         const at = this.castRank[o.id];
@@ -698,7 +765,7 @@
           const save = O.saveResults(o);
           if (save) {
             const damage = O.spellEntries(o, castRank);
-            Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent) });
+            Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null });
             // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
             if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
           }
@@ -732,14 +799,20 @@
       attackChoices() { return O.DEGREES.map((d) => ({ key: d, label: O.ATTACK_LABEL[d] })); },
       /** A spell attack's damage from its log entry, doubled on a critical hit. */
       spellAttackDamage(e, crit) {
-        const r = O.rollSpellDamage(e.damage, crit, Dice);
-        this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r), total: r.total, damage: true });
+        const entries = e.damage;
+        return this.rollWith(e.title + (crit ? ' crit ×2' : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng)).then((r) => {
+          this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType });
+        });
       },
-      /** A save spell's damage, rolled once: each of the target's results then shows what it takes. */
+      /** A save spell's damage, rolled once: each of the target's results then shows what it takes. With Dice+, the
+       * roll's title names the save and DC, for the table to see. */
       rollSaveDamage(e) {
-        const r = O.rollSpellDamage(e.damage, false, Dice);
-        e.rolled = { total: r.total, text: this.piecesText(r), persistent: r.persistent };
-        e.save.results.forEach((res) => { res.after = O.damageAfterSave(r, res, e.save.onSuccess); });
+        const entries = e.damage, sv = e.save;
+        const label = e.title + ' · ' + (sv.dc ? 'DC ' + sv.dc + ' ' : '') + this.cap(sv.statistic) + (sv.basic ? ' (basic)' : '');
+        return this.rollWith(label, (rng) => O.rollSpellDamage(entries, false, Dice, rng)).then((r) => {
+          e.rolled = { total: r.total, text: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), persistent: r.persistent, byType: r.byType };
+          e.save.results.forEach((res) => { res.after = O.damageAfterSave(r, res, e.save.onSuccess); });
+        });
       },
       piecesText(r) {
         return r.pieces.map((p) => p.formula + ' ' + p.type + (p.rolls ? ' [' + p.rolls + ']' : '')).join(' + ')
@@ -790,8 +863,10 @@
         if (tr !== this.tracker) this.setTracker(tr);
       },
       rollOutcomeDamage(e) {
-        const d = e.outcome.damage, r = Dice.roll(d.formula);
-        this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']', total: r.total, damage: true });
+        const d = e.outcome.damage;
+        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng)).then((r) => {
+          this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }] });
+        });
       },
       /* End turn is optional: New turn ends the turn first when it has not been. Pressing it when your turn ends is what
        * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
@@ -826,6 +901,25 @@
         tr.turn.attacks = Math.max(0, (tr.turn.attacks || 0) + by);
         this.setTracker(tr);
       },
+      /** A skill's proficiency rank on a skill action's card: 'U', 'T', 'E', 'M', 'L', or null when not known. */
+      rankOf(c) {
+        const skill = (c.view && c.view.roll && c.view.roll.skill) || c.o.skill;
+        return skill && !c.o.strike && !c.o.spell ? C.skillRank(this.character, skill) : null;
+      },
+      rankTip(r) { return { U: 'Untrained', T: 'Trained', E: 'Expert', M: 'Master', L: 'Legendary' }[r] || ''; },
+      /** A Strike off your turn, from the Reactions column: spends your reaction and rolls with no multiple attack penalty,
+       * or with a readied Strike's. */
+      rollOffTurn(s, readied) {
+        const o = s.o;
+        const e = this.rollCheck(o.name + (readied ? ' (readied Strike)' : ' (reaction)'), s.roll, o, false);
+        Object.assign(e, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true });
+        if (e.degree) this.attackResult(e, o, e.degree);
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.turn.reactionUsed = true;
+        if (readied) delete tr.readied;
+        this.setTracker(tr);
+      },
+      dropReadied() { const tr = JSON.parse(JSON.stringify(this.tracker)); delete tr.readied; this.setTracker(tr); },
       toggleReaction() { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.turn.reactionUsed = !tr.turn.reactionUsed; this.setTracker(tr); },
 
       /* ---------- Conditions and states ---------- */
@@ -852,6 +946,22 @@
         this.setTracker(tr);
       },
       untilText(u) { return O.untilText(u); },
+      /** A condition chip: a click puts it on or raises it by 1; a right-click (a long press on a touch screen) lowers it
+       * by 1 or takes it off. */
+      quickCond(key, lower) {
+        const def = O.CONDITION_LIST.find((x) => x.key === key);
+        const had = this.tracker.conditions.find((c) => c.key === key);
+        if (lower && !had) return;
+        if (!lower && had && !(def && def.valued)) return;
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        if (lower) tr.conditions = def && def.valued && (had.value || 1) > 1 ? O.setConditionValue(tr.conditions, key, had.value - 1) : O.removeCondition(tr.conditions, key);
+        else tr.conditions = had ? O.setConditionValue(tr.conditions, key, (had.value || 1) + 1) : O.addCondition(tr.conditions, key, 1);
+        this.setTracker(tr);
+      },
+      condChipTip(ch) {
+        const how = ch.on ? (ch.valued ? 'Click to raise it, right-click or long-press to lower it.' : 'Right-click or long-press to take it off.') : 'Click to put it on.';
+        return (ch.auto ? 'Brought on by another condition. ' : '') + ch.tip + ' ' + how;
+      },
       dropCond(c) { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.conditions = O.removeCondition(tr.conditions, c.key); this.setTracker(tr); },
       toggleState(key) {
         if (key === 'shieldRaised' && !this.tracker.states.shieldRaised && !this.loadoutNow.shield) {
@@ -899,7 +1009,7 @@
         let change;
         if (kind) { const m = /(\d+)/.exec(typed); change = m ? { kind, n: Number(m[1]) } : null; }
         else change = O.parseHp(typed);
-        if (!change) { if (typed) this.flash('Type -7 for damage, +5 to heal, 30 to set it, or t5 for temporary HP.'); return; }
+        if (!change) { if (typed) this.flash('Type -7 for damage, +5 to heal, or 30 to set it.'); return; }
         const n = change.n;
         if (change.kind !== 'set' && n <= 0) return;
         const tr = JSON.parse(JSON.stringify(this.tracker));
@@ -909,6 +1019,17 @@
         this.setTracker(tr);
         const title = { damage: 'Took ' + n + ' damage', heal: 'Healed ' + n, temp: n + ' temporary HP', set: 'HP set to ' + tr.hp.current + ' (was ' + before + ')' }[change.kind];
         this.addLog({ title, sub: 'HP ' + tr.hp.current + '/' + this.hpMax + (tr.hp.temp ? ' (+' + tr.hp.temp + ' temp)' : '') + (tr.hp.current === 0 ? ' · down: dying' : '') });
+      },
+      /** The temp box beside the hit points: the number typed becomes your temporary HP (0 clears them). */
+      applyTemp() {
+        const m = /^\s*[t+]?\s*(\d+)\s*$/i.exec(String(this.tempInput || ''));
+        if (!m) { if (String(this.tempInput || '').trim()) this.flash('Type the temporary HP you have, like 5 (0 to clear them).'); return; }
+        const n = Number(m[1]);
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.hp = O.applyHp(tr.hp, this.hpMax, 'setTemp', n);
+        this.tempInput = '';
+        this.setTracker(tr);
+        this.addLog({ title: n ? n + ' temporary HP' : 'Temporary HP cleared', sub: 'HP ' + tr.hp.current + '/' + this.hpMax + (tr.hp.temp ? ' (+' + tr.hp.temp + ' temp)' : '') });
       },
       hpClass() {
         const f = this.hpNow / this.hpMax;   // no hp kept yet: at full
@@ -964,6 +1085,14 @@
       onLinkMessage(m) {
         if (m.type === 'room' && Array.isArray(m.tokens)) { this.room = { player: m.player || null, tokens: m.tokens }; this.syncFromRoom(); }
         else if (m.type === 'hp-result') this.linkError = m.ok ? '' : String(m.message || 'Owlbear did not take the HP change.');
+        else if (m.type === 'rolled') { const w = rollWaits.get(String(m.id)); if (w) w.finish(m); }
+        else if (m.type === 'rolling') { const w = rollWaits.get(String(m.id)); if (w) w.restart(); }
+        else if (m.type === 'damage-result') {
+          const e = this.log.find((x) => x.sendId === m.id);
+          const said = String(m.message || '').slice(0, 200);
+          if (e) e.sendNote = m.ok === false ? 'Not sent: ' + (said || 'refused') : said || 'Sent to the GM.';
+          if (m.status === 'applied' || m.status === 'dismissed') this.flash(said);
+        }
       },
       /** A change that came from the room: saved, but not on the undo list (undoing it would only fight the GM). */
       writeTracker(tr) {
@@ -1070,17 +1199,15 @@
       },
       pickTarget(id) { this.setTracker(O.pickTarget(this.tracker, id)); },
       dropTarget(t) { this.setTracker(O.removeTarget(this.tracker, t.id)); },
-      addTargetCond(t) {
-        if (!this.targetCond) return;
-        const key = this.targetCond, def = O.CONDITION_LIST.find((c) => c.key === key);
-        this.targetCond = '';
-        this.setTracker(O.targetConditions(this.tracker, t.id, (c) => { const had = c.find((x) => x.key === key); return had && def.valued ? O.setConditionValue(c, key, had.value + 1) : had ? c : O.addCondition(c, key, 1); }));
+      /** A condition a roll put on a target (Trip, Demoralize), taken off by its chip's right-click or long press. */
+      dropTargetCond(t, c) { this.setTracker(O.targetConditions(this.tracker, t.id, (list) => O.removeCondition(list, c.key))); this.flash(this.conditionLabel(c) + ' taken off ' + t.name + '.'); },
+      /** The target is off-guard to you (flanked, say): the one condition a player puts on a target by hand. */
+      toggleOffGuard(t) {
+        const on = (t.conditions || []).some((c) => c.key === 'off-guard');
+        this.setTracker(O.targetConditions(this.tracker, t.id, (list) => (on ? O.removeCondition(list, 'off-guard') : O.addCondition(list, 'off-guard', 1))));
       },
-      bumpTargetCond(t, c, d) {
-        const def = O.CONDITION_LIST.find((x) => x.key === c.key);
-        this.setTracker(O.targetConditions(this.tracker, t.id, (list) => (def && def.valued && d > 0 ? O.setConditionValue(list, c.key, (c.value || 1) + 1) : def && def.valued ? O.setConditionValue(list, c.key, (c.value || 1) - 1) : O.removeCondition(list, c.key))));
-      },
-      dropTargetCond(t, c) { this.setTracker(O.targetConditions(this.tracker, t.id, (list) => O.removeCondition(list, c.key))); },
+      targetOffGuard(t) { return (t.conditions || []).some((c) => c.key === 'off-guard'); },
+      gmOffGuard(t) { return !!(t.live && (t.gmConditions || []).some((c) => c.key === 'off-guard')); },
       targetTurnEnded(t) {
         const r = O.targetTurnEnded(this.tracker, t.id);
         if (r.tracker !== this.tracker) this.setTracker(r.tracker);
@@ -1124,14 +1251,75 @@
         if (r.tracker !== this.tracker) this.setTracker(r.tracker);
         e.specDone = (roll ? roll + '. ' : '') + (r.resisted ? 'Nothing happens.' : r.applied.length ? 'On ' + t.name + ' now: ' + r.applied.join(', ') : t.name + ' already has it.');
       },
+      /** A save spell's log entry against a live creature whose save the GM rolls (the setting is off), not yet told. */
+      gmRollsSave(e) {
+        const t = this.targets.find((x) => x.id === e.targetId) || null;
+        return !!(t && t.live && !this.prefs.targetSaves && !e.targetRoll && this.target && this.target.id === t.id);
+      },
       saveRowFor(e) { return e.targetRoll ? e.save.results.find((r) => r.degree === e.targetRoll.degree) : null; },
       /** Damage for a Strike: its damage now (from the card), or as it was at the attack (entries, from the log). */
       rollStrikeDamage(o, crit, entries) {
         const target = R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType });
         const res = R.resolveModifiers(R.conditionModifiers(this.conditionMods, target));
-        const out = R.rollWeaponDamage({ entries: entries || this.strikeViews[o.id].damage, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, dice: Dice });
-        const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
-        this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : ''), total: out.total, damage: true });
+        const list = entries || this.strikeViews[o.id].damage;
+        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, rng, dice: Dice });
+        return this.rollWith(o.name + (crit ? ' crit ×2' : ' damage'), run).then((out) => {
+          const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
+          this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType });
+        });
+      },
+      /* A roll that may go to Dice+: run(rng) rolls it with no side effects. With Dice+ on, a dry run finds the dice it
+       * needs, the companion has Dice+ roll them in Owlbear (titled label, for the table), and run is played again with
+       * those dice (checked first). Whatever goes wrong, the roll still happens here, and says why. Returns a promise of
+       * run's result, marked dicePlus when the dice came from Dice+. */
+      rollWith(label, run) {
+        if (!this.diceOn) return Promise.resolve(run());
+        const sides = RD.sidesOf(run);
+        const notation = RD.notation(sides, 0);
+        if (!notation) return Promise.resolve(run());
+        const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        return new Promise((resolve) => {
+          let timer = null;
+          const finish = (answer) => {
+            if (!rollWaits.has(id)) return;
+            clearTimeout(timer);
+            rollWaits.delete(id);
+            this.rolling = rollWaits.size;
+            const ok = answer && !answer.error ? RD.check(sides, answer.dice) : { error: String((answer && answer.error) || 'Dice+ did not answer.') };
+            if (!ok.error) { try { resolve(Object.assign(run(RD.queue(ok.values)), { dicePlus: true })); return; } catch (e) { ok.error = 'Dice+ dice did not fit the roll.'; } }
+            // Dice+ not running in the Owlbear tab: off for this session, so every roll doesn't wait for it.
+            if (/not running/i.test(ok.error)) this.diceDown = ok.error;
+            this.flash(ok.error + ' Rolled here instead.');
+            resolve(run());
+          };
+          const restart = () => { clearTimeout(timer); timer = setTimeout(() => finish({ error: 'The Owlbear companion did not reply.' }), DICE_WAIT_MS); };
+          rollWaits.set(id, { finish, restart });
+          this.rolling = rollWaits.size;
+          restart();
+          if (!this.linker.send({ type: 'roll', id, notation, rollAs: RD.label('', label) })) finish({ error: 'The link to Owlbear is down.' });
+        });
+      },
+      /** Damage to a live creature, sent to the GM Aid through Owlbear (when the GM takes it). parts: the damage by type,
+       * for the GM Aid's resistances and weaknesses. */
+      sendDamage(t, amount, e, parts) {
+        const n = parseInt(amount, 10);
+        if (!t || !t.live || !t.damage || !(n > 0)) return;
+        if (!this.linker || this.linkStatus.level !== 'ok') { this.flash('Not linked to Owlbear just now: tell the GM ' + n + ' damage.'); return; }
+        const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const typed = O.damageParts(parts && parts.length ? parts : [{ type: 'untyped', amount: n }]);
+        if (!this.linker.send({ type: 'damage', id, tokenId: t.tokenId, amount: n, parts: typed, title: e ? e.title : '', from: this.character.name })) { this.flash('The link to Owlbear is down: tell the GM ' + n + ' damage.'); return; }
+        if (e) Object.assign(e, { sentTo: t.name, sendId: id, sendNote: 'Sending...' });
+      },
+      /** A save spell's damage after the target's save, by type, for sending to the GM Aid. */
+      savePartsFor(e) {
+        const row = this.saveRowFor(e);
+        return row && e.rolled ? O.damageParts(e.rolled.byType, row.share) : [];
+      },
+      /** The GM rolled the creature's save and said how it went: that result's row is picked, as a roll here would. */
+      pickSaveResult(e, r) {
+        const t = this.targets.find((x) => x.id === e.targetId) || this.target;
+        if (!t || e.targetRoll) return;
+        e.targetRoll = { name: t.name, id: t.id, degree: r.degree, told: true };
       },
       /** Damage or Crit on an attack in the log: the damage the Strike had when it was made. */
       damageFromLog(e, crit) {
@@ -1161,9 +1349,38 @@
   for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
   for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };
   delete forwarded.methods.act;
+  /* v-hold="fn": a right-click, or a long press on a touch screen (which has no right-click), calls fn(event). fn calls
+   * preventDefault itself when the browser's menu should not open. The click that ends a long press is swallowed, so it
+   * doesn't count as a click too, and so is a touch browser's own contextmenu for the same press. */
+  const HOLD_MS = 500, HOLD_SLACK = 900;
+  app.directive('hold', {
+    mounted(el, binding) {
+      el._hold = binding.value;
+      let timer = null, x = 0, y = 0;
+      const cancel = () => { clearTimeout(timer); timer = null; };
+      const recent = () => el._holdAt && Date.now() - el._holdAt < HOLD_SLACK;
+      el.addEventListener('contextmenu', (e) => {
+        if (recent()) { e.preventDefault(); return; }       // the long press already did it
+        const touch = !!timer;
+        cancel();
+        if (touch) el._holdAt = Date.now();                   // a touch browser's long press: swallow the click after it
+        if (el._hold) el._hold(e);
+      });
+      el.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch') return;
+        x = e.clientX; y = e.clientY;
+        cancel();
+        timer = setTimeout(() => { timer = null; el._holdAt = Date.now(); if (el._hold) el._hold(e); }, HOLD_MS);
+      });
+      el.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 10) cancel(); });
+      for (const t of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(t, cancel);
+      el.addEventListener('click', (e) => { if (recent()) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+    },
+    updated(el, binding) { el._hold = binding.value; }
+  });
   app.component('option-card', {
     template: '#option-card',
-    props: { c: { type: Object, required: true }, step: { type: Object, default: null } },
+    props: { c: { type: Object, required: true }, step: { type: Object, default: null }, row: { type: Boolean, default: false } },
     computed: Object.assign({}, forwarded.computed, {
       /** The grid's action button plans the step (only off the bar). */
       planning() { return !this.step && this.$root.plansIt(this.c.o); }

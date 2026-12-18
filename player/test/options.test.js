@@ -785,3 +785,48 @@ test('using an option never changes the tracker it was given', () => {
   O.use(tr, opt(ch, 'Guisarme'));
   assert.deepStrictEqual(tr, O.freshTracker());
 });
+
+test('hit points typed in: damage comes off temporary HP first; the temp box sets temporary HP to what it says', () => {
+  assert.deepStrictEqual(O.applyHp({ current: 40, temp: 5 }, 50, 'damage', 7), { current: 38, temp: 0 });
+  assert.deepStrictEqual(O.applyHp({ current: 40, temp: 5 }, 50, 'set', 30), { current: 30, temp: 5 });
+  assert.deepStrictEqual(O.applyHp({ current: 40, temp: 5 }, 50, 'temp', 3), { current: 40, temp: 5 }, 'gaining temp HP keeps the higher');
+  assert.deepStrictEqual(O.applyHp({ current: 40, temp: 5 }, 50, 'setTemp', 3), { current: 40, temp: 3 }, 'typed: what it says');
+  assert.deepStrictEqual(O.applyHp({ current: 40, temp: 5 }, 50, 'setTemp', 0), { current: 40, temp: 0 });
+});
+
+test('sorting cards: by modifier (best first, nothing to roll last), A-Z, or level; spells grouped by rank', () => {
+  const card = (name, bonus, extra) => ({ o: Object.assign({ name }, extra || {}), view: { status: 'ready', roll: bonus === null ? null : { bonus } } });
+  const list = [card('Seek', 7), card('Stride', null), card('Flail', 14), card('Fireball', null, { spell: { save: 'reflex', dc: 22, rank: 3 } }), card('Demoralize', 9)];
+  assert.deepStrictEqual(O.sortCards(list, 'modifier').map((c) => c.o.name), ['Flail', 'Fireball', 'Demoralize', 'Seek', 'Stride'], 'a DC 22 spell sorts as +12');
+  assert.deepStrictEqual(O.sortCards(list, 'alpha').map((c) => c.o.name), ['Demoralize', 'Fireball', 'Flail', 'Seek', 'Stride']);
+  assert.strictEqual(O.sortCards(list, 'level')[4].o.name, 'Fireball', 'rank 3 after level-0 basics');
+  assert.deepStrictEqual([O.spellRankOf({ spell: { cantrip: true } }).label, O.spellRankOf({ spell: { rank: 2 } }).label, O.spellRankOf({ spell: { type: 'focus', rank: 1 } }).label],
+    ['Cantrips', 'Rank 2', 'Focus spells']);
+});
+
+test('off your turn: Strikes have no multiple attack penalty, except a readied one, which keeps the penalty from when you Readied', () => {
+  const sw = character('swashbuckler');
+  let tr = O.freshTracker(sw);
+  const flail = () => O.offTurnStrikes(sw, O.contextOf(tr, sw), tr.readied).find((s) => s.o.name === 'Flail').roll.bonus;
+  const fresh = flail();
+  tr = O.use(tr, opt(sw, 'Flail'));
+  tr = O.use(tr, opt(sw, 'Flail'));
+  tr = O.endTurn(tr).tracker;
+  assert.strictEqual(flail(), fresh, 'two Strikes this turn, but a reaction Strike off it has no penalty');
+  tr = O.use(O.newTurn(tr, sw).tracker, opt(sw, 'Flail'));
+  tr = O.use(tr, opt(sw, 'Flail'));
+  tr = O.use(tr, opt(sw, 'Ready'));
+  assert.deepStrictEqual([tr.readied.attacks, tr.readied.round], [2, tr.round || 1]);
+  assert.strictEqual(O.offTurnStrikes(sw, O.contextOf(tr, sw), tr.readied).find((s) => s.o.name === 'Flail').roll.bonus, fresh - 10, 'the third-attack penalty');
+  assert.ok(!O.newTurn(O.endTurn(tr).tracker, sw).tracker.readied, 'a readied action lasts until your next turn');
+  assert.deepStrictEqual(sw.options.filter(O.reactionStrikes).map((o) => o.name), ['Reactive Strike'], 'the reaction that makes a Strike');
+});
+
+test('damage sent to the GM Aid: types written out, halves and doubles of a save, nothing left out', () => {
+  assert.deepStrictEqual(O.damageParts([{ type: 's', amount: 9 }, { type: 'fire', amount: 3 }]), [{ type: 'slashing', amount: 9 }, { type: 'fire', amount: 3 }]);
+  assert.deepStrictEqual(O.damageParts([{ type: 'fire', amount: 7 }, { type: 'cold', amount: 1 }], 0.5), [{ type: 'fire', amount: 3 }, { type: 'cold', amount: 1 }], 'half rounds down, at least 1');
+  assert.deepStrictEqual(O.damageParts([{ type: 'fire', amount: 7 }], 0), []);
+  assert.deepStrictEqual(O.damageParts([{ type: 'electricity', amount: 4 }], 2), [{ type: 'electricity', amount: 8 }]);
+  assert.deepStrictEqual(O.damageParts([{ type: 'b', amount: 2 }, { type: 'bludgeoning', amount: 3 }, { type: '???', amount: 1 }]), [{ type: 'bludgeoning', amount: 5 }, { type: 'untyped', amount: 1 }]);
+  assert.strictEqual(O.damageType('p or s'), 'piercing');
+});

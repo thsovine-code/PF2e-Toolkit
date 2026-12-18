@@ -4,8 +4,12 @@
  *   relay   → both:      { type: 'peers', owlbear, ledger }       who is in the channel
  *   ledger  → owlbear:   { type: 'hello' }                         send me the room
  *                        { type: 'hp', tokenId, current, temp }    put my HP on my token
+ *                        { type: 'roll', id, notation, rollAs }    roll these dice with Dice+ (companion-dice.js)
+ *                        { type: 'damage', id, tokenId, amount, parts, title, from }   damage for a GM Aid creature
  *   owlbear → ledger:    { type: 'room', player, tokens }          the room's tokens (owlbear.js reads them)
  *                        { type: 'hp-result', ok, message }        how putting the HP on went
+ *                        { type: 'rolling', id } / { type: 'rolled', id, dice | error }   Dice+ is rolling / its dice
+ *                        { type: 'damage-result', id, ok, status, message }   sent, or what the GM Aid did with it
  * The connection comes back by itself after a drop, waiting a little longer each time (up to 30 seconds). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();

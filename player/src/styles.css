@@ -461,3 +461,141 @@ body.resizing { user-select: none; cursor: col-resize; }
 .group.react-now { padding: 8px 10px 10px; margin-left: -10px; margin-right: -10px; border-radius: var(--radius); background: color-mix(in srgb, var(--sky) 9%, transparent); box-shadow: inset 0 0 0 1px var(--sky-dim); }
 .group.react-now h2::after { content: ' · it isn\'t your turn: these are what you can use'; font-size: 12px; font-family: var(--font-body); color: var(--sky); text-transform: none; letter-spacing: 0; }
 .group.react-now .card { border-color: var(--sky-dim); }
+/* ---------- Switches: every checkbox in a .check label is drawn as a toggle ---------- */
+.check input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 28px; height: 16px; margin: 0; border-radius: 999px; border: 1px solid var(--surface-line); background: var(--surface-raised); cursor: pointer; transition: background .15s, border-color .15s; }
+.check input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--bone-faint); transition: transform .15s, background .15s; }
+.check input[type=checkbox]:checked { background: var(--gold-dim); border-color: var(--gold); }
+.check input[type=checkbox]:checked::after { transform: translateX(12px); background: var(--gold-ink); }
+.check input[type=checkbox]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.settings .check input[type=checkbox] { margin-top: 1px; }
+.settings .hint { margin-left: 35px; }
+
+/* ---------- Hit points: the big number is a box to type in; temp HP on the right ---------- */
+.hp-big { align-items: center; }
+.hp-in { width: 0; flex: 1 1 auto; min-width: 70px; max-width: 120px; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--surface-line); background: color-mix(in srgb, var(--ink) 70%, black); font: 600 34px/1.1 var(--font-mono); color: var(--bone); }
+:root[data-theme="parchment"] .hp-in { background: color-mix(in srgb, var(--ink) 80%, #b9a98a); }
+.hp-in::placeholder { color: inherit; opacity: 1; }
+.hp-in:focus { outline: none; border-color: var(--gold); }
+.hp-in:focus::placeholder { opacity: .3; }
+.hp-big.high .hp-in { color: var(--verdigris); }
+.hp-big.mid .hp-in { color: var(--gold); }
+.hp-big.low .hp-in, .hp-big.down .hp-in { color: var(--garnet); }
+.hp-big .max { white-space: nowrap; }
+.temp-box { margin-left: auto; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; color: var(--bone-faint); }
+.temp-box input { width: 44px; padding: 2px 4px; text-align: center; border-radius: 6px; border: 1px solid var(--surface-line); background: color-mix(in srgb, var(--ink) 70%, black); font: 600 16px/1.2 var(--font-mono); color: var(--bone-faint); }
+:root[data-theme="parchment"] .temp-box input { background: color-mix(in srgb, var(--ink) 80%, #b9a98a); }
+.temp-box input::placeholder { color: inherit; opacity: 1; }
+.temp-box input:focus { outline: none; border-color: var(--sky); }
+.temp-box input:focus::placeholder { opacity: .3; }
+.temp-box.has, .temp-box.has input { color: var(--sky); }
+.temp-box.has input { border-color: var(--sky-dim); }
+
+/* ---------- Condition chips (as the GM Aid's quick conditions): click raises, right-click or long press lowers ---------- */
+.cchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--surface-line); }
+.cchip { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--surface-line); background: transparent; color: var(--bone-dim); font-size: 12px; line-height: 1.4; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.cchip:hover, .cchip:focus-visible { border-color: var(--bone-faint); color: var(--bone); outline: none; }
+.cchip.on { border-color: var(--garnet); background: color-mix(in srgb, var(--garnet) 22%, transparent); color: var(--bone); font-weight: 600; }
+.cchip.on.auto { border-style: dashed; background: transparent; font-weight: 400; }
+.cchip b { font-family: var(--font-mono); }
+.cchip.more { border-style: dashed; color: var(--bone-faint); }
+.cchip .timer { appearance: none; -webkit-appearance: none; width: 18px; height: 16px; padding: 0; margin-left: 1px; text-align: center; text-align-last: center; font-size: 11px; line-height: 1; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--bone-dim); cursor: pointer; }
+.cchip .timer.on { border-color: currentColor; }
+.timed { list-style: none; margin: 6px 0 0; padding: 0; font-size: 11.5px; color: var(--bone-dim); }
+.timed li::before { content: '⏱ '; color: var(--gold); }
+
+/* ---------- Targets: their conditions as chips to read, and the off-guard switch ---------- */
+.tchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; align-items: center; }
+.tchip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; line-height: 1.4; border: 1px solid var(--garnet-dim); background: color-mix(in srgb, var(--garnet) 18%, transparent); color: var(--bone); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: context-menu; }
+.tchip.gm { background: transparent; border-style: dashed; cursor: help; }
+.tchip.auto { background: transparent; color: var(--bone-dim); }
+.tchip em { font-style: normal; color: var(--gold); }
+.tchip.og { gap: 5px; border-color: var(--surface-line); background: transparent; color: var(--bone-dim); cursor: pointer; font: inherit; font-size: 11.5px; }
+.tchip.og .sw { position: relative; width: 20px; height: 11px; border-radius: 999px; border: 1px solid var(--surface-line); background: var(--surface); }
+.tchip.og .sw::after { content: ''; position: absolute; top: 1px; left: 1px; width: 7px; height: 7px; border-radius: 50%; background: var(--bone-faint); transition: transform .15s; }
+.tchip.og.on { border-color: var(--gold-dim); color: var(--gold); }
+.tchip.og.on .sw { background: var(--gold-dim); border-color: var(--gold); }
+.tchip.og.on .sw::after { transform: translateX(9px); background: var(--gold-ink); }
+.tchip.og:disabled { cursor: default; opacity: .8; }
+
+/* ---------- Sorting, training ranks, save badges ---------- */
+.sort-pick { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--bone-dim); }
+.sort-pick select { padding: 3px 6px; font-size: 12.5px; }
+.card h3 .rank { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 6px; padding: 0 3px; vertical-align: 2px; border-radius: 4px; border: 1px solid var(--surface-line); font: 600 10px/1 var(--font-body); color: var(--bone-faint); }
+.rank.r-T { color: var(--bone-dim); }
+.rank.r-E { color: var(--sky); border-color: var(--sky-dim); }
+.rank.r-M { color: var(--violet); border-color: var(--violet-dim); }
+.rank.r-L { color: var(--gold); border-color: var(--gold-dim); }
+.rank.r-U { border-style: dashed; }
+.save-badge { align-self: flex-start; margin: 2px 0; padding: 1px 8px; border-radius: 4px; border: 1px solid; font-size: 12px; font-weight: 700; letter-spacing: .2px; }
+.save-badge.sv-fortitude { color: var(--amber); border-color: var(--amber-dim); background: color-mix(in srgb, var(--amber) 12%, transparent); }
+.save-badge.sv-reflex { color: var(--sky); border-color: var(--sky-dim); background: color-mix(in srgb, var(--sky) 12%, transparent); }
+.save-badge.sv-will { color: var(--violet); border-color: var(--violet-dim); background: color-mix(in srgb, var(--violet) 14%, transparent); }
+
+/* ---------- Spells by rank, as cards or rows ---------- */
+.view-toggle { margin-left: auto; font-family: var(--font-body); font-weight: 400; }
+.rank-group { margin-bottom: 12px; }
+.rank-head { font-family: var(--font-body); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .7px; color: var(--verdigris); margin: 0 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--surface-line); }
+.rank-head .n { color: var(--bone-faint); font-weight: 400; }
+.rows { display: flex; flex-direction: column; gap: 3px; }
+.spell-row { padding: 5px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); border-left: 3px solid var(--verdigris-dim); }
+.spell-row.st-blocked { opacity: .55; }
+.spell-row.st-blocked:hover { opacity: .9; }
+.spell-row.dimmed { opacity: .32; }
+.sr-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sr-cost { min-width: 26px; }
+.sr-name { padding: 0; border: 0; background: none; font: 600 14px/1.3 var(--font-display); color: var(--bone); cursor: pointer; text-align: left; }
+.sr-name:hover { color: var(--gold); }
+.spell-row .save-badge { margin: 0; font-size: 11.5px; padding: 0 6px; }
+.sr-meta { font-size: 12px; color: var(--bone-faint); min-width: 0; }
+.sr-dmg { font-size: 12.5px; color: var(--bone); }
+.sr-count { font-family: var(--font-mono); font-size: 11.5px; color: var(--violet); }
+.sr-count.out { color: var(--garnet); }
+.spell-row .status { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; padding: 1px 6px; border-radius: 8px; border: 1px solid; }
+.spell-row.st-blocked .status { color: var(--garnet); border-color: var(--garnet-dim); }
+.spell-row.st-check .status { color: var(--amber); border-color: var(--amber-dim); }
+.spell-row.st-unlocked .status { color: var(--gold); border-color: var(--gold-dim); }
+.sr-actions { margin-left: auto; display: flex; gap: 4px; }
+.spell-row .why { margin-top: 3px; }
+.spell-row .text { margin-top: 5px; }
+
+/* ---------- This turn and the Reactions column, in one row; or across the whole page ---------- */
+.turn-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; margin-bottom: 14px; }
+.turn-row.with-react { grid-template-columns: minmax(0, 1fr) 280px; }
+.turn-row.with-react.no-plan { grid-template-columns: minmax(0, 1fr) 280px; }
+.turn-row.with-react.no-plan .react-col { grid-column: 2; }
+.turn-row .planbar { margin-bottom: 0; min-width: 0; }
+.turn-wide-slot:empty { display: none; }
+.turn-wide-slot { padding: 14px 18px 0; }
+.turn-row.wide { margin-bottom: 0; }
+.turn-row.wide .planbar { padding: 12px 14px 14px; border-color: var(--gold-dim); }
+.turn-row.wide .plan-row, .turn-row.wide .plan-empty { min-height: 230px; }
+.turn-row.wide .plan-head h4 { font-size: 14px; }
+/* contain: size: the column takes the row's height (This turn's) and scrolls, rather than stretching the bar. */
+.react-col { contain: size; min-height: 250px; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 12px; border: 1px solid var(--surface-line); border-radius: var(--radius); background: var(--plan-bg); min-width: 0; overflow-y: auto; opacity: .7; transition: opacity .2s, border-color .2s, background .2s; }
+.react-col:hover, .react-col:focus-within { opacity: 1; }
+.react-col.live { opacity: 1; border-color: var(--sky-dim); background: color-mix(in srgb, var(--sky) 8%, var(--plan-bg)); box-shadow: inset 0 0 0 1px var(--sky-dim); }
+.rc-head { display: flex; align-items: center; gap: 8px; }
+.rc-head h4 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--sky); font-family: var(--font-body); }
+.rc-state { margin-left: auto; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--sky); background: var(--sky-dim); color: var(--bone); font-size: 11.5px; cursor: pointer; }
+.react-col.used .rc-state { background: transparent; color: var(--bone-faint); border-color: var(--surface-line); }
+.rc-note { margin: 0; font-size: 11.5px; color: var(--bone-faint); }
+.react-col.live .rc-note { color: var(--sky); }
+.rc-block { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); }
+.rc-block.readied { border-color: var(--gold-dim); }
+.rc-sub { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--bone); }
+.rc-sub span { font-weight: 400; color: var(--bone-faint); }
+.rc-sub .mini { margin-left: auto; }
+.rc-strike { display: flex; justify-content: space-between; gap: 8px; padding: 3px 8px; border-radius: 5px; border: 1px solid var(--surface-line); background: var(--surface-raised); cursor: pointer; font-size: 12.5px; text-align: left; }
+.rc-strike:hover { border-color: var(--sky); }
+.rc-strike b { font-family: var(--font-mono); color: var(--sky); }
+.rc-strike.muted { opacity: .55; border-style: dashed; }
+.rc-cards { display: flex; flex-direction: column; gap: 8px; }
+.rc-cards .card { border-top-color: var(--sky); }
+@media (max-width: 900px) {
+  .turn-row.with-react, .turn-row.with-react.no-plan { grid-template-columns: minmax(0, 1fr); }
+  .turn-row.with-react.no-plan .react-col { grid-column: auto; }
+  .react-col { contain: none; min-height: 0; max-height: 420px; }
+}
+.save-row.pickable { cursor: pointer; border-radius: 4px; }
+.save-row.pickable:hover { background: var(--surface-line); }
+.their-roll > .quiet, .their-roll > .mini-btn, .their-roll > .mini { margin-left: 6px; }

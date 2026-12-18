@@ -346,12 +346,42 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), built: BUILD
     };
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 2;
+  const BUILD = 3;
+
+  /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
+  const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };
+  /** { skill: 'U' | 'T' | 'E' | 'M' | 'L' } for the skills, Perception and Lores. A JSON gives every rank. A PDF prints
+   * only totals, so there a skill it lists is trained or better (null: not known which) and one it leaves out is
+   * untrained. */
+  function skillRanksOf(build, sheet) {
+    const pr = build.proficiencies && typeof build.proficiencies === 'object' ? build.proficiencies : null;
+    const out = {};
+    const known = (sheet && sheet.skills) || {};
+    for (const s of SKILLS.concat(['perception'])) {
+      const n = pr ? Number(pr[s]) : NaN;
+      out[s] = Number.isFinite(n) && RANK_LETTER[n] ? RANK_LETTER[n] : s !== 'perception' && !Number.isFinite(known[s]) ? 'U' : null;
+    }
+    for (const l of Array.isArray(build.lores) ? build.lores : []) {
+      if (!Array.isArray(l) || !l[0]) continue;
+      const n = Number(l[1]);
+      const name = String(l[0]).trim().toLowerCase();       // named as the sheet names it (pathbuilder.js)
+      out[/lore$/.test(name) ? name : name + ' lore'] = RANK_LETTER[n] || null;
+    }
+    for (const s of Object.keys(known)) if (/ lore$/.test(s) && !(s in out)) out[s] = null;
+    return out;
+  }
+  /** A skill's rank letter, or null when not known (an older import, or a PDF's trained skill). */
+  function skillRank(ch, skill) {
+    if (!ch || !skill) return null;
+    const r = ch.skillRanks && ch.skillRanks[skill];
+    if (r) return r;
+    return ch.skillRanks ? null : (isTrained(ch, skill) ? null : 'U');
+  }
 
   /* ---------- Reminders: what your other feats say about a card ----------
    * A feat or feature that names an action ("You can Demoralize with a mere glare") changes how that action works for
@@ -428,5 +458,5 @@
     return best;
   }
 
-  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, sentenceAbout, skillBonus, isTrained, bestSkill, SKILLS, SKILL_ABILITY };
+  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

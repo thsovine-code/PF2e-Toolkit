@@ -601,9 +601,32 @@
     };
   }
   /** Rolls a spell's damage once: { total, pieces, persistent }. crit: a critical hit with a spell attack doubles it. */
-  function rollSpellDamage(entries, crit, dice) {
-    const out = R.rollWeaponDamage({ entries, crit: !!crit, traits: [], dice });
-    return { total: out.total, pieces: out.pieces.map((p) => ({ formula: p.rolledFormula, type: p.type, rolls: p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; '), total: p.total })), persistent: out.persistent };
+  function rollSpellDamage(entries, crit, dice, rng) {
+    const out = R.rollWeaponDamage({ entries, crit: !!crit, traits: [], dice, rng });
+    return { total: out.total, byType: out.byType, pieces: out.pieces.map((p) => ({ formula: p.rolledFormula, type: p.type, rolls: p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; '), total: p.total })), persistent: out.persistent };
+  }
+  /* Damage types as the GM Aid's resistances name them: a weapon's letters (b, p, s) written out, anything unknown
+   * untyped. "b, p or s" (a choice) takes the first. */
+  const TYPE_LETTER = { b: 'bludgeoning', p: 'piercing', s: 'slashing' };
+  function damageType(t) {
+    const s = String(t || '').trim().toLowerCase();
+    const first = s.split(/[\s,/]+|\bor\b/).filter(Boolean)[0] || '';
+    const word = TYPE_LETTER[first] || first;
+    return /^[a-z][a-z-]{0,29}$/.test(word) ? word : 'untyped';
+  }
+  /** Damage by type ([{ type, amount }], from a roll) as the GM Aid takes it: types written out, each amount times
+   * share (a save's half or double; half rounds down but leaves at least 1), types of nothing left out. */
+  function damageParts(byType, share) {
+    const k = share === undefined || share === null ? 1 : share;
+    const out = [];
+    for (const b of byType || []) {
+      let n = Math.floor((Number(b.amount) || 0) * k);
+      if (k === 0.5 && b.amount > 0) n = Math.max(1, n);
+      if (n <= 0) continue;
+      const type = damageType(b.type), had = out.find((x) => x.type === type);
+      if (had) had.amount += n; else out.push({ type, amount: n });
+    }
+    return out;
   }
   /** One roll of a save spell's damage, as one target takes it after its save: { total, persistent: [{ formula, type, half }] }.
    *  Half rounds down, and is at least 1 when there was damage to halve. */
@@ -1041,7 +1064,9 @@
     'raise a shield': (tr) => { tr.states.shieldRaised = true; },
     'stand': (tr) => { tr.conditions = removeCondition(tr.conditions, 'prone'); },   // takes the off-guard prone brought with it
     'drop prone': (tr) => { tr.conditions = addCondition(tr.conditions, 'prone'); },
-    'rage': (tr) => { tr.states.rage = true; }
+    'rage': (tr) => { tr.states.rage = true; },
+    // A readied Strike keeps the multiple attack penalty you had when you used Ready.
+    'ready': (tr) => { tr.readied = { attacks: tr.turn.attacks || 0, round: tr.round || 1 }; }
   };
 
   /** Spends an option: actions or the reaction, the attack count, the flourish, its frequency, and what ON_USE says.
@@ -1216,6 +1241,7 @@
     const tr = JSON.parse(JSON.stringify(ended.tracker));
     const notes = ended.notes.slice();
     tr.turn = freshTurn();
+    delete tr.readied;                                // a readied action not used by now is lost
     const t = tick(tr.conditions, 'start');
     tr.conditions = t.conditions;
     notes.push(...t.notes);
@@ -1269,6 +1295,7 @@
     // The fight is over: its targets go, and so do the cards dimmed for it.
     tr.targets = [];
     tr.targetId = null;
+    delete tr.readied;
     tr.dimmed = [];
     tr.turn = freshTurn();
     tr.round = 1;
@@ -1322,7 +1349,53 @@
     else if (kind === 'heal') out.current = Math.min(max, out.current + n);
     else if (kind === 'set') out.current = Math.max(0, Math.min(max, n));
     else if (kind === 'temp') out.temp = Math.max(out.temp, n);
+    else if (kind === 'setTemp') out.temp = Math.max(0, n);           // typed into the temp box: what it says, 0 too
     return out;
+  }
+
+  /* ---------- Sorting and grouping the cards ---------- */
+  const SORTS = [{ key: 'modifier', label: 'Modifier' }, { key: 'alpha', label: 'A–Z' }, { key: 'level', label: 'Level' }];
+  /** The number a card sorts by under "Modifier": its roll's bonus (attack, skill, spell attack), or a save spell's DC
+   * less 10, so a DC 22 spell sits with a +12 attack. null for a card with nothing to roll. */
+  function modifierOf(c) {
+    if (c.view && c.view.roll) return c.view.roll.bonus;
+    const s = c.o.spell;
+    return s && s.save && Number.isFinite(s.dc) ? s.dc - 10 : null;
+  }
+  /** A card's level for sorting: a feat's level, a spell's rank (cantrips 0), else 0. */
+  function levelOf(o) {
+    if (o.spell) return o.spell.cantrip ? 0 : Number(o.spell.castRank || o.spell.rank) || 0;
+    return Number(o.level) || 0;
+  }
+  /** Cards ({ o, view }) in an order: 'modifier' (highest first, nothing to roll last), 'alpha' or 'level' (lowest first),
+   * each tied by name. statusFirst keeps the Now view's order (unlocked, ready, check, blocked) above it. */
+  function sortCards(list, by, statusFirst) {
+    const name = (a, b) => a.o.name.localeCompare(b.o.name);
+    const cmp = by === 'alpha' ? name
+      : by === 'level' ? (a, b) => levelOf(a.o) - levelOf(b.o) || name(a, b)
+      : (a, b) => { const x = modifierOf(a), y = modifierOf(b); return (x === null) - (y === null) || (y || 0) - (x || 0) || name(a, b); };
+    return list.slice().sort((a, b) => (statusFirst ? STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status] : 0) || cmp(a, b));
+  }
+  /** Where a spell card goes in the Spells section: { key, label, order }: cantrips, each rank, then focus spells. */
+  function spellRankOf(o) {
+    const s = o.spell || {};
+    if (s.cantrip) return { key: 'cantrip', label: 'Cantrips', order: 0 };
+    if (s.type === 'focus') return { key: 'focus', label: 'Focus spells', order: 20 };
+    const r = Number(s.castRank || s.rank) || 1;
+    return { key: 'r' + r, label: 'Rank ' + r, order: r };
+  }
+
+  /* ---------- Off your turn: reactions and a readied Strike ---------- */
+  /** Whether a reaction makes a Strike (Reactive Strike, Opportune Riposte...). */
+  function reactionStrikes(o) { return o.cost === 'reaction' && MAKES_STRIKES.test(o.text || ''); }
+  /** The Strikes you could make off your turn: [{ o, roll }] for each weapon in hand (and unarmed attacks), rolled with
+   * no multiple attack penalty, which applies only during your turn; or, for a readied Strike (readied: { attacks }),
+   * with the penalty you had when you used Ready. ctx as assess's. */
+  function offTurnStrikes(ch, ctx, readied) {
+    const lo = loadout(ch, ctx.held || defaultLoadout(ch));
+    const turn = Object.assign({}, ctx.turn || freshTurn(), { attacks: readied ? readied.attacks || 0 : 0 });
+    return (ch.options || []).filter((o) => o.strike && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
+      .map((o) => ({ o, roll: rollFor(o, Object.assign({}, ctx, { turn })) }));
   }
 
   /** Options in the order the "Now" view shows them: unlocked first, then ready, then needing a check, blocked last. */
@@ -1332,12 +1405,12 @@
   return { EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp,
+    itemsOf, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget };
