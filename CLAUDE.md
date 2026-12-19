@@ -102,7 +102,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes back the last used option's count. The app's
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, compact, side, log, showText, hideBlocked,
-  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, condMore, dicePlus, targetSaves).
+  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, condMore, dicePlus, diceShow, targetSaves,
+  reactW, reactH).
   `isOpen(id)` flips the card's open state when showText is on.
 - Cards: `sections()` filters (blocked, untrained skills via `C.skillRank`, reactions when `reactColOn`) and sorts
   with `O.sortCards` (modifier / alpha / level). Spell sections carry `subs` by `O.spellRankOf`. `ch.skillRanks` is
@@ -207,7 +208,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     answers from this tab's own connection only, one roll at a time). The companion forwards `damage` on
     `com.pf2e-gm-aid/damage` only for a token whose TARGET has `damage` 'ask'/'auto', and relays the bridge's
     `com.pf2e-gm-aid/damage-result` back. Changing companion files means players reload the Owlbear room.
-  - Dice+ damage in app.js: `rollWith(label, run)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
+  - Dice+ in app.js: checks go through `withD20s(checks, done)` (each d20 via `rollWith` with the bonus as the
+    notation's flat number, one after another; `checkWait` blocks a second check meanwhile), then the sync
+    `useNow` / `useActivity` / `rollOnlyNow` / `rollOffTurnNow` run with `pre`, which `rollCheck` uses instead of
+    rolling. With Dice+ off `done(null)` runs at once. `prefs.diceShow` goes out as `target`; the companion maps it
+    to Dice+'s rollTarget (everyone / dm / self; not gm_only, which rolls on the GM's screen).
+    Damage: `rollWith(label, run, flat)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
     copy of the GM Aid's: keep them the same), asks the companion, checks the answer, and replays `run` with
     `RD.queue`; anything wrong rolls here. `rollWaits` holds the pending rolls. `sendDamage(t, amount, e, parts)` uses
     `O.damageParts` (weapon letters written out, a save's share applied). `gmRollsSave(e)` / `pickSaveResult`: a live
@@ -221,7 +227,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     (`rodeo.owlbear.initiative-tracker/metadata`, which `roomTokens` also sends for unlinked tokens). app.js `turn`,
     `reactionTime` (reactions section first, `react-now`), `.turn-frame` (prefs.turnBorder), the tab title.
 - Layout: `.layout` columns come from the `layoutStyle` computed (`--cols`, prefs.sideW / logW, clamped by `WIDTHS`),
-  with `.vsplit` dividers (startResize / nudgeWidth / resetWidth, as in the GM Aid). The Targets panel is one
+  with `.vsplit` dividers (startResize / nudgeWidth / resetWidth, as in the GM Aid). The Reactions column has its own
+  `.vsplit.rsplit` (prefs.reactW, `--react-w` on .turn-row) and a bottom `.hsplit` (startResizeH / setReactH,
+  prefs.reactH as `.react-wrap`'s min-height, `--react-h`). The Targets panel is one
   `<teleport defer>` to `#targets-right` (top of the rolls column) or `#targets-left` (side panel) when rolls are off.
 
 ## Conventions

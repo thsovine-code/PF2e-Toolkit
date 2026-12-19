@@ -261,6 +261,9 @@ others act (Settings, Layout: on by default). It lights up when it isn't your tu
   (two Strikes, then Ready: the third-attack penalty). Rolling it uses up your reaction. A readied action lasts until
   your next turn; × drops it.
 - The reaction cards (Reactive Strike, Shield Block...) follow, and leave the grid below.
+- Drag its left edge to make it wider or narrower, and the grip under it to make it taller (This turn grows with it);
+  double-click either for the default. Both are saved. Its scroll bar, like the side panel's and the rolls', is thin
+  and in the theme's colours.
 
 **Settings** (⚙ in the top right):
 - **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
@@ -270,8 +273,8 @@ others act (Settings, Layout: on by default). It lights up when it isn't your tu
 - **Layout:** the side panel; the Rolls column (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
   The widths are saved.
-- **Owlbear Rodeo:** the link, your token, the turn border, rolling damage with Dice+, and rolling the GM's
-  creatures' saves (below).
+- **Owlbear Rodeo:** the link, your token, the turn border, rolling with Dice+ and who sees those rolls, and
+  rolling the GM's creatures' saves (below).
 - **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
   (light).
 - **Back to the defaults** resets them all except the colours. Settings are saved in this browser.
@@ -387,15 +390,22 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **Their saves are the GM's to roll.** A save spell against a live creature has no "Roll its save" button: the GM
   rolls it, and you click the result row they tell you (Success, Failure...). That row is picked, as if you'd rolled,
   and its damage follows. Settings, "Let me roll the GM's creatures' saves" brings the button back.
-- **Damage rolled with Dice+** (Settings, on by default). With the Dice+ extension in the room, your damage rolls are
-  rolled by Dice+ in your Owlbear tab, so the table sees the dice. The roll is titled with what it is: "Flail damage",
-  "Fireball · DC 22 Reflex (basic)". The Bone Ledger checks the dice and works the rest out as usual; the log adds
-  "· Dice+". If Dice+ isn't there or doesn't answer, the roll is made here and a note says why; Dice+ missing turns
-  it off until **Try again** in Settings. Checks (attacks, skills) are still rolled in the Bone Ledger.
+- **Rolled with Dice+** (Settings, on by default). With the Dice+ extension in the room, your attacks, checks
+  (skills, saves, Perception) and damage are rolled by Dice+ in your Owlbear tab, so the table sees the dice. Each is
+  titled with what it is: "Flail attack" (1d20+14), "Trip (Athletics)", "Flail damage", "Fireball · DC 22 Reflex
+  (basic)". The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
+  the log adds "· Dice+", and the Rolls header says **Rolling…** while Dice+ rolls. A check is used once its die is
+  back, so a second click meanwhile doesn't spend twice. If Dice+ isn't there or doesn't answer, the roll is made here
+  and a note says why; Dice+ missing turns it off until **Try again** in Settings. Assurance still takes its result
+  without a roll.
+- **Who sees your rolls:** the picker in the Rolls header (and in Settings): **Everyone sees**, **The GM and me**, or
+  **Only me**. It's Dice+'s own choice, so Dice+ shows the roll only to them.
 - **Sending damage to the GM.** When the GM lets the GM Aid take damage from the Bone Ledger, a damage roll against a
   live creature has **Send N to Ogre** (a save spell's, once you pick its result: the damage for that result). The GM
   Aid works out the creature's resistances and weaknesses from the damage types and either applies it at once or asks
   the GM first, as the GM chose. The log entry says what happened ("Waiting for the GM", "Ogre takes 12 damage").
+  With **Ask me**, the damage waits in a box at the bottom of the GM Aid's window (not in Owlbear) until the GM
+  applies it. While the GM has it Off, the roll says so instead: "tell the GM N".
 - **Whose turn it is.** With the GM Aid putting initiative in Owlbear's Initiative Tracker, the turn bar starts with
   a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
   ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.
@@ -462,8 +472,7 @@ To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run im
   - A save spell's conditions ("If the target critically fails, it is also stunned 1" sits outside its result lines).
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
-- Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept; checks (not just damage)
-  shown in Dice+.
+- Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept.
 - Timers on effects that aren't conditions (a spell's bonus for 1 minute, Demoralize immunity for 10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.
 - A single-file build for sharing with players who won't run a server.

@@ -14,13 +14,16 @@
   const CHANNEL = { ready: 'dice-plus/isReady', roll: 'dice-plus/roll-request', result: SOURCE + '/roll-result', error: SOURCE + '/roll-error' };
   const NOTATION_RE = /^\d{1,3}d\d{1,4}(\+\d{1,3}d\d{1,4}){0,9}([+-]\d{1,4})?$/;
   const ID_RE = /^[\w-]{1,64}$/;
+  // Who sees the roll, as Dice+ names it: the room, the GM and the player ('dm'), or the player alone. Not 'gm_only',
+  // which Dice+ rolls on the GM's screen: its answer would not come from this tab.
+  const TARGETS = ['everyone', 'dm', 'self'];
   const WAIT_MS = 30000, RETRY_MS = 700, READY_MS = 3000, READY_KEEP_MS = 60000, MAX_QUEUE = 20;
 
-  /** The Dice+ request for a Bone Ledger message { id, notation, rollAs }, or null when the message is not right. */
+  /** The Dice+ request for a Bone Ledger message { id, notation, rollAs, target }, or null when the message is not right. */
   function request(msg, player, rollId, now) {
     if (!msg || !ID_RE.test(String(msg.id)) || !NOTATION_RE.test(String(msg.notation))) return null;
     const rollAs = String(msg.rollAs || '').replace(/[\u0000-\u001f]/g, '').slice(0, 40).trim();
-    const out = { rollId, playerId: player.id, playerName: player.name, rollTarget: 'everyone', diceNotation: msg.notation, showResults: true, timestamp: now, source: SOURCE };
+    const out = { rollId, playerId: player.id, playerName: player.name, rollTarget: TARGETS.includes(msg.target) ? msg.target : 'everyone', diceNotation: msg.notation, showResults: true, timestamp: now, source: SOURCE };
     if (rollAs) out.rollAs = rollAs;
     return out;
   }
@@ -138,5 +141,5 @@
     };
   }
 
-  return { SOURCE, CHANNEL, request, readResult, isBusy, createRoller };
+  return { SOURCE, CHANNEL, TARGETS, request, readResult, isBusy, createRoller };
 });

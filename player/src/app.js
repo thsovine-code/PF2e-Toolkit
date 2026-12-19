@@ -57,16 +57,21 @@
   /* sortBy: the cards' order in each section (O.SORTS). spellRows: spells as rows, not cards. hideUntrained: skill actions
    * of untrained skills hidden. reactCol: the Reactions column beside This turn. turnWide: This turn across the whole
    * width, above the columns. condMore: every condition in the Hit points panel, not just the common ones.
-   * dicePlus: damage rolled with Dice+ in Owlbear when linked. targetSaves: roll the GM's creatures' saves here (off:
+   * dicePlus: attacks, checks and damage rolled with Dice+ in Owlbear when linked. diceShow: who sees those rolls there
+   * (Dice+'s rollTarget: 'everyone', 'dm' the GM and you, 'self' you alone). reactW, reactH: the Reactions column's
+   * width and least height (its dividers). targetSaves: roll the GM's creatures' saves here (off:
    * the GM rolls them, and you pick the result they say). */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, compact: false, side: true, log: true, theme: 'bone', owlbearTokens: {},
     turnBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false, condMore: false,
-    dicePlus: true, targetSaves: false };
+    dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250 };
+  /* Who sees a Dice+ roll in Owlbear, as Dice+ names it. Not 'gm_only': that rolls on the GM's screen, not the player's. */
+  const DICE_SHOW = [{ value: 'everyone', label: 'Everyone sees' }, { value: 'dm', label: 'The GM and me' }, { value: 'self', label: 'Only me' }];
   /* The conditions the Hit points panel always shows as chips; the rest come with More. Ones on you always show. */
   const quickAt = (key) => { const i = QUICK_CONDITIONS.indexOf(key); return i < 0 ? 100 : i; };
   const QUICK_CONDITIONS = ['off-guard', 'frightened', 'sickened', 'prone', 'grabbed', 'clumsy', 'enfeebled', 'stupefied', 'drained', 'fatigued', 'slowed', 'stunned', 'wounded', 'dying', 'doomed'];
   /* Column widths the dividers may set (px): the side panel and the rolls column. */
-  const WIDTHS = { sideW: [180, 440], logW: [220, 560] };
+  const WIDTHS = { sideW: [180, 440], logW: [220, 560], reactW: [200, 640] };
+  const REACT_H = [150, 900];
 
   /* Colour schemes: Bone Ledger's own, and the GM Aid's six. The colours are in styles.css (:root[data-theme="..."]).
    * swatch: [background, panel, accent], for the buttons in Settings. */
@@ -129,7 +134,9 @@
         room: null,
         linkSynced: {},
         linkRelay: LINK_RELAY,
-        rolling: 0,            // damage rolls out with Dice+
+        rolling: 0,            // rolls out with Dice+
+        checkWait: false,      // a check's d20 is out with Dice+: no other check until it is back
+        diceShowChoices: DICE_SHOW,
         diceDown: ''           // why Dice+ is off for this session (it didn't answer), or ''
       };
     },
@@ -667,7 +674,7 @@
       startResize(key, event) {
         if (event.button !== undefined && event.button !== 0) return;
         event.preventDefault();
-        const x0 = event.clientX, base = this.prefs[key], sign = key === 'sideW' ? 1 : -1;   // the rolls column grows leftwards
+        const x0 = event.clientX, base = this.prefs[key], sign = key === 'sideW' ? 1 : -1;   // the rolls and Reactions columns grow leftwards
         const move = (e) => this.setWidth(key, base + sign * (e.clientX - x0));
         const up = () => {
           window.removeEventListener('pointermove', move);
@@ -682,6 +689,25 @@
       },
       nudgeWidth(key, dir) { this.setWidth(key, this.prefs[key] + dir * 16 * (key === 'sideW' ? 1 : -1)); },
       resetWidth(key) { this.prefs[key] = DEFAULT_PREFS[key]; },
+      /* The Reactions column's bottom edge: drag for its least height (This turn's row grows with it), arrow keys,
+       * double-click for the default. */
+      setReactH(px) { this.prefs.reactH = Math.round(Math.max(REACT_H[0], Math.min(REACT_H[1], px))); },
+      startResizeH(event) {
+        if (event.button !== undefined && event.button !== 0) return;
+        event.preventDefault();
+        const y0 = event.clientY, base = this.prefs.reactH;
+        const move = (e) => this.setReactH(base + e.clientY - y0);
+        const up = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+          document.body.classList.remove('resizing-h');
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+        document.body.classList.add('resizing-h');
+      },
       themeSwatch(t) {
         const [bg, panel, accent] = t.swatch;
         return { background: 'linear-gradient(135deg, ' + bg + ' 0 40%, ' + panel + ' 40% 68%, ' + accent + ' 68%)' };
@@ -715,29 +741,40 @@
       damageLine(damage) { return (damage || []).map((d) => d.formula + ' ' + (d.precision ? 'precision' : d.type)).join(' + '); },
       /** An activity made: its actions and attacks spent, then each Strike rolled in the log with its own damage, and
        * what the activity adds on a hit, a critical hit or a failure. */
-      useActivity(card, av, actions, opts) {
+      useActivity(card, av, actions, opts, pre) {
         const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
         let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd });
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         const counts = av.mapAdd;
         this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
-        for (const s of av.strikes) {
-          const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice);
+        av.strikes.forEach((s, k) => {
+          const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
           Object.assign(e, { damage: s.damage, attack: true, activityId: o.id, strikeName: s.weapon.name });
           if (e.degree) this.attackResult(e, s.weapon, e.degree);
           tr = O.afterStrike(tr, ch, s.weapon, this.loadoutNow, e.degree ? ['success', 'criticalSuccess'].includes(e.degree) : null);
-        }
+        });
         this.setTracker(tr);
       },
 
-      /** opts.fixed: a result taken instead of rolling (Assurance). opts.planKey: the This turn step it does. */
+      /** opts.fixed: a result taken instead of rolling (Assurance). opts.planKey: the This turn step it does.
+       * The d20s are rolled first (by Dice+ in Owlbear when it is on), then the card is used with them. */
       use(card, actions, opts) {
         const o = card.o;
         // A Strike activity rolls its Strikes, as the turn really stands, with the weapons picked on the card.
         const av = O.activityStrikes(o, this.character, this.tracker, this.activityPick[o.id]);
-        if (av && av.strikes.length) { this.useActivity(card, av, actions, opts); return; }
+        if (av && av.strikes.length) {
+          const n = av.strikes.length;
+          const checks = av.strikes.map((s) => ({ label: o.name + ': ' + s.weapon.name + (n > 1 ? ' ' + (s.i + 1) : ''), bonus: s.bonus, twice: av.activity.rollTwice }));
+          this.withD20s(checks, (pre) => this.useActivity(card, av, actions, opts, pre));
+          return;
+        }
+        const view = card.view.roll, fixed = opts && opts.fixed;
+        this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]));
+      },
+      useNow(card, view, actions, opts, pre) {
+        const o = card.o;
         let roll = null;
-        if (card.view.roll) roll = this.rollCheck(o.name, card.view.roll, o, false, opts && opts.fixed);
+        if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
         const castRank = this.castRank[o.id];
         let tr = O.use(this.tracker, o, actions, { character: this.character, castRank });
         if (o.strike) {
@@ -834,8 +871,12 @@
         this.addLog({ title: 'Refocus', sub: '10 minutes · 1 Focus Point back' });
       },
       rollOnly(card) {
-        if (!card.view.roll) return;
-        const e = this.rollCheck(card.o.name, card.view.roll, card.o, true);
+        const view = card.view.roll;
+        if (!view) return;
+        this.withD20s([{ label: this.checkLabel(card.o, view), bonus: view.bonus }], (pre) => this.rollOnlyNow(card, view, pre && pre[0]));
+      },
+      rollOnlyNow(card, view, pre) {
+        const e = this.rollCheck(card.o.name, view, card.o, true, null, false, pre);
         if (card.o.strike) Object.assign(e, { damage: this.svOf(card.o, card.view).damage, attack: true });
         if (O.isSpellAttack(card.o)) Object.assign(e, { spellId: card.o.id, damage: O.spellEntries(card.o, this.castRank[card.o.id]), attack: true });
         if (e.attack) { e.rollOnly = true; if (e.degree) this.attackResult(e, card.o, e.degree); }
@@ -910,8 +951,11 @@
       /** A Strike off your turn, from the Reactions column: spends your reaction and rolls with no multiple attack penalty,
        * or with a readied Strike's. */
       rollOffTurn(s, readied) {
+        this.withD20s([{ label: s.o.name + (readied ? ' readied Strike' : ' reaction Strike'), bonus: s.roll.bonus }], (pre) => this.rollOffTurnNow(s, readied, pre && pre[0]));
+      },
+      rollOffTurnNow(s, readied, pre) {
         const o = s.o;
-        const e = this.rollCheck(o.name + (readied ? ' (readied Strike)' : ' (reaction)'), s.roll, o, false);
+        const e = this.rollCheck(o.name + (readied ? ' (readied Strike)' : ' (reaction)'), s.roll, o, false, null, false, pre);
         Object.assign(e, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true });
         if (e.degree) this.attackResult(e, o, e.degree);
         const tr = JSON.parse(JSON.stringify(this.tracker));
@@ -1133,9 +1177,11 @@
       /* ---------- Rolls ---------- */
       /* fixed: Assurance's result, taken instead of a roll; no die, so no natural 20 or 1, and no modifiers. */
       /* twice: a fortune effect's two d20s, the higher one used (Avenge Ally). */
-      rollCheck(title, roll, o, rollOnly, fixed, twice) {
-        const pair = !fixed && twice ? [Dice.d20(), Dice.d20()] : null;
-        const natural = fixed ? null : pair ? Math.max(pair[0], pair[1]) : Dice.d20();
+      /* pre: the d20s already rolled, { dice: [d20] or [d20, d20], dicePlus } (withD20s); without it they are rolled here. */
+      rollCheck(title, roll, o, rollOnly, fixed, twice, pre) {
+        const got = pre && Array.isArray(pre.dice) ? pre.dice : [];
+        const pair = !fixed && twice ? [got[0] || Dice.d20(), got[1] || Dice.d20()] : null;
+        const natural = fixed ? null : pair ? Math.max(pair[0], pair[1]) : got[0] || Dice.d20();
         const total = fixed || natural + roll.bonus;
         const against = this.dcFor(o);
         const dc = against ? against.dc : NaN;
@@ -1143,7 +1189,7 @@
         const mods = roll.mods.filter((m) => m.applied).map((m) => m.label + ' ' + this.signed(m.value)).join(', ');
         const how = fixed ? 'Assurance: ' + fixed + ', no roll and no other bonuses or penalties'
           : (pair ? 'd20 ' + pair[0] + ' and ' + pair[1] + ', the higher ' + natural : 'd20 ' + natural) + ' ' + this.signed(roll.bonus) + (mods ? ' (' + mods + ')' : '');
-        const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (rollOnly ? ' · not spent' : ''),
+        const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (pre && pre.dicePlus && !fixed ? ' · Dice+' : '') + (rollOnly ? ' · not spent' : ''),
           total, natural, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '', dc: degree ? dc : null, strikeId: o && o.strike ? o.id : null,
           vsText: degree && against.label ? (against.name + ' ' + against.label) : '' };
         // Rolled with a target picked: what the result does is put on that target.
@@ -1272,10 +1318,10 @@
        * needs, the companion has Dice+ roll them in Owlbear (titled label, for the table), and run is played again with
        * those dice (checked first). Whatever goes wrong, the roll still happens here, and says why. Returns a promise of
        * run's result, marked dicePlus when the dice came from Dice+. */
-      rollWith(label, run) {
+      rollWith(label, run, flat) {
         if (!this.diceOn) return Promise.resolve(run());
         const sides = RD.sidesOf(run);
-        const notation = RD.notation(sides, 0);
+        const notation = RD.notation(sides, flat || 0);
         if (!notation) return Promise.resolve(run());
         const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         return new Promise((resolve) => {
@@ -1296,8 +1342,34 @@
           rollWaits.set(id, { finish, restart });
           this.rolling = rollWaits.size;
           restart();
-          if (!this.linker.send({ type: 'roll', id, notation, rollAs: RD.label('', label) })) finish({ error: 'The link to Owlbear is down.' });
+          if (!this.linker.send({ type: 'roll', id, notation, rollAs: RD.label('', label), target: this.prefs.diceShow })) finish({ error: 'The link to Owlbear is down.' });
         });
+      },
+      /* The d20s for checks [{ label, bonus, twice }], rolled one after another by Dice+ (shown as "1d20+7", titled
+       * label), then done(pre): pre[i] = { dice: [d20] (two with twice), dicePlus }. With Dice+ off, done(null) at once
+       * and rollCheck rolls them itself. One check at a time while Dice+ rolls, so a second click doesn't spend twice. */
+      withD20s(checks, done) {
+        if (!checks.length || !this.diceOn) { done(null); return; }
+        if (this.checkWait) { this.flash('Still waiting for your last roll in Owlbear.'); return; }
+        this.checkWait = true;
+        const one = (c, label) => this.rollWith(label, (rng) => [Dice.d20(rng)], c.bonus);
+        (async () => {
+          const pre = [];
+          for (const c of checks) {
+            const a = await one(c, c.twice ? c.label + ' (1 of 2)' : c.label);
+            const dice = [a[0]];
+            let dicePlus = !!a.dicePlus;
+            if (c.twice) { const b = await one(c, c.label + ' (2 of 2)'); dice.push(b[0]); dicePlus = dicePlus && !!b.dicePlus; }
+            pre.push({ dice, dicePlus });
+          }
+          return pre;
+        })().then((pre) => { this.checkWait = false; done(pre); }, (err) => { this.checkWait = false; console.error(err); this.flash('The roll went wrong: ' + err.message); });
+      },
+      /** What Dice+ shows beside your name for a check: "Longsword attack", "Trip (Athletics)", "Reflex". */
+      checkLabel(o, roll) {
+        const attack = o.strike || O.isSpellAttack(o);
+        const skill = roll && roll.skill ? this.cap(roll.skill) : '';
+        return o.name + (attack ? ' attack' : skill && skill.toLowerCase() !== String(o.name).toLowerCase() ? ' (' + skill + ')' : '');
       },
       /** Damage to a live creature, sent to the GM Aid through Owlbear (when the GM takes it). parts: the damage by type,
        * for the GM Aid's resistances and weaknesses. */

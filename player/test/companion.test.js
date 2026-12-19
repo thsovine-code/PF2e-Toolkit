@@ -45,6 +45,11 @@ test('companion dice: a Dice+ request only from clean notation; the answer\'s di
   const me = { id: 'u1', name: 'Kim' };
   assert.deepStrictEqual(CD.request({ id: 'r1', notation: '2d6+1d4', rollAs: 'Fireball · DC 22 Reflex' }, me, 'x', 5),
     { rollId: 'x', playerId: 'u1', playerName: 'Kim', rollTarget: 'everyone', diceNotation: '2d6+1d4', showResults: true, timestamp: 5, source: 'bone-ledger', rollAs: 'Fireball · DC 22 Reflex' });
+  // who sees it: the room, the GM and the player, or the player alone; anything else (the GM-only roll) is the room's
+  assert.strictEqual(CD.request({ id: 'r1', notation: '1d20+7', target: 'dm' }, me, 'x', 5).rollTarget, 'dm');
+  assert.strictEqual(CD.request({ id: 'r1', notation: '1d20+7', target: 'self' }, me, 'x', 5).rollTarget, 'self');
+  assert.strictEqual(CD.request({ id: 'r1', notation: '1d20+7', target: 'gm_only' }, me, 'x', 5).rollTarget, 'everyone');
+  assert.strictEqual(CD.request({ id: 'r1', notation: '1d20-1' }, me, 'x', 5).diceNotation, '1d20-1');
   for (const bad of ['1d20; x', '2d20kh1', '', 'd6']) assert.strictEqual(CD.request({ id: 'r1', notation: bad }, me, 'x', 1), null, bad);
   const r = CD.readResult({ rollId: 'x', result: { groups: [{ diceType: 'd6', dice: [{ value: 2 }, { value: 6, kept: false }, { value: 5 }] }, { diceType: 'd4', dice: [{ value: 4 }] }] } }, 'x');
   assert.deepStrictEqual(r, { dice: [[6, 2], [6, 5], [4, 4]] });

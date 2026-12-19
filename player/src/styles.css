@@ -131,7 +131,18 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .vsplit::after { content: ''; position: absolute; left: 6px; right: 6px; top: 0; bottom: 0; border-radius: 2px; background: transparent; transition: background .12s; }
 .vsplit:hover::after, .vsplit:focus-visible::after { background: var(--gold); }
 body.resizing { user-select: none; cursor: col-resize; }
-.side, .log { position: sticky; top: 120px; max-height: calc(100vh - 136px); overflow-y: auto; }
+body.resizing-h { user-select: none; cursor: row-resize; }
+/* Scroll bars in the theme's colours: thin in the panels that scroll on their own (side panel, rolls, Reactions, This turn). */
+:root { scrollbar-color: var(--surface-line) transparent; }
+.side, .log, .react-col, .plan-row { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--bone-faint) 55%, transparent) transparent; }
+.side:hover, .log:hover, .react-col:hover, .plan-row:hover { scrollbar-color: var(--bone-faint) transparent; }
+.react-col.live { scrollbar-color: var(--sky-dim) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--surface-line); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--bone-faint); }
+::-webkit-scrollbar-corner { background: transparent; }
+.side, .log { position: sticky; top: 120px; max-height: calc(100vh - 136px); overflow-y: auto; overflow-x: hidden; }
 .panel { background: var(--surface); border: 1px solid var(--surface-line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
 .panel h4, .log h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--bone-faint); font-family: var(--font-body); margin-bottom: 8px; }
 .hp-big { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; font-family: var(--font-mono); }
@@ -337,7 +348,12 @@ body.resizing { user-select: none; cursor: col-resize; }
 .empty-search { padding: 20px 0; }
 
 /* ---------- Roll log ---------- */
-.log-head { display: flex; align-items: center; justify-content: space-between; }
+.log-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.log-head h4 { margin-right: auto; }
+.log-head .rolling { white-space: nowrap; margin-bottom: 8px; font-size: 11.5px; color: var(--sky); animation: rolling-pulse 1.2s ease-in-out infinite; }
+@keyframes rolling-pulse { 50% { opacity: .45; } }
+.log-head .dice-show { padding: 2px 4px; font-size: 11.5px; min-width: 0; max-width: 118px; margin-bottom: 8px; }
+.log-head .btn { margin-bottom: 8px; }
 .log ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .log li { padding: 7px 9px; border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); border-left: 3px solid var(--surface-line); }
 .log li.criticalSuccess { border-left-color: var(--gold); }
@@ -407,6 +423,7 @@ body.resizing { user-select: none; cursor: col-resize; }
 @media (max-width: 1100px) {
   .layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .vsplit { display: none; }
+  .vsplit.rsplit { display: block; }   /* the Reactions column keeps its divider until it stacks (900px) */
   .side, .log { position: static; max-height: none; }
   .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
   .side .panel { margin: 0; }
@@ -560,9 +577,12 @@ body.resizing { user-select: none; cursor: col-resize; }
 
 /* ---------- This turn and the Reactions column, in one row; or across the whole page ---------- */
 .turn-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; margin-bottom: 14px; }
-.turn-row.with-react { grid-template-columns: minmax(0, 1fr) 280px; }
-.turn-row.with-react.no-plan { grid-template-columns: minmax(0, 1fr) 280px; }
-.turn-row.with-react.no-plan .react-col { grid-column: 2; }
+/* With the Reactions column: This turn, the divider that sets the column's width, then the column (--react-w). */
+.turn-row.with-react { grid-template-columns: minmax(0, 1fr) 14px var(--react-w, 280px); column-gap: 0; }
+.turn-row.with-react.no-plan .rsplit { grid-column: 2; }
+.turn-row.with-react.no-plan .react-wrap { grid-column: 3; }
+.rsplit { min-height: 0; }
+.rsplit::after { left: 5px; right: 5px; }
 .turn-row .planbar { margin-bottom: 0; min-width: 0; }
 .turn-wide-slot:empty { display: none; }
 .turn-wide-slot { padding: 14px 18px 0; }
@@ -570,8 +590,13 @@ body.resizing { user-select: none; cursor: col-resize; }
 .turn-row.wide .planbar { padding: 12px 14px 14px; border-color: var(--gold-dim); }
 .turn-row.wide .plan-row, .turn-row.wide .plan-empty { min-height: 230px; }
 .turn-row.wide .plan-head h4 { font-size: 14px; }
-/* contain: size: the column takes the row's height (This turn's) and scrolls, rather than stretching the bar. */
-.react-col { contain: size; min-height: 250px; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 12px; border: 1px solid var(--surface-line); border-radius: var(--radius); background: var(--plan-bg); min-width: 0; overflow-y: auto; opacity: .7; transition: opacity .2s, border-color .2s, background .2s; }
+/* contain: size: the column takes the row's height (This turn's, or its own least height, --react-h) and scrolls,
+ * rather than stretching the bar. Its bottom edge (.hsplit) sets that least height. */
+.react-wrap { contain: size; min-height: var(--react-h, 250px); display: flex; flex-direction: column; min-width: 0; }
+.hsplit { flex: 0 0 10px; cursor: row-resize; touch-action: none; outline: none; position: relative; }
+.hsplit::after { content: ''; position: absolute; left: 30%; right: 30%; top: 3px; height: 4px; border-radius: 2px; background: var(--surface-line); transition: background .12s; }
+.hsplit:hover::after, .hsplit:focus-visible::after, body.resizing-h .hsplit::after { background: var(--gold); }
+.react-col { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 12px; border: 1px solid var(--surface-line); border-radius: var(--radius); background: var(--plan-bg); min-width: 0; overflow-y: auto; opacity: .7; transition: opacity .2s, border-color .2s, background .2s; }
 .react-col:hover, .react-col:focus-within { opacity: 1; }
 .react-col.live { opacity: 1; border-color: var(--sky-dim); background: color-mix(in srgb, var(--sky) 8%, var(--plan-bg)); box-shadow: inset 0 0 0 1px var(--sky-dim); }
 .rc-head { display: flex; align-items: center; gap: 8px; }
@@ -592,9 +617,10 @@ body.resizing { user-select: none; cursor: col-resize; }
 .rc-cards { display: flex; flex-direction: column; gap: 8px; }
 .rc-cards .card { border-top-color: var(--sky); }
 @media (max-width: 900px) {
-  .turn-row.with-react, .turn-row.with-react.no-plan { grid-template-columns: minmax(0, 1fr); }
-  .turn-row.with-react.no-plan .react-col { grid-column: auto; }
-  .react-col { contain: none; min-height: 0; max-height: 420px; }
+  .turn-row.with-react, .turn-row.with-react.no-plan { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+  .turn-row.with-react.no-plan .react-wrap { grid-column: auto; }
+  .vsplit.rsplit { display: none; }
+  .react-wrap { contain: none; min-height: 0; height: var(--react-h, 250px); }
 }
 .save-row.pickable { cursor: pointer; border-radius: 4px; }
 .save-row.pickable:hover { background: var(--surface-line); }
