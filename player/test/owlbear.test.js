@@ -94,6 +94,12 @@ test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the 
   assert.strictEqual(OB.turnInfo(at('w1'), 'p1').current.name, 'Wolf');
   assert.strictEqual(OB.turnInfo(at('x1'), 'o1').state, 'next', 'round the end of the order');
   assert.strictEqual(OB.turnInfo(at(null), 'p1').state, null, 'no turn running');
+  // An enemy's turn: a GM Aid creature marked as an enemy (the Wolf, unlinked, is nobody's guess).
+  const withT = (list, id, tg) => list.map((t) => (t.id === id ? token(t.id, t.name, Object.assign({}, t.metadata, { [T]: tg }), { visible: t.visible }) : t));
+  assert.strictEqual(OB.turnInfo(withT(at('o1'), 'o1', { v: 1, stance: 'enemy' }), 'v1').enemy, true);
+  assert.strictEqual(OB.turnInfo(withT(at('o1'), 'o1', { v: 1, stance: 'ally' }), 'v1').enemy, false, 'an ally creature');
+  assert.strictEqual(OB.turnInfo(withT(at('o1'), 'o1', { v: 1, off: true }), 'v1').enemy, false, 'not in the live encounter');
+  assert.strictEqual(OB.turnInfo(at('w1'), 'p1').enemy, false);
   assert.strictEqual(OB.turnInfo(at('o1'), 'n1').state, null, 'not in the order');
   // The companion sends the tracker's unlinked tokens too, but never hidden ones or anything else of theirs.
   const sent = OB.roomTokens(tokens.concat(token('plain', 'Tree', { other: 1 })));
@@ -127,4 +133,13 @@ test('owlbear: the player\'s own token, and their HP written to it', () => {
   assert.deepStrictEqual(u.metadata[B], { health: 53, 'max health': 68, 'temporary health': 5 });
   assert.deepStrictEqual(u.metadata[L], { key: 'pc:x' }, 'the rest of the token is kept');
   assert.strictEqual(OB.hpUpdate(mine, { current: 60, temp: 0 }), null, 'nothing to write');
+});
+
+test('owlbear: a creature whose GM takes conditions from the Bone Ledger says so', () => {
+  const tok = (tg) => token('o1', 'Ogre', { [L]: { key: 'c:a' }, [T]: Object.assign({ v: 1, stance: 'enemy', ac: 15 }, tg) });
+  assert.deepStrictEqual(OB.conditionTarget(tok({ condSend: 'ask' })), { key: 'c:a', mode: 'ask' });
+  assert.strictEqual(OB.conditionTarget(tok({})), null);
+  assert.strictEqual(OB.conditionTarget(tok({ condSend: 'auto', off: true })), null);
+  assert.strictEqual(OB.liveTargets([tok({ condSend: 'auto' })])[0].condSend, 'auto');
+  assert.strictEqual(OB.liveTargets([tok({ condSend: 'maybe' })])[0].condSend, null);
 });

@@ -7,7 +7,7 @@
   let items = [
     tok('t-bufor', 'Bufor Rutius', { [L]: { key: 'pc:bufor' }, [B]: { health: 68, 'max health': 68, 'temporary health': 0, 'armor class': 22 } }, { createdUserId: 'player-1' }),
     tok('t-ogre', 'Ogre Warrior', { [L]: { key: 'c:ogre1' }, [B]: { health: 50, 'max health': 50, 'temporary health': 0, 'armor class': 17, hide: false },
-      [T]: { v: 1, stance: 'enemy', ac: 17, fortitude: 13, reflex: 6, will: 4, perception: 8, conditions: [], damage: 'ask' } }),
+      [T]: { v: 1, stance: 'enemy', ac: 17, fortitude: 13, reflex: 6, will: 4, perception: 8, conditions: [], damage: 'ask', condSend: 'ask' } }),
     tok('t-gob', 'Goblin Warrior', { [L]: { key: 'c:gob1' }, [B]: { health: 6, 'max health': 6, 'armor class': 16, hide: true },
       [T]: { v: 1, stance: 'enemy', ac: 16, fortitude: null, reflex: null, will: null, perception: null, conditions: [] } }),
     tok('t-wolf', 'Wolf (GM\'s own token)', {}),

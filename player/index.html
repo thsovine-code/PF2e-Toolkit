@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=50759b08">
+<link rel="stylesheet" href="src/styles.css?v=5241e155">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -51,8 +51,8 @@
           <label class="check"><input type="checkbox" v-model="prefs.planTurn"> Plan the turn in a <b>This turn</b> bar</label>
           <p class="hint">The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.</p>
           <label class="check"><input type="checkbox" v-model="prefs.turnWide"> This turn across the whole page, a little taller</label>
-          <label class="check"><input type="checkbox" v-model="prefs.reactCol"> Reactions column beside This turn</label>
-          <p class="hint">Your reactions, ready for the others' turns, with the Strikes they can make (no multiple attack penalty off your turn).</p>
+          <label class="check" :class="{ off: !prefs.planTurn }"><input type="checkbox" v-model="prefs.reactCol" :disabled="!prefs.planTurn"> Reactions column beside This turn</label>
+          <p class="hint">{{ prefs.planTurn ? 'Your reactions, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn).' : 'Only with the This turn bar: without it, your reactions are with the other cards.' }}</p>
           <label class="check"><input type="checkbox" v-model="prefs.freeHands"> Changing what's in your hands costs no actions</label>
           <h4>Cards</h4>
           <label class="check"><input type="checkbox" v-model="prefs.hideBlocked"> Hide what I can't use</label>
@@ -82,6 +82,7 @@
             </label>
             <p class="hint">The GM Aid's enemies on the map are your targets, and your HP and your token's stay the same both ways. Owlbear's turn order shows at the top: your reactions come first while it isn't your turn.</p>
             <label class="check"><input type="checkbox" v-model="prefs.turnBorder"> Border round the page: yellow when you're up next, white on your turn</label>
+            <label class="check"><input type="checkbox" v-model="prefs.enemyBorder"> A thin red border while an enemy takes its turn</label>
             <label class="check"><input type="checkbox" v-model="prefs.dicePlus"> Roll with Dice+ in Owlbear</label>
             <p class="hint" v-if="diceDown">Off for now: {{ diceDown }} <button class="mini-btn" @click="diceDown = ''">Try again</button></p>
             <p class="hint" v-else>Your attacks, checks and damage are rolled with Dice+ in your Owlbear tab (damage titled with the spell's save and DC), and this page uses those dice.</p>
@@ -120,7 +121,7 @@
 
   <template v-else>
     <!-- Owlbear's turn order (linked): a border round the page when you're next (yellow) or it's your turn (white). -->
-    <div class="turn-frame" v-if="prefs.turnBorder && (turn.state === 'mine' || turn.state === 'next')" :class="turn.state" aria-hidden="true"></div>
+    <div class="turn-frame" v-if="turnFrame" :class="turnFrame" aria-hidden="true"></div>
     <section class="turnbar">
       <div class="turn-alert" v-if="turn.state" :class="turn.state" role="status" aria-live="polite">
         <template v-if="turn.state === 'mine'">
@@ -178,6 +179,15 @@
           </div>
           <div class="hp-bar" aria-hidden="true"><span :style="{ width: Math.round(100 * Math.min(1, hpNow / hpMax)) + '%' }"></span></div>
           <p class="quiet hp-link" v-if="myToken && linkStatus.level === 'ok'">On your token in Owlbear ({{ myToken.name }}) too.{{ tokenMaxNote ? ' ' + tokenMaxNote + '.' : '' }}</p>
+          <!-- dying and wounded, worked out as HP change; the recovery check is rolled when your turn starts -->
+          <div class="life" v-if="lifeLine" :class="{ dying: dying > 0 }">
+            <span>{{ lifeLine }}</span>
+            <button class="mini-btn" v-if="dying > 0 && heroPoints > 0" @click="heroicRecovery" :title="'Spend all your hero points (' + heroPoints + ') to stop dying: stable at 0 HP, and wounded doesn\'t go up'">Heroic Recovery</button>
+          </div>
+          <div class="hero" title="Hero points: spend one to reroll a check (Reroll in the rolls), or all of them for Heroic Recovery when dying">
+            <span>Hero points</span>
+            <button v-for="n in 3" :key="n" class="hero-pip" :class="{ on: n <= heroPoints }" @click="setHeroPoints(n === heroPoints ? n - 1 : n)" :aria-label="'Hero points: ' + n" :aria-pressed="n <= heroPoints"></button>
+          </div>
           <p class="link-error" v-if="linkError && myToken">{{ linkError }}</p>
           <div class="cchips" role="group" aria-label="Conditions: click to add or raise, right-click or long-press to lower">
             <!-- a span, not a button: a button may not hold the timer's select -->
@@ -332,6 +342,9 @@
             <div class="lt"><b>{{ e.title }}</b><span class="time">{{ e.time }}</span></div>
             <div class="lv" v-if="e.total !== undefined"><span class="total">{{ e.total }}</span><span class="deg" v-if="e.degreeLabel">{{ e.degreeLabel }} vs {{ e.vsText ? e.vsText + ' ' + e.dc : 'DC ' + e.dc }}</span></div>
             <div class="ls" v-if="e.sub">{{ e.sub }}</div>
+            <div class="ls reroll-note" v-if="e.rerollNote">{{ e.rerollNote }}</div>
+            <div class="lb" v-if="e.downCrit && dying > 0"><button class="mini-btn" @click="critDown(e)" title="Knocked out by a critical hit (or a critical failure): dying 1 more">It was a critical hit: dying +1</button></div>
+            <div class="lb" v-if="e.check && !e.rerolled && heroPoints > 0 && e.natural"><button class="mini-btn ghost hero-btn" @click="heroReroll(e)" :title="'Spend a hero point (' + heroPoints + ' left) to roll this again: the second result counts'">Reroll (hero point)</button></div>
             <div class="lb" v-if="e.damage === true && e.total > 0 && target && target.hp !== null && !target.live">
               <button class="mini-btn" v-if="!e.appliedTo" @click="hurtTarget(target, e.total, 'damage', e)" :title="'Take ' + e.total + ' off ' + target.name + '\'s HP (resistances and weaknesses are up to the GM)'">Apply {{ e.total }} to {{ target.name }}</button>
               <span class="quiet" v-else>Applied to {{ e.appliedTo }}</span>
@@ -501,11 +514,13 @@
                    Demoralize; right-click or long-press one to take it off). Off-guard to you (flanking) is a switch. -->
               <div class="tchips">
                 <span v-for="c in (t.live ? t.gmConditions : [])" :key="'gm' + c.key" class="tchip gm" :title="'Put on by the GM (already in its numbers): ' + conditionTip(c.key)">{{ conditionLabel(c) }}</span>
-                <span v-for="c in t.conditions.filter(x => x.key !== 'off-guard')" :key="c.key" class="tchip" :class="{ auto: c.auto }" v-hold="(e) => { e.preventDefault(); dropTargetCond(t, c); }"
-                  :title="conditionTip(c.key) + (c.until ? ' (' + (c.until.from ? c.until.from + ', ' : '') + untilText(c.until) + ')' : '') + ' Right-click or long-press to take it off.'">{{ conditionLabel(c) }}<em v-if="c.until"> &#9201;</em></span>
+                <span v-for="c in t.conditions.filter(x => x.key !== 'off-guard')" :key="c.key" class="tchip" :class="{ auto: c.auto, sent: c.sent }" v-hold="(e) => { e.preventDefault(); dropTargetCond(t, c); }"
+                  :title="conditionTip(c.key) + (c.until ? ' (' + (c.until.from ? c.until.from + ', ' : '') + untilText(c.until) + ')' : '') + (c.sent ? ' Sent to the GM.' : '') + ' Right-click or long-press to take it off.'">{{ conditionLabel(c) }}<em v-if="c.until"> &#9201;</em></span>
                 <button type="button" class="tchip og" :class="{ on: targetOffGuard(t) || gmOffGuard(t) }" :disabled="gmOffGuard(t)" :aria-pressed="targetOffGuard(t) || gmOffGuard(t)" @click="toggleOffGuard(t)"
                   :title="gmOffGuard(t) ? 'The GM has it off-guard to everyone' : 'Off-guard to you, flanked say: −2 AC for your rolls. Click to switch.'"><span class="sw" aria-hidden="true"></span>Off-guard to me</button>
               </div>
+              <!-- a live creature whose GM takes conditions from the Bone Ledger: the ones you put on, sent to the GM Aid -->
+              <button class="mini-btn primary send-conds" v-if="unsentConds(t).length" @click.stop="sendTargetConds(t)" :title="'Send to the GM Aid' + (t.condSend === 'ask' ? ' (the GM confirms them)' : '') + ': it puts them on ' + t.name + ' for everyone'">Send {{ unsentConds(t).map(c => conditionLabel(c)).join(', ') }} to the GM</button>
               <div class="tctl" v-if="t.id === tracker.targetId && (!t.live || t.conditions.some(c => c.key === 'frightened'))">
                 <span class="thp-row" v-if="t.hp !== null && !t.live">
                   <input type="number" v-model="targetHp" min="1" placeholder="HP" @keydown.enter="hurtTarget(t, targetHp, 'damage')">
@@ -668,10 +683,10 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="src/character.js?v=afa779dc"></script>
-<script src="src/options.js?v=8c0eac3b"></script>
+<script src="src/options.js?v=7417095c"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
-<script src="src/owlbear.js?v=897accc3"></script>
-<script src="src/app.js?v=430e2d71"></script>
+<script src="src/owlbear.js?v=9e7c05f7"></script>
+<script src="src/app.js?v=5929967c"></script>
 </body>
 </html>

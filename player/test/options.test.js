@@ -830,3 +830,28 @@ test('damage sent to the GM Aid: types written out, halves and doubles of a save
   assert.deepStrictEqual(O.damageParts([{ type: 'b', amount: 2 }, { type: 'bludgeoning', amount: 3 }, { type: '???', amount: 1 }]), [{ type: 'bludgeoning', amount: 5 }, { type: 'untyped', amount: 1 }]);
   assert.strictEqual(O.damageType('p or s'), 'piercing');
 });
+
+test('dying: down at 0 HP, hit while down, recovery checks, back up, Heroic Recovery, and death at 4 less doomed', () => {
+  const keys = (r) => r.conditions.filter((c) => !c.auto).map((c) => c.key + (c.value > 1 || ['dying', 'wounded', 'doomed'].includes(c.key) ? ' ' + c.value : ''));
+  let r = O.afterHp([], 10, 0, {});
+  assert.deepStrictEqual(keys(r), ['dying 1', 'unconscious']);
+  assert.match(r.notes[0], /Down: dying 1/);
+  assert.deepStrictEqual(keys(O.afterHp([{ key: 'wounded', value: 1 }], 10, 0, { crit: true })), ['wounded 1', 'dying 3', 'unconscious'], 'a critical: 2 plus wounded');
+  r = O.afterHp(r.conditions, 0, 0, { hurt: true });
+  assert.strictEqual(r.dying, 2, 'hit while dying: 1 more');
+  assert.strictEqual(O.afterHp(r.conditions, 0, 0, {}).dying, 2, 'set to 0 again without damage: no change');
+  assert.deepStrictEqual(keys(O.recover(r.conditions, 'success')), ['dying 1', 'unconscious']);
+  const stable = O.recover(r.conditions, 'criticalSuccess');
+  assert.deepStrictEqual(keys(stable), ['unconscious', 'wounded 1'], 'stable: wounded 1, still unconscious');
+  assert.strictEqual(O.recover(stable.conditions, 'failure'), null, 'not dying: no recovery check');
+  assert.deepStrictEqual(keys(O.afterHp(stable.conditions, 0, 0, { hurt: true })), ['unconscious', 'wounded 1', 'dying 2'], 'hit while stable: down again, with wounded');
+  const up = O.afterHp(r.conditions, 0, 5, {});
+  assert.deepStrictEqual(keys(up), ['wounded 1']);
+  assert.deepStrictEqual(up.notes, ['Back up: no longer dying; wounded 1.', 'Awake.']);
+  const hero = O.heroicRecovery(r.conditions);
+  assert.deepStrictEqual(keys(hero), ['unconscious'], 'no dying, wounded not raised');
+  assert.strictEqual(O.recover([{ key: 'dying', value: 2 }], 'criticalFailure').dead, true, 'dying 4');
+  assert.strictEqual(O.recover([{ key: 'dying', value: 1 }, { key: 'doomed', value: 1 }], 'criticalFailure').dead, true, 'doomed 1: dead at 3');
+  assert.strictEqual(O.heroPoints({}), 1, 'one to start');
+  assert.strictEqual(O.heroPoints({ heroPoints: 7 }), 3);
+});

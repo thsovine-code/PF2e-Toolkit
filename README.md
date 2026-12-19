@@ -226,6 +226,21 @@ with a bar that turns gold at half and red at a quarter. Type and press Enter (E
 The **Temp** box on the right sets temporary HP to what you type (0 clears it). With the side panel off, HP shows in
 the header.
 
+**Dying and wounded** follow your HP, whether you type them or the GM changes your token in Owlbear:
+- Down to 0: **dying 1** plus your wounded value, and unconscious. The log entry has **It was a critical hit: dying
+  +1**, since only you know that. Hit again while dying: dying 1 more (use the button for a critical).
+- **New turn** (or Start my turn) while dying rolls your **recovery check** for you (DC 10 + dying, with Dice+ when
+  on): dying goes down by 1 or 2, or up. At dying 0 you're stable: wounded goes up by 1, still unconscious at 0 HP.
+  Dying 4 (less doomed) is death, and the page says so.
+- Healed above 0: dying goes, wounded goes up by 1, and you wake. **New day** (full HP after a rest) ends wounded.
+- The panel shows "Dying 2: dead at 4 · Wounded 1" while any of it is on.
+
+**Hero points:** three pips under HP (you start with 1; click a pip to set how many you have). A check in the rolls has
+**Reroll (hero point)**: it rolls again (with Dice+ when on) and the second result counts. An attack's hit or miss is
+worked out again; a skill action's new result is applied, and the log says if the first result put something on
+that you should take off by hand. While dying, **Heroic Recovery** spends all of them: no longer dying, stable at 0
+HP, and wounded doesn't go up.
+
 Below HP are the conditions, as chips:
 - **Click** a chip to put it on or raise it (frightened 1, 2, 3...). **Right-click** it to lower or take it off. On a
   touch screen, a long press (half a second) is the right-click.
@@ -253,7 +268,8 @@ Below HP are the conditions, as chips:
   Shift+right-click still opens the browser's own menu. On a touch screen, a long press does it.
 
 **Reactions column.** Reactions sit in a column one card wide to the right of This turn, so they're there while
-others act (Settings, Layout: on by default). It lights up when it isn't your turn.
+others act (Settings, Layout: on by default). It lights up when it isn't your turn. It comes with the This turn bar:
+with the bar off, your reactions are back among the other cards.
 - Its head shows whether your reaction is **Ready** or **Used**; click it to put that right by hand.
 - **Strike as a reaction** lists the Strikes you could make with what's in your hands, with no multiple attack
   penalty: the penalty is for your own turn.
@@ -392,8 +408,8 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   and its damage follows. Settings, "Let me roll the GM's creatures' saves" brings the button back.
 - **Rolled with Dice+** (Settings, on by default). With the Dice+ extension in the room, your attacks, checks
   (skills, saves, Perception) and damage are rolled by Dice+ in your Owlbear tab, so the table sees the dice. Each is
-  titled with what it is: "Flail attack" (1d20+14), "Trip (Athletics)", "Flail damage", "Fireball · DC 22 Reflex
-  (basic)". The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
+  titled with what it is: "Flail attack" (1d20+14), "Trip (Athletics)", "Flail damage" (2d6+4), "Fireball · DC 22
+  Reflex (basic)". A critical hit shows only its dice: the Bone Ledger doubles the total. The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
   the log adds "· Dice+", and the Rolls header says **Rolling…** while Dice+ rolls. A check is used once its die is
   back, so a second click meanwhile doesn't spend twice. If Dice+ isn't there or doesn't answer, the roll is made here
   and a note says why; Dice+ missing turns it off until **Try again** in Settings. Assurance still takes its result
@@ -404,14 +420,21 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   live creature has **Send N to Ogre** (a save spell's, once you pick its result: the damage for that result). The GM
   Aid works out the creature's resistances and weaknesses from the damage types and either applies it at once or asks
   the GM first, as the GM chose. The log entry says what happened ("Waiting for the GM", "Ogre takes 12 damage").
-  With **Ask me**, the damage waits in a box at the bottom of the GM Aid's window (not in Owlbear) until the GM
-  applies it. While the GM has it Off, the roll says so instead: "tell the GM N".
+  With **Ask me**, the damage waits in a box at the bottom of the GM Aid's window until the GM applies it, and a notice
+  pops up in the GM's Owlbear too. While the GM has it Off, the roll says so instead: "tell the GM N".
+- **Sending conditions to the GM.** When the GM takes conditions from the Bone Ledger, a live creature you put
+  conditions on (prone from a Trip, frightened from Demoralize) has **Send Prone, Frightened 2 to the GM** under its
+  chips. The GM Aid puts them on (or asks the GM first); once the GM's own show, yours give way to them. Sent ones are
+  dotted until then. Off-guard to you (flanking) is yours alone and isn't sent.
+- **End turn passes the turn.** On your turn in Owlbear's turn order, **End turn** also asks the GM Aid to move the
+  live encounter to the next turn (if the GM lets players do that), and says who is up.
 - **Whose turn it is.** With the GM Aid putting initiative in Owlbear's Initiative Tracker, the turn bar starts with
   a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
   ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.
   While it isn't your turn, Reactions & free actions move to the top of the cards and are picked out.
 - **Turn border** (Settings, on by default): a yellow border round the whole page when you're up next, white on your
-  turn, and none otherwise. Turn it off to keep just the heads-up.
+  turn, and none otherwise. Turn it off to keep just the heads-up. **Enemy turn border** (Settings, on by default): a
+  thin red border while an enemy creature of the GM Aid's live encounter takes its turn.
 
 **Linking.** In Owlbear, click the Bone Ledger extension's button, then **Open Bone Ledger**. The page opens linked,
 and stays linked in that browser. For another device, **Copy** the link there, or paste it in Settings, Owlbear Rodeo.
@@ -420,7 +443,10 @@ and stays linked in that browser. For another device, **Copy** the link there, o
 **What the GM sets up.** In the GM Aid: the Owlbear link on, and "Take HP changes made in Owlbear" on (or players' HP
 changes are written over). For players to send damage: "Damage from players' Bone Ledger" set to **Ask me** (each
 waits in a box at the bottom of the GM Aid, with Apply, Apply as sent, and ×) or **Apply at once** (logged, and Undo
-takes it back). It is Off by default. Encounters must be marked live (the tab's menu, Make live in Owlbear) for
+takes it back). It is Off by default. "Conditions from players' Bone Ledger" works the same way for conditions (Off by
+default). "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
+encounter tracker" on, and the live encounter as the open tab. Either way the GM's Owlbear gets a notice for each.
+Encounters must be marked live (the tab's menu, Make live in Owlbear) for
 players to see their creatures. In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
 their own tokens (the GM can make a token a player's, or turn Owner Only off).
 

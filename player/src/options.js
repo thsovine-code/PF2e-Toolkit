@@ -1353,6 +1353,52 @@
     return out;
   }
 
+  /* ---------- Dying, wounded and hero points ----------
+   * The road to death, worked out whenever your HP change (typed, or from the GM through Owlbear), at the start of your
+   * turn (the recovery check) and when you spend hero points to cheat death. Each returns
+   * { conditions, notes, dying, dead } and leaves the conditions it was given alone. */
+  const bumpWounded = (list) => (has(list, 'wounded') ? setConditionValue(list, 'wounded', val(list, 'wounded') + 1) : addCondition(list, 'wounded', 1));
+  const deathCheck = (list, notes) => {
+    const dying = val(list, 'dying'), at = R.deathAt(list);
+    if (dying >= at) notes.push('Dying ' + dying + (at < 4 ? ' (doomed ' + val(list, 'doomed') + ')' : '') + ': dead.');
+    return { conditions: list, notes, dying, dead: dying >= at };
+  };
+  /** HP from before to after. opts.hurt: damage got through to your HP (hit again at 0 HP); opts.crit: a critical hit.
+   * Down to 0: dying 1 plus wounded (2 on a critical), or dying 1 more (2) when already dying, and unconscious. Hit at 0
+   * HP while stable: the same as going down. Back above 0: dying goes and wounded goes up by 1, and you wake. */
+  function afterHp(conds, before, after, opts) {
+    let list = (conds || []).slice();
+    const notes = [], crit = !!(opts && opts.crit);
+    if (after === 0 && (before > 0 || (opts && opts.hurt))) {
+      const was = val(list, 'dying'), d = R.dyingOnDown(list, crit);
+      list = was > 0 ? setConditionValue(list, 'dying', d) : addCondition(list, 'dying', d);
+      if (!has(list, 'unconscious')) list = addCondition(list, 'unconscious');
+      notes.push(was > 0 ? 'Hit while dying: dying ' + d + '.' : 'Down: dying ' + d + (val(list, 'wounded') ? ' (wounded ' + val(list, 'wounded') + ')' : '') + ', unconscious.');
+    } else if (before === 0 && after > 0) {
+      if (val(list, 'dying') > 0) { list = bumpWounded(removeCondition(list, 'dying')); notes.push('Back up: no longer dying; wounded ' + val(list, 'wounded') + '.'); }
+      if (has(list, 'unconscious')) { list = removeCondition(list, 'unconscious'); notes.push('Awake.'); }
+    }
+    return deathCheck(list, notes);
+  }
+  /** A recovery check's degree on dying: it goes down by 2 (critical success) or 1, or up by 1 or 2. At 0 you are stable:
+   * no longer dying, wounded up by 1, still unconscious at 0 HP. Null when not dying. */
+  function recover(conds, degree) {
+    const d = val(conds, 'dying');
+    if (!(d > 0)) return null;
+    const next = R.afterRecovery(d, degree), notes = [];
+    let list = (conds || []).slice();
+    if (next === 0) { list = bumpWounded(removeCondition(list, 'dying')); notes.push('Stable: no longer dying; wounded ' + val(list, 'wounded') + '. Still unconscious at 0 HP.'); }
+    else { list = setConditionValue(list, 'dying', next); notes.push('Dying ' + d + ' → ' + next + '.'); }
+    return deathCheck(list, notes);
+  }
+  /** Heroic Recovery (all your hero points, at least 1): no longer dying, stable at 0 HP, and wounded doesn't go up. */
+  function heroicRecovery(conds) {
+    if (!(val(conds, 'dying') > 0)) return null;
+    return { conditions: removeCondition(conds, 'dying'), notes: ['Heroic Recovery: no longer dying, stable at 0 HP (still unconscious). Wounded stays as it was.'], dying: 0, dead: false };
+  }
+  /** Hero points on a tracker: 1 to start with (as at the start of a session), 0 to 3. */
+  const heroPoints = (tr) => (tr && Number.isInteger(tr.heroPoints) ? Math.max(0, Math.min(3, tr.heroPoints)) : 1);
+
   /* ---------- Sorting and grouping the cards ---------- */
   const SORTS = [{ key: 'modifier', label: 'Modifier' }, { key: 'alpha', label: 'A–Z' }, { key: 'level', label: 'Level' }];
   /** The number a card sorts by under "Modifier": its roll's bonus (attack, skill, spell attack), or a save spell's DC
@@ -1405,7 +1451,7 @@
   return { EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,

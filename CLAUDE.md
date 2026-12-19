@@ -108,7 +108,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, compact, side, log, showText, hideBlocked,
   freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, condMore, dicePlus, diceShow, targetSaves,
-  reactW, reactH).
+  reactW, reactH, enemyBorder). reactColOn needs planTurn too.
+- Dying: `O.afterHp(conds, before, after, { hurt, crit })`, `O.recover(conds, degree)`, `O.heroicRecovery` (pure, on
+  R.dyingOnDown / deathAt / recoveryDc / afterRecovery). app.js runs afterHp in `applyHp` and `syncFromRoom` (logLife
+  logs it, with a downCrit button: critDown), `recoveryCheck()` after newTurn (withD20s), and up from 0 in newDay.
+  Hero points: `tracker.heroPoints` (`O.heroPoints`, 1 by default); `heroReroll(e)` uses `e.check` ({ bonus, label },
+  stored by rollCheck) and changes the entry in place.
   `isOpen(id)` flips the card's open state when showText is on.
 - Cards: `sections()` filters (blocked, untrained skills via `C.skillRank`, reactions when `reactColOn`) and sorts
   with `O.sortCards` (modifier / alpha / level). Spell sections carry `subs` by `O.spellRankOf`. `ch.skillRanks` is
@@ -212,13 +217,18 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `companion-dice.js` (`BLCompanionDice`) rolls the ledger's `roll` messages with Dice+ (source `bone-ledger`,
     answers from this tab's own connection only, one roll at a time). The companion forwards `damage` on
     `com.pf2e-gm-aid/damage` only for a token whose TARGET has `damage` 'ask'/'auto', and relays the bridge's
-    `com.pf2e-gm-aid/damage-result` back. Changing companion files means players reload the Owlbear room.
+    `com.pf2e-gm-aid/damage-result` back. Conditions (`condition`, TARGET `condSend` ask/auto, OB.conditionTarget) go on
+    `com.pf2e-gm-aid/condition` and End turn (`end-turn`, the player's pc: token) on `com.pf2e-gm-aid/end-turn`; the
+    GM Aid answers all three on damage-result (ids in the companion's `sent` set). app.js: `sendTargetConds` marks
+    each sent condition `sent: <id>` (mergeLive keeps conditions, not target fields); `turnSendId` for End turn.
+    `OB.turnInfo` has `enemy` (the active token is a GM Aid creature marked enemy): `turnFrame` 'enemy'. Changing companion files means players reload the Owlbear room.
   - Dice+ in app.js: checks go through `withD20s(checks, done)` (each d20 via `rollWith` with the bonus as the
     notation's flat number, one after another; `checkWait` blocks a second check meanwhile), then the sync
     `useNow` / `useActivity` / `rollOnlyNow` / `rollOffTurnNow` run with `pre`, which `rollCheck` uses instead of
     rolling. With Dice+ off `done(null)` runs at once. `prefs.diceShow` goes out as `target`; the companion maps it
     to Dice+'s rollTarget (everyone / dm / self; not gm_only, which rolls on the GM's screen).
-    Damage: `rollWith(label, run, flat)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
+    Damage notation gets its flat number from `flatOfRun` (all dice at 1, then at max: the same total less dice both
+    times, else 0, as for a crit's double). Damage: `rollWith(label, run, flat)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
     copy of the GM Aid's: keep them the same), asks the companion, checks the answer, and replays `run` with
     `RD.queue`; anything wrong rolls here. `rollWaits` holds the pending rolls. `sendDamage(t, amount, e, parts)` uses
     `O.damageParts` (weapon letters written out, a save's share applied). `gmRollsSave(e)` / `pickSaveResult`: a live

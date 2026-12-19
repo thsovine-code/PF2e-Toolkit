@@ -6,7 +6,19 @@
   const RD = window.PF2ERemoteDice;
   /* Damage rolls out with Dice+ through the Owlbear companion: { roll id: { finish(answer), restart() } }. */
   const rollWaits = new Map();
-  const DICE_WAIT_MS = 40000;    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
+  const DICE_WAIT_MS = 40000;
+  /* The flat number in a roll, for Dice+ to show ("2d6+4"): rolled with every die at 1, then every die at its most, the
+   * total less the dice is the same both times only when the roll is dice plus a fixed number. A critical hit's double,
+   * a minimum of 1 or anything else that isn't adds nothing (0), so Dice+ never shows a sum the Bone Ledger won't. */
+  function flatOfRun(run, sides) {
+    try {
+      const low = run(() => 1), high = run((n) => n);
+      const lo = low && low.total, hi = high && high.total;
+      if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 0;
+      const a = lo - sides.length, b = hi - sides.reduce((t, n) => t + n, 0);
+      return a === b ? a : 0;
+    } catch (e) { return 0; }
+  }    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
   const STORE = 'bone-ledger.player.v1';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
@@ -62,7 +74,7 @@
    * width and least height (its dividers). targetSaves: roll the GM's creatures' saves here (off:
    * the GM rolls them, and you pick the result they say). */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, compact: false, side: true, log: true, theme: 'bone', owlbearTokens: {},
-    turnBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false, condMore: false,
+    turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false, condMore: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250 };
   /* Who sees a Dice+ roll in Owlbear, as Dice+ names it. Not 'gm_only': that rolls on the GM's screen, not the player's. */
   const DICE_SHOW = [{ value: 'everyone', label: 'Everyone sees' }, { value: 'dm', label: 'The GM and me' }, { value: 'self', label: 'Only me' }];
@@ -136,6 +148,7 @@
         linkRelay: LINK_RELAY,
         rolling: 0,            // rolls out with Dice+
         checkWait: false,      // a check's d20 is out with Dice+: no other check until it is back
+        turnSendId: null,      // End turn on your turn, sent to the GM Aid to pass the turn: its answer is flashed
         diceShowChoices: DICE_SHOW,
         diceDown: ''           // why Dice+ is off for this session (it didn't answer), or ''
       };
@@ -189,6 +202,12 @@
       hpSignature() {
         if (!this.myToken || !this.tracker) return '';
         return this.myToken.id + ':' + this.hpNow + ':' + ((this.tracker.hp && this.tracker.hp.temp) || 0);
+      },
+      /** The border round the page: 'mine', 'next', or 'enemy' (an enemy's turn, a thin red one), or ''. */
+      turnFrame() {
+        const s = this.turn.state;
+        if (this.prefs.turnBorder && (s === 'mine' || s === 'next')) return s;
+        return this.prefs.enemyBorder && s === 'other' && this.turn.enemy ? 'enemy' : '';
       },
       /** Where you are in Owlbear's turn order: OB.turnInfo, state null when not linked or not in it. */
       turn() {
@@ -304,6 +323,18 @@
       dimmed() { return new Set((this.tracker && this.tracker.dimmed) || []); },
       dimmedCount() { return this.character ? this.character.options.concat(this.character.passives).filter((o) => this.dimmed.has(o.id)).length : 0; },
       hpNow() { return this.tracker && this.tracker.hp ? this.tracker.hp.current : this.hpMax; },
+      dying() { return this.tracker ? R.condValue(this.tracker.conditions, 'dying') : 0; },
+      /** The road to death, for the Hit points panel: "Dying 2 of 4 · Wounded 1", or '' when none of it is on. */
+      lifeLine() {
+        if (!this.tracker) return '';
+        const c = this.tracker.conditions, d = this.dying, w = R.condValue(c, 'wounded'), at = R.deathAt(c);
+        const parts = [];
+        if (d > 0) parts.push(d >= at ? 'Dead (dying ' + d + ')' : 'Dying ' + d + ': dead at ' + at);
+        else if (this.hpNow === 0) parts.push('Stable at 0 HP, unconscious');
+        if (w > 0) parts.push('Wounded ' + w);
+        return parts.join(' · ');
+      },
+      heroPoints() { return O.heroPoints(this.tracker); },
       /** The sections on screen, for the view, the search and the kind filter. Dimmed cards go to the end of their section. */
       sections() {
         const q = this.search.trim().toLowerCase();
@@ -357,7 +388,8 @@
       timedConds() { return this.tracker ? this.tracker.conditions.filter((c) => c.until) : []; },
       /* ---------- Off your turn: the Reactions column ---------- */
       /** Whether the Reactions column is shown (it sits beside This turn, or alone where This turn is off). */
-      reactColOn() { return !!(this.prefs.reactCol && this.character && this.reactionCards.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
+      /* Only with the This turn bar on: without it, the reactions stay with the other cards. */
+      reactColOn() { return !!(this.prefs.reactCol && this.prefs.planTurn && this.character && this.reactionCards.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
       /** Your reactions, as the turn really stands (they are used straight away, never planned). */
       reactionCards() { return this.character ? O.sortCards(this.cardsNow.filter((c) => c.o.cost === 'reaction'), 'alpha', false) : []; },
       /** Whether it is your turn: Owlbear's turn order when linked, else whether you have ended your turn here. */
@@ -912,22 +944,32 @@
       /* End turn is optional: New turn ends the turn first when it has not been. Pressing it when your turn ends is what
        * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
       endTurn() {
+        const mine = this.turn.state === 'mine';
         const end = O.endTurn(this.tracker);
         this.notes = end.notes;
         this.setTracker(end.tracker);
         this.addLog({ title: 'Turn ended', sub: end.notes.join(' ') || 'Waiting for your next turn', divider: true });
+        // Your turn in Owlbear's turn order: the GM Aid is asked to pass it on (it checks it is yours, if the GM lets it).
+        if (mine && this.linker && this.myToken) {
+          const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          if (this.linker.send({ type: 'end-turn', id, tokenId: this.myToken.id, from: this.character.name })) this.turnSendId = id;
+        }
       },
       newTurn() {
         const next = O.newTurn(this.tracker, this.character);
         // What was done last turn comes off the bar; steps not done yet stay, as the plan for this one.
         if (next.tracker.plan) next.tracker.plan = next.tracker.plan.filter((p) => !p.done);
-        this.notes = next.notes;
+        // Dying: the recovery check is rolled straight after, so its reminder isn't needed.
+        this.notes = next.notes.filter((n) => !/^Dying \d+: roll a recovery check/.test(n));
         this.setTracker(next.tracker);
-        this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (next.notes.length ? ' · ' + next.notes.join(' ') : ''), divider: true });
+        this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (this.notes.length ? ' · ' + this.notes.join(' ') : ''), divider: true });
+        this.recoveryCheck();
       },
       endEncounter() { this.notes = []; this.setTracker(O.endEncounter(this.tracker, this.character)); this.addLog({ title: 'Encounter over', divider: true }); },
       newDay() {
         const tr = O.newDay(this.tracker);
+        // A night's rest and full HP: up from 0 if you were down, and wounded ends.
+        tr.conditions = O.removeCondition(O.afterHp(tr.conditions, this.hpNow, this.hpMax, {}).conditions, 'wounded');
         tr.hp = { current: this.hpMax, temp: 0 };
         this.notes = [];
         this.setTracker(tr);
@@ -1057,12 +1099,99 @@
         const n = change.n;
         if (change.kind !== 'set' && n <= 0) return;
         const tr = JSON.parse(JSON.stringify(this.tracker));
-        const before = tr.hp ? tr.hp.current : this.hpMax;
+        const before = tr.hp ? tr.hp.current : this.hpMax, tempBefore = (tr.hp && tr.hp.temp) || 0;
         tr.hp = O.applyHp(tr.hp, this.hpMax, change.kind, n);
+        // Down, hit while down, or back up: dying, wounded and unconscious follow.
+        const life = O.afterHp(tr.conditions, before, tr.hp.current, { hurt: change.kind === 'damage' && n > tempBefore });
+        tr.conditions = life.conditions;
         this.hpInput = '';
         this.setTracker(tr);
         const title = { damage: 'Took ' + n + ' damage', heal: 'Healed ' + n, temp: n + ' temporary HP', set: 'HP set to ' + tr.hp.current + ' (was ' + before + ')' }[change.kind];
-        this.addLog({ title, sub: 'HP ' + tr.hp.current + '/' + this.hpMax + (tr.hp.temp ? ' (+' + tr.hp.temp + ' temp)' : '') + (tr.hp.current === 0 ? ' · down: dying' : '') });
+        this.logLife({ title, sub: 'HP ' + tr.hp.current + '/' + this.hpMax + (tr.hp.temp ? ' (+' + tr.hp.temp + ' temp)' : '') }, life);
+      },
+      /** A log entry for an HP change, with what it did to dying ("Down: dying 1"); going down offers to make it a
+       * critical hit's (dying 1 more), as only the player knows that. */
+      logLife(entry, life) {
+        const down = life.notes.some((x) => /^(Down|Hit while dying)/.test(x));
+        const e = this.addLog(Object.assign(entry, { sub: entry.sub + (life.notes.length ? ' · ' + life.notes.join(' ') : '') }, down && !life.dead ? { downCrit: true } : {}));
+        if (life.dead) this.flash(this.character.name + ' has died.');
+        return e;
+      },
+      /** "It was a critical hit": dying 1 more than going down gave (Player Core: dying 2, or 2 more). */
+      critDown(e) {
+        if (!e.downCrit || !(this.dying > 0)) { e.downCrit = false; return; }
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.conditions = O.setConditionValue(tr.conditions, 'dying', this.dying + 1);
+        e.downCrit = false;
+        this.setTracker(tr);
+        const dead = this.dying >= R.deathAt(tr.conditions);
+        e.sub += ' · Critical hit: dying ' + this.dying + (dead ? ': dead.' : '.');
+        if (dead) this.flash(this.character.name + ' has died.');
+      },
+      /** The start of your turn while dying: the recovery check, a flat check against DC 10 + dying (with Dice+ when on). */
+      recoveryCheck() {
+        const d = this.dying;
+        if (!(d > 0)) return;
+        const dc = R.recoveryDc(d);
+        this.withD20s([{ label: 'Recovery check (DC ' + dc + ')', bonus: 0 }], (pre) => {
+          const natural = pre ? pre[0].dice[0] : Dice.d20();
+          const degree = R.degreeOfSuccess(natural, dc, natural);
+          const r = O.recover(this.tracker.conditions, degree);
+          if (!r) return;
+          const tr = JSON.parse(JSON.stringify(this.tracker));
+          tr.conditions = r.conditions;
+          this.setTracker(tr);
+          this.addLog({ title: 'Recovery check', sub: 'Flat check d20 ' + natural + ' vs DC ' + dc + (pre && pre[0].dicePlus ? ' · Dice+' : '') + ' · ' + r.notes.join(' '), total: natural, natural, degree, degreeLabel: DEGREE_LABEL[degree], dc });
+          if (r.dead) this.flash(this.character.name + ' has died.');
+        });
+      },
+      /** Hero points: the pips in the Hit points panel (click one to have that many; the lit last one again for one fewer). */
+      setHeroPoints(n) {
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.heroPoints = Math.max(0, Math.min(3, n));
+        this.setTracker(tr);
+      },
+      /** Heroic Recovery: every hero point, to stop dying (stable at 0 HP, wounded doesn't go up). */
+      heroicRecovery() {
+        const r = this.heroPoints > 0 && O.heroicRecovery(this.tracker.conditions);
+        if (!r) return;
+        const spent = this.heroPoints;
+        const tr = JSON.parse(JSON.stringify(this.tracker));
+        tr.conditions = r.conditions;
+        tr.heroPoints = 0;
+        this.setTracker(tr);
+        this.addLog({ title: 'Heroic Recovery', sub: spent + ' hero point' + (spent === 1 ? '' : 's') + ' spent · ' + r.notes.join(' ') });
+      },
+      /** A hero point to reroll a check from the log: the second result is the one that counts (a fortune effect). The
+       * entry takes the new die, total and result; a skill action's new result is applied, but what the first one put on
+       * stays (it says so), since only the player knows what to take back. */
+      heroReroll(e) {
+        if (!(this.heroPoints > 0) || !e.check || e.rerolled) return;
+        this.withD20s([{ label: e.check.label + ' (hero point)', bonus: e.check.bonus }], (pre) => {
+          if (!(this.heroPoints > 0) || e.rerolled) return;
+          const natural = pre ? pre[0].dice[0] : Dice.d20();
+          const total = natural + e.check.bonus;
+          const degree = e.dc ? R.degreeOfSuccess(total, e.dc, natural) : null;
+          const was = { total: e.total, natural: e.natural, degree: e.degree, outcome: e.outcome };
+          Object.assign(e, { rerolled: true, natural, total, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '',
+            rerollNote: 'Hero point reroll: d20 ' + natural + ' ' + this.signed(e.check.bonus) + (pre && pre[0].dicePlus ? ' · Dice+' : '') + ' (first roll ' + was.total + ', d20 ' + was.natural + ')' });
+          this.setHeroPoints(this.heroPoints - 1);
+          if (!degree) { e.outcome = null; return; }                  // no DC: the GM says how it went, as before
+          if (was.degree === degree) return;
+          const o = this.optionOf(e.strikeId || e.spellId);
+          if (e.attack && o) {
+            this.attackResult(e, o, degree);
+            const hitNow = ['success', 'criticalSuccess'].includes(degree), hitBefore = ['success', 'criticalSuccess'].includes(was.degree);
+            if (hitNow && !hitBefore && o.strike && !e.rollOnly) { const tr = O.afterHit(this.tracker, this.character, o, this.loadoutNow); if (tr !== this.tracker) this.setTracker(tr); }
+          }
+          const act = e.skillAction && window.PF2ESkillActions.ACTIONS.find((x) => x.id === e.skillAction);
+          if (act) {
+            const firstPut = was.outcome && ((was.outcome.applied || []).length || (was.outcome.onTarget || []).length);
+            const tr = this.resolve(e, act, degree, e.rollOnly ? null : this.tracker);
+            if (tr && tr !== this.tracker) this.setTracker(tr);
+            if (firstPut) e.rerollNote += '. What the first result put on (' + was.outcome.applied.concat(was.outcome.onTarget).join(', ') + ') stays: take it off by hand if it shouldn\'t.';
+          }
+        });
       },
       /** The temp box beside the hit points: the number typed becomes your temporary HP (0 clears them). */
       applyTemp() {
@@ -1132,10 +1261,21 @@
         else if (m.type === 'rolled') { const w = rollWaits.get(String(m.id)); if (w) w.finish(m); }
         else if (m.type === 'rolling') { const w = rollWaits.get(String(m.id)); if (w) w.restart(); }
         else if (m.type === 'damage-result') {
-          const e = this.log.find((x) => x.sendId === m.id);
+          // The GM Aid's word on damage, conditions or a turn end sent through Owlbear.
           const said = String(m.message || '').slice(0, 200);
+          if (m.id === this.turnSendId) {
+            if (m.status === 'applied' || m.ok === false) { this.turnSendId = null; this.flash(said); }
+            return;
+          }
+          const e = this.log.find((x) => x.sendId === m.id);
           if (e) e.sendNote = m.ok === false ? 'Not sent: ' + (said || 'refused') : said || 'Sent to the GM.';
-          if (m.status === 'applied' || m.status === 'dismissed') this.flash(said);
+          const t = this.targets.find((x) => (x.conditions || []).some((c) => c.sent === m.id));
+          if (t && m.ok === false) {
+            // refused: the conditions can be sent again
+            this.writeTracker(O.targetConditions(this.tracker, t.id, (list) => list.map((c) => (c.sent === m.id ? Object.assign({}, c, { sent: null }) : c))));
+            this.flash('Not sent: ' + (said || 'refused'));
+          } else if (t && m.status !== 'sent') this.flash(said);
+          if (e && (m.status === 'applied' || m.status === 'dismissed')) this.flash(said);
         }
       },
       /** A change that came from the room: saved, but not on the undo list (undoing it would only fight the GM). */
@@ -1156,14 +1296,15 @@
           const theirs = { current: hp.current, temp: hp.temp };
           if (!last || last.current !== theirs.current || last.temp !== theirs.temp) {
             if (mine.current !== theirs.current || mine.temp !== theirs.temp) {
-              tr = Object.assign({}, tr, { hp: theirs });
-              log = { title: last ? 'HP changed in Owlbear' : 'HP from Owlbear', sub: 'HP ' + mine.current + ' → ' + theirs.current + (theirs.temp ? ' (+' + theirs.temp + ' temp)' : '') + ' · ' + tok.name };
+              const life = O.afterHp(tr.conditions, mine.current, theirs.current, { hurt: theirs.current < mine.current });
+              tr = Object.assign({}, tr, { hp: theirs, conditions: life.conditions });
+              log = { entry: { title: last ? 'HP changed in Owlbear' : 'HP from Owlbear', sub: 'HP ' + mine.current + ' → ' + theirs.current + (theirs.temp ? ' (+' + theirs.temp + ' temp)' : '') + ' · ' + tok.name }, life };
             }
             this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: theirs });
           }
         }
         if (JSON.stringify(tr) !== JSON.stringify(this.tracker)) this.writeTracker(tr);
-        if (log) this.addLog(log);
+        if (log) this.logLife(log.entry, log.life);
       },
       /** Settings: which token is yours ('' for the one named like the character). */
       setMyToken(id) {
@@ -1191,7 +1332,8 @@
           : (pair ? 'd20 ' + pair[0] + ' and ' + pair[1] + ', the higher ' + natural : 'd20 ' + natural) + ' ' + this.signed(roll.bonus) + (mods ? ' (' + mods + ')' : '');
         const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (pre && pre.dicePlus && !fixed ? ' · Dice+' : '') + (rollOnly ? ' · not spent' : ''),
           total, natural, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '', dc: degree ? dc : null, strikeId: o && o.strike ? o.id : null,
-          vsText: degree && against.label ? (against.name + ' ' + against.label) : '' };
+          vsText: degree && against.label ? (against.name + ' ' + against.label) : '',
+          check: fixed ? null : { bonus: roll.bonus, label: o ? this.checkLabel(o, roll) : title } };
         // Rolled with a target picked: what the result does is put on that target.
         if (this.target && !this.manualDc() && !rollOnly) Object.assign(entry, { targetId: this.target.id, targetName: this.target.name });
         return this.addLog(entry);
@@ -1246,6 +1388,23 @@
       pickTarget(id) { this.setTracker(O.pickTarget(this.tracker, id)); },
       dropTarget(t) { this.setTracker(O.removeTarget(this.tracker, t.id)); },
       /** A condition a roll put on a target (Trip, Demoralize), taken off by its chip's right-click or long press. */
+      /** The conditions you put on a live creature that the GM hasn't got yet (not off-guard to you, nor ones another brings). */
+      unsentConds(t) { return t.live && t.condSend ? (t.conditions || []).filter((c) => c.key !== 'off-guard' && !c.auto && !c.sent) : []; },
+      /** Sends them to the GM Aid through Owlbear (the GM applies them, or is asked first). The GM's own then replace
+       * yours on the target (OB.mergeLive). */
+      sendTargetConds(t) {
+        const list = this.unsentConds(t);
+        if (!list.length) return;
+        if (!this.linker || this.linkStatus.level !== 'ok') { this.flash('Not linked to Owlbear just now: tell the GM.'); return; }
+        const id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const conditions = list.map((c) => ({ key: c.key, value: (O.CONDITION_LIST.find((x) => x.key === c.key) || {}).valued ? c.value || 1 : null }));
+        const from = list.map((c) => c.until && c.until.from).filter(Boolean)[0] || '';
+        if (!this.linker.send({ type: 'condition', id, tokenId: t.tokenId, conditions, title: from, from: this.character.name })) { this.flash('The link to Owlbear is down: tell the GM.'); return; }
+        const keys = new Set(list.map((c) => c.key));
+        // each sent condition keeps the request's id (the room's updates rebuild live targets but keep their conditions)
+        this.writeTracker(O.targetConditions(this.tracker, t.id, (cs) => cs.map((c) => (keys.has(c.key) ? Object.assign({}, c, { sent: id }) : c))));
+        this.flash('Sent ' + list.map((c) => this.conditionLabel(c)).join(', ') + ' on ' + t.name + ' to the GM.');
+      },
       dropTargetCond(t, c) { this.setTracker(O.targetConditions(this.tracker, t.id, (list) => O.removeCondition(list, c.key))); this.flash(this.conditionLabel(c) + ' taken off ' + t.name + '.'); },
       /** The target is off-guard to you (flanked, say): the one condition a player puts on a target by hand. */
       toggleOffGuard(t) {
@@ -1321,7 +1480,7 @@
       rollWith(label, run, flat) {
         if (!this.diceOn) return Promise.resolve(run());
         const sides = RD.sidesOf(run);
-        const notation = RD.notation(sides, flat || 0);
+        const notation = RD.notation(sides, flat === undefined ? flatOfRun(run, sides) : flat || 0);
         if (!notation) return Promise.resolve(run());
         const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         return new Promise((resolve) => {

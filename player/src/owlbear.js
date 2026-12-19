@@ -62,6 +62,7 @@
         ac, fortitude: num(tg.fortitude), reflex: num(tg.reflex), will: num(tg.will), perception: num(tg.perception),
         hp: hidden ? null : num(b.health), maxHp: hidden ? null : num(b['max health']),
         damage: ['ask', 'auto'].includes(tg.damage) ? tg.damage : null,
+        condSend: ['ask', 'auto'].includes(tg.condSend) ? tg.condSend : null,
         gmConditions: (Array.isArray(tg.conditions) ? tg.conditions : []).filter((c) => c && COND_KEY_RE.test(String(c.key))).slice(0, 20)
           .map((c) => ({ key: c.key, value: num(c.value) }))
       });
@@ -75,6 +76,13 @@
     const key = linkOf(item), t = metaOf(item)[TARGET];
     if (!key || !key.startsWith('c:') || !t || t.hidden === true || t.off === true || !['ask', 'auto'].includes(t.damage)) return null;
     return { key, mode: t.damage };
+  }
+  /** Whether the GM takes conditions from Bone Ledgers for this token: { key, mode: 'ask' | 'auto' }, or null. */
+  function conditionTarget(item) {
+    if (!isToken(item)) return null;
+    const key = linkOf(item), t = metaOf(item)[TARGET];
+    if (!key || !key.startsWith('c:') || !t || t.hidden === true || t.off === true || !['ask', 'auto'].includes(t.condSend)) return null;
+    return { key, mode: t.condSend };
   }
 
   /**
@@ -176,7 +184,10 @@
       const i = initOf(t);
       if (!i || t.visible === false) continue;
       const n = parseFloat(i.count);
-      list.push({ id: t.id, name: String(t.name || ''), count: Number.isFinite(n) ? n : -Infinity, active: i.active });
+      // enemy: a creature of the GM Aid's encounter that it marks as an enemy (unlinked tokens are nobody's guess)
+      const key = linkOf(t) || '', tg = metaOf(t)[TARGET];
+      const enemy = key.startsWith('c:') && !!tg && typeof tg === 'object' && tg.off !== true && (tg.stance || 'enemy') === 'enemy';
+      list.push({ id: t.id, name: String(t.name || ''), count: Number.isFinite(n) ? n : -Infinity, active: i.active, enemy });
     }
     return list.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
@@ -185,19 +196,20 @@
    * Where the player's token stands in the turn order: { state, current, next, order } where state is 'mine' (their
    * token is the active one), 'next' (it comes straight after the active one, round the end of the order too), 'other'
    * (someone else's turn), or null (no turn running, or the token isn't in the order). current: the active entry.
+   * enemy: the active one is a GM Aid creature marked as an enemy.
    */
   function turnInfo(tokens, myId) {
     const order = turnOrder(tokens);
     const at = order.findIndex((e) => e.active);
     const mine = myId ? order.findIndex((e) => e.id === myId) : -1;
-    if (at < 0 || mine < 0) return { state: null, current: at < 0 ? null : order[at], next: null, order };
+    if (at < 0 || mine < 0) return { state: null, current: at < 0 ? null : order[at], next: null, order, enemy: false };
     const next = order[(at + 1) % order.length];
     const state = at === mine ? 'mine' : next.id === myId ? 'next' : 'other';
-    return { state, current: order[at], next, order };
+    return { state, current: order[at], next, order, enemy: !!order[at].enemy };
   }
 
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable };
+  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable };
 });
