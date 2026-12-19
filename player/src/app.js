@@ -141,6 +141,7 @@
         storeError: '',
         // The Owlbear link (link.js, owlbear.js): the channel code, how the connection stands, and the room as the
         // companion last sent it. linkSynced: { token id: the HP that token and this page last agreed on }.
+        linker: null,          // the relay link (markRaw): data, so diceOn and the rest see it come and go
         linkCode: null,
         linkState: { state: 'closed', peers: { owlbear: 0, ledger: 0 } },
         linkPaste: '',
@@ -202,7 +203,7 @@
         return { level: 'ok', text: 'Linked to Owlbear' + (this.myToken ? ' · your token: ' + this.myToken.name : ' · no token of yours found') };
       },
       /** Damage is rolled with Dice+: the setting on, linked to Owlbear, and Dice+ answering. */
-      diceOn() { return !!(this.prefs.dicePlus && this.linker && this.linkStatus.level === 'ok' && !this.diceDown); },
+      diceOn() { return !!(this.linkStatus.level === 'ok' && this.prefs.dicePlus && this.linker && !this.diceDown); },
       /** Changes to HP that go to your token: "<token id>:<current>:<temp>", watched. */
       hpSignature() {
         if (!this.myToken || !this.tracker) return '';
@@ -1271,13 +1272,13 @@
         this.linkError = '';
         this.linkSynced = {};
         if (!LINK_RELAY) { this.linkError = 'The Owlbear link is not set up on this site yet (no relay address in link-config.js).'; return; }
-        this.linker = LK.connect({ relay: LINK_RELAY, code, role: 'ledger',
+        this.linker = Vue.markRaw(LK.connect({ relay: LINK_RELAY, code, role: 'ledger',
           onStatus: (s) => {
             const came = s.peers.owlbear && !this.linkState.peers.owlbear;
             this.linkState = s;
             if (s.state === 'open' && came) this.linker && this.linker.send({ type: 'hello' });
           },
-          onMessage: (m) => this.onLinkMessage(m) });
+          onMessage: (m) => this.onLinkMessage(m) }));
       },
       linkFromPaste() {
         const code = LK.codeFrom(this.linkPaste);
@@ -1364,6 +1365,11 @@
       /* fixed: Assurance's result, taken instead of a roll; no die, so no natural 20 or 1, and no modifiers. */
       /* twice: a fortune effect's two d20s, the higher one used (Avenge Ally). */
       /* pre: the d20s already rolled, { dice: [d20] or [d20, d20], dicePlus } (withD20s); without it they are rolled here. */
+      /** A save or Perception from the header: with Dice+ when it's on, as every other check. */
+      rollStat(s) {
+        const title = this.cap(s) + (s === 'perception' ? '' : ' save'), bonus = this.defenses[s].value;
+        this.withD20s([{ label: title, bonus }], (pre) => this.rollCheck(title, { bonus, mods: [], skill: null }, null, false, null, false, pre && pre[0]));
+      },
       rollCheck(title, roll, o, rollOnly, fixed, twice, pre) {
         const got = pre && Array.isArray(pre.dice) ? pre.dice : [];
         const pair = !fixed && twice ? [got[0] || Dice.d20(), got[1] || Dice.d20()] : null;

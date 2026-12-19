@@ -28,7 +28,7 @@
       </div>
       <button v-for="s in ['fortitude','reflex','will','perception']" :key="s" class="stat roll" :class="{ up: defenses[s].delta > 0, down: defenses[s].delta < 0 }"
         :title="'Roll ' + cap(s) + (defenses[s].mods ? ' (' + defenses[s].mods + ')' : '')"
-        @click="rollCheck(cap(s) + (s === 'perception' ? '' : ' save'), { bonus: defenses[s].value, mods: [], skill: null })">
+        @click="rollStat(s)">
         <span class="k">{{ s === 'perception' ? 'Perc' : s.slice(0, 4) }}</span><span class="v">{{ signed(defenses[s].value) }}</span>
       </button>
     </div>
@@ -700,6 +700,6 @@
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=08c1870b"></script>
+<script src="src/app.js?v=43d29300"></script>
 </body>
 </html>
