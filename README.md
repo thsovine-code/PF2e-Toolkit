@@ -410,7 +410,7 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **Rolled with Dice+** (Settings, on by default). With the Dice+ extension in the room, your attacks, checks
   (skills, saves, Perception) and damage are rolled by Dice+ in your Owlbear tab, so the table sees the dice. Each is
   titled with what it is: "Flail attack" (1d20+14), "Trip (Athletics)", "Flail damage" (2d6+4), "Fireball · DC 22
-  Reflex (basic)". A critical hit shows only its dice: the Bone Ledger doubles the total. The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
+  Reflex (basic)". A critical hit shows the roll before doubling ("Flail crit ×2", 2d6+4), and the Bone Ledger doubles the total. The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
   the log adds "· Dice+", and the Rolls header says **Rolling…** while Dice+ rolls. A check is used once its die is
   back, so a second click meanwhile doesn't spend twice. If Dice+ isn't there or doesn't answer, the roll is made here
   and the log entry says why ("Rolled here, not with Dice+: ..."): for one, Dice+ may not roll while your Owlbear tab is

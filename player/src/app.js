@@ -8,16 +8,22 @@
   const rollWaits = new Map();
   const DICE_WAIT_MS = 40000;
   const DICE_DOWN_MS = 3 * 60 * 1000;     // Dice+ not found: rolls made here this long, then Dice+ is asked again
-  /* The flat number in a roll, for Dice+ to show ("2d6+4"): rolled with every die at 1, then every die at its most, the
-   * total less the dice is the same both times only when the roll is dice plus a fixed number. A critical hit's double,
-   * a minimum of 1 or anything else that isn't adds nothing (0), so Dice+ never shows a sum the Bone Ledger won't. */
+  /* The flat number in a roll, for Dice+ to show ("2d6+4"): rolled with every die at 1, then every die at its most.
+   * The roll is dice plus a fixed number when the total less the dice is the same both times; a critical hit is twice
+   * that (total = 2 × (dice + flat)), so Dice+ shows "2d8+7" for the crit as well, titled "crit ×2", and the Bone
+   * Ledger doubles it. Anything else (deadly dice on a crit, a minimum of 1) adds nothing (0), so Dice+ never shows a
+   * sum that isn't the roll's. */
   function flatOfRun(run, sides) {
     try {
       const low = run(() => 1), high = run((n) => n);
       const lo = low && low.total, hi = high && high.total;
       if (!Number.isFinite(lo) || !Number.isFinite(hi)) return 0;
-      const a = lo - sides.length, b = hi - sides.reduce((t, n) => t + n, 0);
-      return a === b ? a : 0;
+      const n = sides.length, max = sides.reduce((t, x) => t + x, 0);
+      for (const k of [1, 2]) {
+        const a = lo - k * n, b = hi - k * max;
+        if (a === b && a % k === 0) return a / k;
+      }
+      return 0;
     } catch (e) { return 0; }
   }    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';

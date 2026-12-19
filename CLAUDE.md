@@ -233,7 +233,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     rolling. With Dice+ off `done(null)` runs at once. `prefs.diceShow` goes out as `target`; the companion maps it
     to Dice+'s rollTarget (everyone / dm / self; not gm_only, which rolls on the GM's screen).
     Damage notation gets its flat number from `flatOfRun` (all dice at 1, then at max: the same total less dice both
-    times, else 0, as for a crit's double). Damage: `rollWith(label, run, flat)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
+    times; or half the total less twice the dice for a crit, so Dice+ shows the roll before doubling; else 0). Damage: `rollWith(label, run, flat)` dry-runs `run(rng)` for its dice (`shared/src/remote-dice.js`, a
     copy of the GM Aid's: keep them the same), asks the companion, checks the answer, and replays `run` with
     `RD.queue`; anything wrong rolls here. `rollWaits` holds the pending rolls. `sendDamage(t, amount, e, parts)` uses
     `O.damageParts` (weapon letters written out, a save's share applied). `gmRollsSave(e)` / `pickSaveResult`: a live
