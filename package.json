@@ -9,6 +9,7 @@
     "relay": "node relay/dev-server.js",
     "import-spells": "node shared/scripts/import-spells.js",
     "import-reference": "node shared/scripts/import-reference.js",
-    "import-spell-slots": "node shared/scripts/import-spell-slots.js"
+    "import-spell-slots": "node shared/scripts/import-spell-slots.js",
+    "stamp": "node player/stamp.js"
   }
 }

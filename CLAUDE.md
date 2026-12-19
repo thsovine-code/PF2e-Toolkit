@@ -14,7 +14,12 @@ back to them.
 npm test           # node --test over shared/test, player/test and relay/test. Must stay green.
 npm run serve      # player/serve.js: static server for the toolkit folder, http://localhost:8770/player/
 npm run relay      # relay/dev-server.js: the Owlbear link's relay on ws://localhost:8771
+npm run stamp      # player/stamp.js: version stamps (?v=<hash>) on the pages' own scripts and stylesheets
 ```
+
+After changing any script or stylesheet a page loads, run `npm run stamp` before committing (`npm test` fails
+while a stamp is stale). Without it a browser can mix a new page with an old cached file from GitHub Pages: a
+new template on old CSS once put the Reactions column on a row of its own.
 
 No dependencies to install, no bundler, no build step. The player page loads `shared/vendor/vue.global.prod.js` and
 the modules with plain `<script>` tags; Vue compiles the in-DOM template.
