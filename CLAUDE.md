@@ -107,7 +107,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes back the last used option's count. The app's
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, compact, side, log, showText, hideBlocked,
-  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, condMore, dicePlus, diceShow, targetSaves,
+  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
   reactW, reactH, enemyBorder). reactColOn needs planTurn too.
 - Dying: `O.afterHp(conds, before, after, { hurt, crit })`, `O.recover(conds, degree)`, `O.heroicRecovery` (pure, on
   R.dyingOnDown / deathAt / recoveryDc / afterRecovery). app.js runs afterHp in `applyHp` and `syncFromRoom` (logLife
@@ -121,7 +121,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   The card component's `row` prop draws a spell as `.spell-row`. `v-hold` (app.js directive) is right-click plus a
   touch long-press; use it instead of `@contextmenu`.
 - HP and conditions panel: `.hp-in` (parseHp: -n damage, +n heal, n set, tn temp) and `.temp-box` (`applyHp`
-  'setTemp'); condition chips from `QUICK_CONDITIONS` (`condChips`, `quickCond(key, lower)`).
+  'setTemp'); conditions as the GM Aid's bars: badges for the ones on you (`condChips`) and a + palette of every
+  one (`condPaletteList`, `QUICK_CONDITIONS` first; `toggleCondPalette` places it position: fixed, since the side
+  column scrolls), both through `quickCond(key, lower)`.
 - This turn and the Reactions column are one `<teleport defer>` to `#turn-wide` (prefs.turnWide) or `#turn-inline`.
   `.react-col` uses `contain: size` so it takes the bar's height and scrolls. Off-turn Strikes: `O.offTurnStrikes`
   (no MAP, or `tracker.readied.attacks` after Ready; ON_USE 'ready' sets it, newTurn/endEncounter drop it).
@@ -220,7 +222,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `com.pf2e-gm-aid/damage-result` back. Conditions (`condition`, TARGET `condSend` ask/auto, OB.conditionTarget) go on
     `com.pf2e-gm-aid/condition` and End turn (`end-turn`, the player's pc: token) on `com.pf2e-gm-aid/end-turn`; the
     GM Aid answers all three on damage-result (ids in the companion's `sent` set). app.js: `sendTargetConds` marks
-    each sent condition `sent: <id>` (mergeLive keeps conditions, not target fields); `turnSendId` for End turn.
+    each sent condition `sent: <id>` (mergeLive keeps conditions, not target fields); `turnSendId` for End turn: sent on 'mine' or a null turn state, the answer
+    written on the log entry (`turnSend`, `sendNote`), "no answer" after 8 s. Dice+: the companion asks isReady twice
+    and, once Dice+ has answered, never fails on a later silence; a roll's timeout says if the tab was hidden.
+    `diceDown` lasts DICE_DOWN_MS; a fallen-back roll's log entry gets `diceNote` (`diceMiss`, picked up by addLog).
     `OB.turnInfo` has `enemy` (the active token is a GM Aid creature marked enemy): `turnFrame` 'enemy'. Changing companion files means players reload the Owlbear room.
   - Dice+ in app.js: checks go through `withD20s(checks, done)` (each d20 via `rollWith` with the bonus as the
     notation's flat number, one after another; `checkWait` blocks a second check meanwhile), then the sync

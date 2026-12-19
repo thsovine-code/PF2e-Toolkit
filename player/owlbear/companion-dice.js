@@ -17,7 +17,7 @@
   // Who sees the roll, as Dice+ names it: the room, the GM and the player ('dm'), or the player alone. Not 'gm_only',
   // which Dice+ rolls on the GM's screen: its answer would not come from this tab.
   const TARGETS = ['everyone', 'dm', 'self'];
-  const WAIT_MS = 30000, RETRY_MS = 700, READY_MS = 3000, READY_KEEP_MS = 60000, MAX_QUEUE = 20;
+  const WAIT_MS = 30000, RETRY_MS = 700, READY_MS = 4000, READY_PING_MS = 1500, READY_KEEP_MS = 60000, MAX_QUEUE = 20;
 
   /** The Dice+ request for a Bone Ledger message { id, notation, rollAs, target }, or null when the message is not right. */
   function request(msg, player, rollId, now) {
@@ -59,7 +59,8 @@
     const obr = opts.obr, reply = opts.reply;
     const uuid = opts.uuid || (() => crypto.randomUUID());
     const now = opts.now || (() => Date.now());
-    let me = null, readyAt = 0, readyAsk = null, busy = null, stopped = false;
+    const hidden = opts.hidden || (() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+    let me = null, readyAt = 0, readyAsk = null, busy = null, stopped = false, everReady = false;
     const queue = [], rolls = new Map(), offs = [];
 
     const setup = (async () => {
@@ -83,16 +84,21 @@
       }));
     })();
 
+    /* Whether Dice+ is in this tab: asked (twice, in case the first is missed) and kept for a minute. Once it has
+     * answered, a later silence (Dice+ busy, the tab in the background) isn't taken as Dice+ gone: the roll is asked
+     * for anyway, and its own wait covers it. */
     function ready() {
       if (now() - readyAt < READY_KEEP_MS) return Promise.resolve(true);
       if (readyAsk) return readyAsk.promise;
       const ask = { requestId: uuid() };
+      const ping = () => obr.broadcast.send(CHANNEL.ready, { requestId: ask.requestId, timestamp: now() }, 'ALL').catch(() => {});
       ask.promise = new Promise((resolve) => {
-        const timer = setTimeout(() => { readyAsk = null; resolve(false); }, READY_MS);
-        ask.resolve = () => { clearTimeout(timer); readyAsk = null; readyAt = now(); resolve(true); };
+        const again = setTimeout(ping, READY_PING_MS);
+        const timer = setTimeout(() => { clearTimeout(again); readyAsk = null; resolve(everReady); }, READY_MS);
+        ask.resolve = () => { clearTimeout(timer); clearTimeout(again); readyAsk = null; readyAt = now(); everReady = true; resolve(true); };
       });
       readyAsk = ask;
-      obr.broadcast.send(CHANNEL.ready, { requestId: ask.requestId, timestamp: now() }, 'ALL').catch(() => {});
+      ping();
       return ask.promise;
     }
     function send(req) {
@@ -117,7 +123,9 @@
       if (stopped || busy || !queue.length) return;
       const next = queue.shift();
       busy = next.req.rollId;
-      rolls.set(busy, { id: next.id, req: next.req, timer: setTimeout(() => finish(next.req.rollId, { error: 'Dice+ did not answer the roll in time.' }), WAIT_MS) });
+      const w = { id: next.id, req: next.req, hidden: hidden() };
+      w.timer = setTimeout(() => finish(next.req.rollId, { error: 'Dice+ did not answer the roll in time' + (w.hidden || hidden() ? ' (your Owlbear tab was in the background: Dice+ may wait until you look at it).' : '.') }), WAIT_MS);
+      rolls.set(busy, w);
       reply({ type: 'rolling', id: next.id });
       send(next.req);
     }

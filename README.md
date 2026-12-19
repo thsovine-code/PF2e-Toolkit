@@ -241,13 +241,14 @@ worked out again; a skill action's new result is applied, and the log says if th
 that you should take off by hand. While dying, **Heroic Recovery** spends all of them: no longer dying, stable at 0
 HP, and wounded doesn't go up.
 
-Below HP are the conditions, as chips:
-- **Click** a chip to put it on or raise it (frightened 1, 2, 3...). **Right-click** it to lower or take it off. On a
-  touch screen, a long press (half a second) is the right-click.
-- The common ones show: off-guard, frightened, sickened, prone, grabbed, clumsy, enfeebled, stupefied, drained,
-  fatigued, slowed, stunned, wounded, dying, doomed. **More…** shows every condition; **Fewer** hides the rest again.
-  A condition you have always shows, common or not.
-- Each chip you have has a ⏱ for its timer (below).
+Below HP are your conditions, as the GM Aid's bars show them:
+- Only the conditions you have show, as small badges ("No conditions" when there are none). **Click** one to raise it
+  (frightened 1, 2, 3...). **Right-click** it to lower it or take it off. On a touch screen, a long press (half a
+  second) is the right-click.
+- **+** opens a palette of every condition, the common ones first. The ones you have are picked out in red, with
+  their value. Click one to put it on or raise it, right-click (or long-press) to lower it. A click outside, Esc or a
+  scroll closes it.
+- Each badge has a ⏱ for its timer (below).
 
 **Finding cards.**
 - **Search** looks in names, traits and sources.
@@ -412,7 +413,9 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   Reflex (basic)". A critical hit shows only its dice: the Bone Ledger doubles the total. The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
   the log adds "· Dice+", and the Rolls header says **Rolling…** while Dice+ rolls. A check is used once its die is
   back, so a second click meanwhile doesn't spend twice. If Dice+ isn't there or doesn't answer, the roll is made here
-  and a note says why; Dice+ missing turns it off until **Try again** in Settings. Assurance still takes its result
+  and the log entry says why ("Rolled here, not with Dice+: ..."): for one, Dice+ may not roll while your Owlbear tab is
+  in the background. Dice+ missing turns it off for three minutes (**Dice+ off** in the Rolls header, and **Try again**
+  in Settings, turn it back on now). Assurance still takes its result
   without a roll.
 - **Who sees your rolls:** the picker in the Rolls header (and in Settings): **Everyone sees**, **The GM and me**, or
   **Only me**. It's Dice+'s own choice, so Dice+ shows the roll only to them.
@@ -427,7 +430,10 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   chips. The GM Aid puts them on (or asks the GM first); once the GM's own show, yours give way to them. Sent ones are
   dotted until then. Off-guard to you (flanking) is yours alone and isn't sent.
 - **End turn passes the turn.** On your turn in Owlbear's turn order, **End turn** also asks the GM Aid to move the
-  live encounter to the next turn (if the GM lets players do that), and says who is up.
+  live encounter to the next turn (if the GM lets players do that), and says who is up. It works even if your turn
+  here already counts as ended. The "Turn ended" entry in the log shows the GM Aid's answer, for example "It isn't
+  your turn in the GM Aid", or "no answer" when the GM Aid is closed or Owlbear needs the room reloaded. If your token
+  isn't in Owlbear's Initiative Tracker, End turn still asks, and the GM Aid's own turn order decides.
 - **Whose turn it is.** With the GM Aid putting initiative in Owlbear's Initiative Tracker, the turn bar starts with
   a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
   ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.

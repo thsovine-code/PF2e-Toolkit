@@ -146,3 +146,29 @@ test('companion: conditions go to the GM Aid only where the GM takes them; End t
   assert.strictEqual(CC.conditionMessage({ id: 'c1', tokenId: 'o1', conditions: [] }), null, 'nothing to send');
   assert.strictEqual(CC.turnMessage({ id: 'e 1', tokenId: 'p1' }), null);
 });
+
+test('companion dice: asks Dice+ twice before saying it is missing, and once it has answered a later silence is not taken for that', async () => {
+  let clock = 1e6, answer = 'second', readyAsks = 0;
+  const out = [];
+  const obr = fakeObr([], {
+    onSend: (channel, data, o) => {
+      if (channel === CD.CHANNEL.ready) {
+        readyAsks++;
+        // the first ask goes unheard; the second is answered (then, later on, none are)
+        if (answer === 'second' && readyAsks === 2) setTimeout(() => o.emit(CD.CHANNEL.ready, { ready: true, requestId: data.requestId }, 'conn-me'), 0);
+      }
+      if (channel === CD.CHANNEL.roll) setTimeout(() => o.emit(CD.CHANNEL.result, { rollId: data.rollId, result: { groups: [{ diceType: 'd8', dice: [{ value: 5 }] }] } }, 'conn-me'), 0);
+    }
+  });
+  let n = 0;
+  const roller = CD.createRoller({ obr, reply: (m) => out.push(m), uuid: () => 'v' + (++n), now: () => clock, hidden: () => false });
+  await roller.roll({ id: 'a', notation: '1d8' });
+  await settle();
+  assert.strictEqual(readyAsks, 2);
+  assert.deepStrictEqual(out.filter((m) => m.type === 'rolled'), [{ type: 'rolled', id: 'a', dice: [[8, 5]] }]);
+  answer = 'none'; clock += 120000;                       // past the minute it is kept: asked again, and no answer comes
+  await roller.roll({ id: 'b', notation: '1d8' });
+  await settle();
+  assert.deepStrictEqual(out.filter((m) => m.type === 'rolled').pop(), { type: 'rolled', id: 'b', dice: [[8, 5]] }, 'rolled anyway');
+  roller.stop();
+});

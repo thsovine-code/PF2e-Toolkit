@@ -7,6 +7,7 @@
   /* Damage rolls out with Dice+ through the Owlbear companion: { roll id: { finish(answer), restart() } }. */
   const rollWaits = new Map();
   const DICE_WAIT_MS = 40000;
+  const DICE_DOWN_MS = 3 * 60 * 1000;     // Dice+ not found: rolls made here this long, then Dice+ is asked again
   /* The flat number in a roll, for Dice+ to show ("2d6+4"): rolled with every die at 1, then every die at its most, the
    * total less the dice is the same both times only when the roll is dice plus a fixed number. A critical hit's double,
    * a minimum of 1 or anything else that isn't adds nothing (0), so Dice+ never shows a sum the Bone Ledger won't. */
@@ -68,13 +69,13 @@
   /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
   /* sortBy: the cards' order in each section (O.SORTS). spellRows: spells as rows, not cards. hideUntrained: skill actions
    * of untrained skills hidden. reactCol: the Reactions column beside This turn. turnWide: This turn across the whole
-   * width, above the columns. condMore: every condition in the Hit points panel, not just the common ones.
+   * width, above the columns.
    * dicePlus: attacks, checks and damage rolled with Dice+ in Owlbear when linked. diceShow: who sees those rolls there
    * (Dice+'s rollTarget: 'everyone', 'dm' the GM and you, 'self' you alone). reactW, reactH: the Reactions column's
    * width and least height (its dividers). targetSaves: roll the GM's creatures' saves here (off:
    * the GM rolls them, and you pick the result they say). */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, compact: false, side: true, log: true, theme: 'bone', owlbearTokens: {},
-    turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false, condMore: false,
+    turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250 };
   /* Who sees a Dice+ roll in Owlbear, as Dice+ names it. Not 'gm_only': that rolls on the GM's screen, not the player's. */
   const DICE_SHOW = [{ value: 'everyone', label: 'Everyone sees' }, { value: 'dm', label: 'The GM and me' }, { value: 'self', label: 'Only me' }];
@@ -110,6 +111,7 @@
         activeId: saved.activeId || null,
         prefs: Object.assign({}, DEFAULT_PREFS, saved.prefs || {}),
         settingsOpen: false,
+        condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
         search: '',
@@ -148,9 +150,12 @@
         linkRelay: LINK_RELAY,
         rolling: 0,            // rolls out with Dice+
         checkWait: false,      // a check's d20 is out with Dice+: no other check until it is back
-        turnSendId: null,      // End turn on your turn, sent to the GM Aid to pass the turn: its answer is flashed
+        turnSendId: null,      // End turn, sent to the GM Aid to pass the turn: its answer goes on the log entry
+        turnSendMine: false,   // ...sent on your turn in Owlbear's order (a refusal is flashed only then)
         diceShowChoices: DICE_SHOW,
-        diceDown: ''           // why Dice+ is off for this session (it didn't answer), or ''
+        diceDown: '',          // why Dice+ is off for now (it didn't answer), or ''
+        diceDownTimer: null,
+        diceMiss: null         // { text, at }: the last roll that was meant for Dice+ but made here, and why
       };
     },
     computed: {
@@ -376,14 +381,16 @@
         }
         return out;
       },
-      /** The chips in the Hit points panel: the common conditions (every one with More), and any other that is on you.
-       * [{ key, label, valued, tip, value, on, auto, until }]. */
-      condChips() {
+      /** Every condition with how it stands on you: [{ key, label, valued, tip, value, on, auto, until, cond }], the
+       * common ones first (in their order), then the rest by name. The + palette in the Hit points panel. */
+      condPaletteList() {
         const conds = this.tracker ? this.tracker.conditions : [];
-        return O.CONDITION_LIST.filter((d) => this.prefs.condMore || QUICK_CONDITIONS.includes(d.key) || conds.some((c) => c.key === d.key))
+        return O.CONDITION_LIST
           .map((d) => { const c = conds.find((x) => x.key === d.key); return Object.assign({}, d, { on: !!c, value: c ? c.value || 1 : 0, auto: !!(c && c.auto), until: c ? c.until || null : null, cond: c || null }); })
-          .sort((a, b) => quickAt(a.key) - quickAt(b.key));   // the common ones in their order, then the rest by name
+          .sort((a, b) => quickAt(a.key) - quickAt(b.key));
       },
+      /** The badges in the Hit points panel: only the conditions on you (as the GM Aid's bars show them). */
+      condChips() { return this.condPaletteList.filter((c) => c.on); },
       /** Conditions with a timer, for the line under the chips. */
       timedConds() { return this.tracker ? this.tracker.conditions.filter((c) => c.until) : []; },
       /* ---------- Off your turn: the Reactions column ---------- */
@@ -460,9 +467,13 @@
     mounted() {
       this.rebuildOld();
       this.startLink();
-      document.addEventListener('click', () => { this.settingsOpen = false; });
+      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; });
+      // the palette floats where it was opened: a scroll elsewhere (or a resize) closes it
+      const shut = (e) => { if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null; };
+      window.addEventListener('scroll', shut, true);
+      window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') this.settingsOpen = false;
+        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -944,16 +955,33 @@
       /* End turn is optional: New turn ends the turn first when it has not been. Pressing it when your turn ends is what
        * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
       endTurn() {
-        const mine = this.turn.state === 'mine';
-        const end = O.endTurn(this.tracker);
-        this.notes = end.notes;
-        this.setTracker(end.tracker);
-        this.addLog({ title: 'Turn ended', sub: end.notes.join(' ') || 'Waiting for your next turn', divider: true });
-        // Your turn in Owlbear's turn order: the GM Aid is asked to pass it on (it checks it is yours, if the GM lets it).
-        if (mine && this.linker && this.myToken) {
+        const state = this.turn.state;
+        let entry;
+        if (!this.tracker.turn.ended) {
+          const end = O.endTurn(this.tracker);
+          this.notes = end.notes;
+          this.setTracker(end.tracker);
+          entry = this.addLog({ title: 'Turn ended', sub: end.notes.join(' ') || 'Waiting for your next turn', divider: true });
+        } else entry = this.addLog({ title: 'Passing the turn', divider: true });   // ended here already, but it's still yours in Owlbear
+        // Linked to Owlbear: the GM Aid is asked to pass the turn on. It checks the turn is yours (and that the GM lets
+        // players do this). Sent on your turn in Owlbear's order, or when Owlbear has no turn of yours to go by (your
+        // token not in its Initiative Tracker): the GM Aid's own turn is what counts.
+        if ((state === 'mine' || state === null) && this.linker && this.linkStatus.level === 'ok' && this.myToken) {
           const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-          if (this.linker.send({ type: 'end-turn', id, tokenId: this.myToken.id, from: this.character.name })) this.turnSendId = id;
-        }
+          if (this.linker.send({ type: 'end-turn', id, tokenId: this.myToken.id, from: this.character.name })) {
+            this.turnSendId = id;
+            this.turnSendMine = state === 'mine';
+            Object.assign(entry, { sentTo: 'GM Aid', sendNote: 'asking it to pass the turn...', turnSend: id });
+            setTimeout(() => {
+              const e = this.log.find((x) => x.turnSend === id);
+              if (e && /^asking|^Asking/.test(e.sendNote)) {
+                e.sendNote = 'no answer: the GM Aid may be closed, or its Owlbear extension needs the room reloaded. The GM passes the turn.';
+                if (this.turnSendMine) this.flash('No answer from the GM Aid: the GM passes the turn.');
+              }
+              if (this.turnSendId === id) this.turnSendId = null;
+            }, 8000);
+          }
+        } else if (state === 'mine' && this.linker && !this.myToken) entry.sub = (entry.sub ? entry.sub + ' ' : '') + 'Your token isn\'t found in Owlbear, so the GM passes the turn.';
       },
       newTurn() {
         const next = O.newTurn(this.tracker, this.character);
@@ -1043,6 +1071,19 @@
         if (lower) tr.conditions = def && def.valued && (had.value || 1) > 1 ? O.setConditionValue(tr.conditions, key, had.value - 1) : O.removeCondition(tr.conditions, key);
         else tr.conditions = had ? O.setConditionValue(tr.conditions, key, (had.value || 1) + 1) : O.addCondition(tr.conditions, key, 1);
         this.setTracker(tr);
+      },
+      /** Opens the palette over the page, under the conditions (above them if there isn't room), as wide as the panel:
+       * the side column scrolls, and would cut it off. */
+      toggleCondPalette(ev) {
+        if (this.condPalette) { this.condPalette = null; return; }
+        const box = ev.currentTarget.closest('.cchips').getBoundingClientRect(), btn = ev.currentTarget.getBoundingClientRect();
+        const width = Math.max(box.width + 24, 250), left = Math.max(6, Math.min(box.left, window.innerWidth - width - 6));
+        const tall = Math.ceil(O.CONDITION_LIST.length / Math.max(1, Math.floor((width - 20) / 100))) * 24 + 16;
+        const below = window.innerHeight - btn.bottom - 8, above = btn.top - 12;
+        // below if it fits there, else above if it fits there, else the roomier side (it scrolls)
+        this.condPalette = below >= tall || (above < tall && below >= above)
+          ? { left: left + 'px', width: width + 'px', top: btn.bottom + 4 + 'px', maxHeight: below - 4 + 'px' }
+          : { left: left + 'px', width: width + 'px', bottom: window.innerHeight - btn.top + 4 + 'px', maxHeight: btn.top - 12 + 'px' };
       },
       condChipTip(ch) {
         const how = ch.on ? (ch.valued ? 'Click to raise it, right-click or long-press to lower it.' : 'Right-click or long-press to take it off.') : 'Click to put it on.';
@@ -1263,8 +1304,12 @@
         else if (m.type === 'damage-result') {
           // The GM Aid's word on damage, conditions or a turn end sent through Owlbear.
           const said = String(m.message || '').slice(0, 200);
-          if (m.id === this.turnSendId) {
-            if (m.status === 'applied' || m.ok === false) { this.turnSendId = null; this.flash(said); }
+          const te = this.log.find((x) => x.turnSend && x.turnSend === m.id);
+          if (te) {
+            te.sendNote = m.ok === false ? (said || 'refused') : said || 'passed on.';
+            // a refusal is news only when Owlbear said it was your turn
+            if (m.status === 'applied' || (m.ok === false && (this.turnSendMine || m.status !== 'refused'))) this.flash(said);
+            if (m.status === 'applied' || m.status === 'refused') this.turnSendId = null;
             return;
           }
           const e = this.log.find((x) => x.sendId === m.id);
@@ -1492,9 +1537,14 @@
             this.rolling = rollWaits.size;
             const ok = answer && !answer.error ? RD.check(sides, answer.dice) : { error: String((answer && answer.error) || 'Dice+ did not answer.') };
             if (!ok.error) { try { resolve(Object.assign(run(RD.queue(ok.values)), { dicePlus: true })); return; } catch (e) { ok.error = 'Dice+ dice did not fit the roll.'; } }
-            // Dice+ not running in the Owlbear tab: off for this session, so every roll doesn't wait for it.
-            if (/not running/i.test(ok.error)) this.diceDown = ok.error;
+            // Dice+ not running in the Owlbear tab: off for a few minutes, so every roll doesn't wait for it, then tried again.
+            if (/not running/i.test(ok.error)) {
+              this.diceDown = ok.error;
+              clearTimeout(this.diceDownTimer);
+              this.diceDownTimer = setTimeout(() => { this.diceDown = ''; }, DICE_DOWN_MS);
+            }
             this.flash(ok.error + ' Rolled here instead.');
+            this.diceMiss = { text: ok.error, at: Date.now() };     // the log entry this roll makes says why
             resolve(run());
           };
           const restart = () => { clearTimeout(timer); timer = setTimeout(() => finish({ error: 'The Owlbear companion did not reply.' }), DICE_WAIT_MS); };
@@ -1563,6 +1613,8 @@
       },
       /** Puts an entry at the top of the log and returns it as the log holds it, so later changes to it show. */
       addLog(entry) {
+        // a roll meant for Dice+ but made here (just now): its entry says why
+        if (this.diceMiss && Date.now() - this.diceMiss.at < 3000 && !entry.divider) { entry = Object.assign({ diceNote: this.diceMiss.text }, entry); this.diceMiss = null; }
         this.log.unshift(Object.assign({ id: Date.now() + Math.random(), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, entry));
         if (this.log.length > 80) this.log.pop();
         return this.log[0];

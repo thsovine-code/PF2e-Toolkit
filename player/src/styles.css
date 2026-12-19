@@ -364,6 +364,8 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .log-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .log-head h4 { margin-right: auto; }
 .log-head .rolling { white-space: nowrap; margin-bottom: 8px; font-size: 11.5px; color: var(--sky); animation: rolling-pulse 1.2s ease-in-out infinite; }
+.log-head .rolling.off { animation: none; color: var(--gold); background: none; border: 1px dashed currentColor; border-radius: 4px; padding: 1px 6px; cursor: pointer; font: inherit; font-size: 11.5px; }
+.dice-note { color: var(--gold); }
 @keyframes rolling-pulse { 50% { opacity: .45; } }
 .log-head .dice-show { padding: 2px 4px; font-size: 11.5px; min-width: 0; max-width: 118px; margin-bottom: 8px; }
 .log-head .btn { margin-bottom: 8px; }
@@ -528,7 +530,19 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .cchip.on { border-color: var(--garnet); background: color-mix(in srgb, var(--garnet) 22%, transparent); color: var(--bone); font-weight: 600; }
 .cchip.on.auto { border-style: dashed; background: transparent; font-weight: 400; }
 .cchip b { font-family: var(--font-mono); }
-.cchip.more { border-style: dashed; color: var(--bone-faint); }
+.cchips { position: relative; align-items: center; }
+.no-conds { font-size: 12px; }
+.cond-add { margin-left: auto; }
+.cchip.add { min-width: 2em; justify-content: center; padding: 2px 0; font-weight: 700; color: var(--bone); }
+.cchip.add[aria-expanded="true"] { border-color: var(--gold); }
+/* the palette: every condition, in a grid under the panel's chips (as the GM Aid's bar mode) */
+.cond-palette { position: fixed; z-index: 60; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); align-content: start; gap: 2px; padding: 6px;
+  background: var(--surface-raised); border: 1px solid var(--surface-line); border-radius: 6px; box-shadow: 0 8px 22px rgba(0, 0, 0, .55); }
+.cond-palette button { text-align: left; font-size: 12px; line-height: 1.35; padding: 2px 8px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: var(--bone-dim); cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+.cond-palette button:hover, .cond-palette button:focus-visible { background: color-mix(in srgb, var(--gold) 14%, transparent); color: var(--bone); outline: none; }
+.cond-palette button.on { border-color: var(--garnet); background: color-mix(in srgb, var(--garnet) 22%, transparent); color: var(--bone); font-weight: 700; }
+.cond-palette button.on.auto { border-style: dashed; font-weight: 400; }
+.cond-palette b { margin-left: 3px; font-family: var(--font-mono); }
 .cchip .timer { appearance: none; -webkit-appearance: none; width: 18px; height: 16px; padding: 0; margin-left: 1px; text-align: center; text-align-last: center; font-size: 11px; line-height: 1; background: transparent; border: 1px solid transparent; border-radius: 4px; color: var(--bone-dim); cursor: pointer; }
 .cchip .timer.on { border-color: currentColor; }
 .timed { list-style: none; margin: 6px 0 0; padding: 0; font-size: 11.5px; color: var(--bone-dim); }
