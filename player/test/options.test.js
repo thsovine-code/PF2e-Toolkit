@@ -172,6 +172,44 @@ test('weapon traits in the damage: backstabber against an off-guard target, forc
   assert.ok(!labels(Object.assign(after(2), { turn: Object.assign({}, tr.turn, { attacks: 2, ended: true }) })).some((l) => /Forceful/.test(l)), 'not off your turn');
 });
 
+test('Sneak Attack comes on by itself against an off-guard target, on its own weapons', () => {
+  const rogue = character('rogue'), scarf = opt(rogue, 'Bladed Scarf');
+  const tr = O.freshTracker(rogue), lo = O.loadout(rogue, tr.held);
+  const og = Object.assign({}, tr, { targets: [{ id: 't1', name: 'Orc', conditions: [{ key: 'off-guard', value: 1 }] }], targetId: 't1' });
+  assert.deepStrictEqual(O.extrasOn(rogue, tr), [], 'no target: off');
+  assert.deepStrictEqual(O.extrasOn(rogue, og), ['sneak']);
+  const x = O.strikeView(scarf, rogue, og, lo).extras.find((e) => e.id === 'sneak');
+  assert.deepStrictEqual([x.on, x.auto], [true, 'against an off-guard target']);
+  assert.ok(O.strikeView(scarf, rogue, og, lo).damage.some((d) => d.precision), 'in the damage');
+  const notOg = Object.assign({}, og, { targets: [{ id: 't1', name: 'Orc', conditions: [] }] });
+  assert.deepStrictEqual(O.extrasOn(rogue, notOg), [], 'a target that is not off-guard: still a switch');
+});
+
+test('sweep and twin: what this turn\'s Strikes hit before, and at whom', () => {
+  const sw = character('swashbuckler'), flail = opt(sw, 'Flail');
+  const sweep = Object.assign({}, flail, { traits: flail.traits.includes('sweep') ? flail.traits : flail.traits.concat('sweep') });
+  const targets = [{ id: 'a', name: 'Orc', conditions: [] }, { id: 'b', name: 'Goblin', conditions: [] }];
+  let tr = Object.assign(O.freshTracker(sw), { targets, targetId: 'a' });
+  tr = O.use(tr, sweep);
+  assert.deepStrictEqual(tr.turn.struck, [{ id: flail.id, name: 'Flail', target: 'a', by: flail.id }], 'the Strike is kept with its target');
+  const sweepMod = (t) => O.rollFor(sweep, O.contextOf(t, sw)).mods.some((m) => m.label === 'Sweep');
+  assert.strictEqual(sweepMod(tr), false, 'the same target: no bonus');
+  const other = Object.assign({}, tr, { targetId: 'b' });
+  assert.strictEqual(sweepMod(other), true, 'a different target: +1');
+  assert.strictEqual(O.rollFor(sweep, O.contextOf(other, sw)).bonus - O.rollFor(flail, O.contextOf(Object.assign({}, other, { turn: Object.assign({}, other.turn, { struck: [] }) }), sw)).bonus, 1);
+  assert.strictEqual(sweepMod(Object.assign({}, other, { targetId: null })), false, 'no target picked: no bonus');
+  assert.deepStrictEqual(O.giveBackAction(tr, sw).turn.struck, [], 'an action given back takes its Strike with it');
+
+  // twin: a different weapon of the same type attacked with first
+  const twinA = Object.assign({}, flail, { id: 'strike:twA', name: 'Flail', traits: flail.traits.concat('twin') });
+  const twinB = Object.assign({}, twinA, { id: 'strike:twB' });
+  const lo = O.loadout(sw, tr.held), dice = Number(/^(\d+)d/.exec(flail.strike.damage[0].formula)[1]);
+  const twin = (o, t) => O.strikeView(o, sw, t, lo).damage.find((d) => d.label === 'Twin');
+  let tw = O.use(O.freshTracker(sw), twinA);
+  assert.strictEqual(twin(twinA, tw), undefined, 'the same weapon again: nothing');
+  assert.strictEqual(twin(twinB, tw).formula, String(dice), 'its twin: 1 per weapon die');
+});
+
 test('hands: a Strike needs its weapon in hand, and a bow both hands to fire', () => {
   const y = character('yaratza');
   let tr = O.freshTracker(y);

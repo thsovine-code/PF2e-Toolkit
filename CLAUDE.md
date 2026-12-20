@@ -174,17 +174,22 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   component (forwarded like option-card): in the header, or in the bar's Hit points panel when footOn.
 - Hands panel: `shownGear` drops what `prefs.hiddenGear[activeId]` hides (`hideGear` on right-click, `unhideGear`),
   unless it is in hand. `.hands-head` holds the title and hand slots (one line in the bar). `prefs.footMin`
-  (`.foot-bar.min`, the ▾ `.foot-min` button) hides all but `.hands-head`.
+  (`.foot-bar.min`, the ▾ `.foot-min` button) hides all but `.hands-head`, and shows `.foot-hp-mini`.
 - option-card's `line` prop: one line whatever the card style (the Reactions column's cards).
 - `moveSpeed(o)`: how far a move action goes (actions.json's distances, the sheet's Speeds), on line cards and in the
-  card header (`.dist`).
+  card header (`.dist`); conditions from `ctx` (encumbered −10, immobile 0 ft), `speedNote`/`distCut` colour it.
+- sections(): `hide()` gives each section `why` ({ blocked, untrained, niche }), `hidden`, `reveal`
+  (`open['hid:' + key]`, toggled by the count button).
 - Quick chip (prefs.quickMoves, `.quick-moves` in the planbar): `quickMoves` (cards for the held weapons' Strikes,
   Stride, Step), `quickStrike` (`quickPick` lists the Strikes when there are two). Settings switches with `needs` show
   only when `optShown(o)` ('portrait', 'spells' or another pref on). prefs.hideNiche: NICHE_ACTIONS left out of
   sections() unless searched or a favorite.
 - Strike names go through the shared `combat.js` `shortWeaponName` (character.js; index.html loads combat.js before
   it). BUILD 5. `O.strikeView` adds `traitDamage`: backstabber (precision, on by itself against an off-guard
-  `currentTarget`, else an extras switch 'backstabber') and forceful (`turn.attacks`, on your turn).
+  `currentTarget`, else an extras switch 'backstabber'), forceful (`turn.attacks`, on your turn) and twin.
+  `turn.struck` ([{ id, name, target, by }], from `O.use`, `more.weapons` for an activity's Strikes; giveBackAction
+  drops the last option's) feeds twin and sweep (`sweeps`, a +1 circumstance mod in `rollFor`; ctx.targetId).
+  OFF_GUARD_EXTRAS: Sneak Attack on in `extrasOn` while `targetOffGuard(tracker)`.
 - 3rd action view ('third'): `O.thirdAction(o)` (options.js: THIRD_ACTIONS by name, then bravado / stance / 1-action
   defense; never the attack trait) picks the cards and gives the `.why.third` line; `thirdHot` (2+ attacks) lights
   the tab. Trait tooltips: character.js looks a trait up without its die ("deadly-d10" → Deadly); BUILD 4.

@@ -47,6 +47,8 @@
   /* The Favorites view: every pinned card in one section, whatever its group (each keeps its group's colour). */
   const FAV_GROUP = { key: 'fav', label: 'Favorites', encounter: true };
   /* The Third action view: what to do with an action once your next Strike would take a big penalty (O.thirdAction). */
+  /* The move actions with a distance (moveSpeed): 0 ft while you can't move. */
+  const MOVE_NAMES = new Set(['step', 'crawl', 'stride', 'tumble through', 'balance', 'sneak', 'leap', 'high jump', 'long jump', 'climb', 'swim', 'fly', 'maneuver in flight', 'burrow']);
   /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
   const THIRD_GROUP = { key: 'third', label: 'Good third actions', encounter: true };
@@ -383,7 +385,7 @@
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank } : null; },
       ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -473,13 +475,20 @@
         const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
         // Hide niche actions (Settings, Cards): off the cards unless searched for or pinned to the favorites
         const niche = (c) => this.prefs.hideNiche && !q && NICHE_ACTIONS.has(c.o.name.toLowerCase()) && !this.favSet.has(c.o.id);
+        // A section's hidden cards: why each is hidden ({ blocked, untrained, niche }), and all of them back on screen
+        // while its count has been clicked (open['hid:' + key]).
+        const hide = (list, key, why) => {
+          const reveal = !!this.open['hid:' + key], count = { blocked: 0, untrained: 0, niche: 0 };
+          const keep = list.filter((c) => { const r = why(c); if (r) count[r]++; return !r || reveal; });
+          return { keep, why: count, hidden: count.blocked + count.untrained + count.niche, reveal, key };
+        };
         const view = this.prefs.view;
         const out = [];
         // Good third actions: a list of its own, beside the others (nothing leaves them for it).
         if (view === 'third') {
           const list = O.sortCards(this.cards.filter((c) => O.thirdAction(c.o) && match(c.o)), this.prefs.sortBy, true);
-          const keep = list.filter((c) => !(this.prefs.hideBlocked && !q && c.view.status === 'blocked') && !niche(c));
-          if (list.length) out.push({ group: THIRD_GROUP, cards: dimLast(keep), hidden: list.length - keep.length });
+          const h = hide(list, 'third', (c) => (this.prefs.hideBlocked && !q && c.view.status === 'blocked' ? 'blocked' : niche(c) ? 'niche' : ''));
+          if (list.length) out.push(Object.assign({ group: THIRD_GROUP, cards: dimLast(h.keep) }, h));
           return out;
         }
         // Favorites: the pinned cards, all in one section, blocked or not (they were picked, so none is hidden).
@@ -501,10 +510,9 @@
           const list = O.sortCards(this.cards.filter((c) => c.o.group === g.key && match(c.o)), this.prefs.sortBy, view === 'now');
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
-          const keep = list.filter((c) => !(hideBlocked && c.view.status === 'blocked') && !untrained(c) && !niche(c));
-          const hidden = list.length - keep.length;
-          if (!keep.length && !hidden) continue;
-          const sec = { group: g, cards: dimLast(keep), hidden };
+          const h = hide(list, g.key, (c) => (hideBlocked && c.view.status === 'blocked' ? 'blocked' : untrained(c) ? 'untrained' : niche(c) ? 'niche' : ''));
+          if (!h.keep.length && !h.hidden) continue;
+          const sec = Object.assign({ group: g, cards: dimLast(h.keep) }, h);
           // Spells by rank: cantrips, each rank, focus spells.
           if (g.key === 'spell') {
             const subs = new Map();
@@ -518,6 +526,12 @@
           out.push(sec);
         }
         return out;
+      },
+      /** Why the move distances are what they are: "Encumbered: 10 ft off your Speeds", or ''. */
+      speedNote() {
+        const conds = (this.ctx && this.ctx.conditions) || [], is = (k) => conds.some((c) => c.key === k);
+        const stuck = ['restrained', 'grabbed', 'immobilized'].find(is);
+        return stuck ? this.cap(stuck) + ': you can\'t move' : is('encumbered') ? 'Encumbered: 10 ft off your Speeds' : '';
       },
       /** The Strike | Stride | Step chip under This turn: { strikes, stride, step } as cards. strikes: the Strikes of
        * the weapons in hand (after the plan), or the unarmed ones when the hands hold no weapon. */
@@ -1040,12 +1054,17 @@
       },
       /** How far a move action takes you, as the rules (actions.json) say, with this character's Speeds: "30 ft" for
        * Stride, "5 ft" for Step and Crawl, half your Speed for Sneak, a Climb or Swim at its own Speed or the check's
-       * 5 or 10 feet (more at a land Speed of 40 or more); '' for anything else. */
-      moveSpeed(o) {
+       * 5 or 10 feet (more at a land Speed of 40 or more); '' for anything else. Encumbered takes 10 feet off every Speed
+       * (to no less than 5); immobilized, grabbed or restrained leave 0 ft (speedNote says why). plain: without them. */
+      moveSpeed(o, plain) {
         const speeds = (this.character && this.character.sheet && this.character.sheet.speeds) || [];
-        const sp = (type) => { const s = speeds.find((x) => x.type === type); return s ? Number(s.value) || 0 : 0; };
+        const conds = (!plain && this.ctx && this.ctx.conditions) || [], is = (k) => conds.some((c) => c.key === k);
+        const enc = is('encumbered');
+        const sp = (type) => { const s = speeds.find((x) => x.type === type), v = s ? Number(s.value) || 0 : 0; return v && enc ? Math.max(5, v - 10) : v; };
         const land = sp('land'), ft = (n) => (n ? n + ' ft' : ''), more = land >= 40 ? Math.floor((land - 20) / 20) * 5 : 0;
-        switch (o.name.toLowerCase()) {
+        const name = o.name.toLowerCase();
+        if (MOVE_NAMES.has(name) && (is('immobilized') || is('grabbed') || is('restrained'))) return '0 ft';
+        switch (name) {
           case 'step': case 'crawl': return '5 ft';
           case 'stride': case 'tumble through': case 'balance': return ft(land);
           case 'sneak': return ft(land && Math.max(5, Math.floor(land / 10) * 5));
@@ -1058,6 +1077,16 @@
           case 'burrow': return ft(sp('burrow'));
           default: return '';
         }
+      },
+      /** Whether a condition cuts a move's distance (Step, say, stays 5 ft while encumbered). */
+      distCut(o) { return !!this.speedNote && this.moveSpeed(o) !== this.moveSpeed(o, true); },
+      /** The count of hidden cards beside a section's name: what hides them, and that a click shows them. */
+      hiddenTip(s) {
+        const w = s.why || {}, bits = [];
+        if (w.blocked) bits.push(w.blocked + ' you can\'t use now');
+        if (w.untrained) bits.push(w.untrained + ' untrained');
+        if (w.niche) bits.push(w.niche + ' niche');
+        return (bits.join(', ') || s.hidden + ' hidden') + '. Click to ' + (s.reveal ? 'hide them again.' : 'show them.');
       },
       /** A line card's tooltip: why it is blocked or what to check, else how to open it. */
       lineTip(c) {
@@ -1086,7 +1115,7 @@
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
         const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
-        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd });
+        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon) });
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         const counts = av.mapAdd;
         this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });

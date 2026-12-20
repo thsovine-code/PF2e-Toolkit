@@ -644,7 +644,9 @@
   }
 
   /** The flags that open or close options this turn. */
-  function freshTurn() { return { actionsUsed: 0, reactionUsed: false, attacks: 0, flourish: false, used: [], last: null, ended: false }; }
+  /* struck: this turn's Strikes, [{ id: the weapon's Strike, name, target: the picked target's id or null, by: the option
+   * used (a Strike, or an activity that made it) }], for sweep and twin. */
+  function freshTurn() { return { actionsUsed: 0, reactionUsed: false, attacks: 0, flourish: false, used: [], last: null, ended: false, struck: [] }; }
   /** A tracker for a character; with one, its hands start with defaultLoadout. Without one, held is left out and
    * assess takes the character's default loadout. */
   function freshTracker(ch) {
@@ -752,11 +754,16 @@
    * their own here (Vicious Swing, Double Slice, Flurry of Blows, Spellstrike) are left out of the switches. */
   const AUTO_EXTRAS = { precise: { state: 'panache', label: 'while you have panache' }, rage: { state: 'rage', label: 'while you are raging' } };
   function extrasOf(ch) { return SE.known(ch.sheet || {}).filter((x) => !x.kind && !x.d20 && x.group !== 'activity'); }
-  /** The ids switched on: by hand (tracker.extras.on), and by state. A finisher's damage replaces Precise Strike's. */
+  /* Extras that come on by themselves against an off-guard target (and stay a switch otherwise): Sneak Attack. Its
+   * weapons (agile, finesse, ranged) are still its own to pick. */
+  const OFF_GUARD_EXTRAS = { sneak: 'against an off-guard target' };
+  /** The ids switched on: by hand (tracker.extras.on), by state, and Sneak Attack by an off-guard target. A finisher's
+   * damage replaces Precise Strike's. */
   function extrasOn(ch, tracker) {
     const known = new Set(extrasOf(ch).map((x) => x.id)), states = tracker.states || {};
     const on = SE.state(tracker.extras).on.filter((id) => known.has(id) && !AUTO_EXTRAS[id]);
     for (const [id, a] of Object.entries(AUTO_EXTRAS)) if (known.has(id) && states[a.state] && !(id === 'precise' && on.includes('finisher'))) on.push(id);
+    if (targetOffGuard(tracker)) for (const id of Object.keys(OFF_GUARD_EXTRAS)) if (known.has(id) && !on.includes(id)) on.push(id);
     return on;
   }
   /**
@@ -772,19 +779,29 @@
     if (list.some((x) => x.precision)) base.damage = base.damage.filter((d, i) => i === 0 || !(d.precision || /^precision$/i.test(d.type || '')));
     const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker) })[0];
     const mine = new Set(list.map((x) => x.id));
-    const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : null));
+    const og = targetOffGuard(tracker);
+    const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : og && OFF_GUARD_EXTRAS[x.id] ? { auto: OFF_GUARD_EXTRAS[x.id] } : null));
     return { damage: st.damage.concat(byTrait.damage), extras: extras.concat(byTrait.extras), spent: st.spent || [] };
+  }
+  /** Sweep: +1 circumstance to the attack when this weapon already attacked a different target this turn (both picked). */
+  function sweeps(o, turn, targetId) {
+    return !!(targetId && (o.traits || []).includes('sweep') && turn && !turn.ended && (turn.struck || []).some((x) => x.id === o.id && x.target && x.target !== targetId));
+  }
+  /** Whether the picked target is off-guard: its conditions (yours, or the GM's for a live one). */
+  function targetOffGuard(tracker) {
+    const t = currentTarget(tracker);
+    return !!t && ((t.conditions || []).some((c) => c.key === 'off-guard') || !!(t.live && (t.gmConditions || []).some((c) => c.key === 'off-guard')));
   }
   /** Damage a weapon's traits add that the app can tell for itself: { damage, extras }.
    *  - Backstabber: 1 precision damage against an off-guard creature (2 with a +3 weapon). On by itself when the picked
    *    target is off-guard; a switch on the card otherwise (no target picked, or flanking the app doesn't know about).
-   *  - Forceful: 1 more damage per weapon die on your second attack of the turn, 2 per die on the third and later. */
+   *  - Forceful: 1 more damage per weapon die on your second attack of the turn, 2 per die on the third and later.
+   *  - Twin: 1 more damage per weapon die when you attacked with a different weapon of the same type this turn. */
   function traitDamage(o, tracker, damage) {
     const out = { damage: [], extras: [] }, traits = o.traits || [], first = damage[0];
     if (!first) return out;
     if (traits.includes('backstabber')) {
-      const t = currentTarget(tracker);
-      const og = !!t && ((t.conditions || []).some((c) => c.key === 'off-guard') || !!(t.live && (t.gmConditions || []).some((c) => c.key === 'off-guard')));
+      const og = targetOffGuard(tracker);
       const byHand = SE.state(tracker.extras).on.includes('backstabber'), n = (o.strike.potency || 0) >= 3 ? 2 : 1;
       out.extras.push(Object.assign({ id: 'backstabber', label: 'Backstabber +' + n, on: og || byHand, tip: 'Backstabber: ' + n + ' precision damage against an off-guard creature. On by itself when your target is off-guard.' }, og ? { auto: 'against an off-guard target' } : null));
       if (og || byHand) out.damage.push({ formula: String(n), type: first.type, precision: true, label: 'Backstabber' });
@@ -792,6 +809,10 @@
     const attacks = (tracker.turn && tracker.turn.attacks) || 0, dice = Number((/^(\d+)d/.exec(first.formula || '') || [])[1]) || 1;
     if (traits.includes('forceful') && attacks >= 1 && isMyTurn(tracker)) {
       out.damage.push({ formula: String(dice * (attacks >= 2 ? 2 : 1)), type: first.type, label: 'Forceful' });
+    }
+    const struck = (tracker.turn && tracker.turn.struck) || [];
+    if (traits.includes('twin') && isMyTurn(tracker) && struck.some((x) => x.id !== o.id && C.key(x.name) === C.key(o.name))) {
+      out.damage.push({ formula: String(dice), type: first.type, label: 'Twin' });
     }
     return out;
   }
@@ -985,6 +1006,7 @@
     } else return null;
     const mods = R.conditionModifiers(ctx.conditions, target).concat(has(ctx.conditions, 'fascinated') && (target.kind === 'skill' || target.kind === 'perception') ? [{ label: 'Fascinated', type: 'status', value: -2 }] : []);
     if (isAttack(o)) mods.push(...R.multipleAttackPenalty((ctx.turn.attacks || 0) + 1, o.strike ? o.strike.agile : false));
+    if (o.strike && sweeps(o, ctx.turn, ctx.targetId)) mods.push({ label: 'Sweep', type: 'circumstance', value: 1 });
     const res = R.resolveModifiers(mods);
     return { bonus: base + res.total, base, mods: res.modifiers, skill };
   }
@@ -1117,6 +1139,9 @@
     if (frequencyOf(o.frequency)) tr.uses[o.id] = (tr.uses[o.id] || 0) + 1;
     turn.used.push(o.id);
     turn.last = o.id;
+    // the weapons attacked with, and at whom (more.weapons: an activity's Strikes)
+    const weapons = o.strike ? [o] : (more && more.weapons) || [];
+    if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
     const fx = ON_USE[C.key(o.name)];
     if (fx) fx(tr);
     // A thrown weapon (a bola, a javelin) leaves the hand and lands near the target.
@@ -1130,7 +1155,7 @@
   /** What assess needs, from a tracker. castRank: { option id: slot rank } picked on the cards. */
   function contextOf(tracker, ch, castRank) {
     const held = tracker.held || defaultLoadout(ch);
-    return { character: ch, conditions: tracker.conditions, states: tracker.states, turn: tracker.turn, uses: tracker.uses, held,
+    return { character: ch, conditions: tracker.conditions, states: tracker.states, turn: tracker.turn, uses: tracker.uses, held, targetId: tracker.targetId || null,
       dropped: tracker.dropped || [], spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
@@ -1214,7 +1239,7 @@
       if (o.strike) { view.lo = loadout(ch, heldOf(sim, ch)); view.sv = strikeView(o, ch, sim, view.lo); }
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
-      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], attacks: act && act.strikes.length ? act.mapAdd : undefined });
+      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined });
       if (o.strike) sim = afterStrike(sim, ch, o, loadout(ch, heldOf(sim, ch)), null);
       return { entry, o, view };
     }
@@ -1227,6 +1252,7 @@
     const tr = JSON.parse(JSON.stringify(tracker));
     tr.turn.actionsUsed -= 1;
     const last = tr.turn.used.pop();
+    if (last && tr.turn.struck) { const k = tr.turn.struck.map((x) => x.by).lastIndexOf(last); if (k >= 0) tr.turn.struck = tr.turn.struck.filter((x, i) => i < k || x.by !== last); }
     const o = last && (ch.options || []).find((x) => x.id === last);
     if (o) tr.turn.attacks = Math.max(0, tr.turn.attacks - attackCount(o));
     tr.turn.last = tr.turn.used[tr.turn.used.length - 1] || null;

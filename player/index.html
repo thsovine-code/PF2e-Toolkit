@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=0e36d248">
+<link rel="stylesheet" href="src/styles.css?v=aed2b062">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -200,6 +200,9 @@
     <footer class="foot-bar" ref="foot" v-show="footOn" :class="{ min: prefs.footMin }" aria-label="Hit points, hands and spells">
       <div id="foot-hp" class="foot-slot"></div>
       <div id="foot-states" class="foot-slot"></div>
+      <!-- minimized: your HP beside the hands (click for the whole bar, to change it) -->
+      <button type="button" class="foot-hp-mini" v-if="prefs.footMin && character" :class="hpClass()" @click="prefs.footMin = false" title="Your hit points. Click for the whole bar, to change them.">
+        <span class="fhm-label">HP</span> <b>{{ hpNow }}</b><span class="fhm-max">/{{ hpMax }}</span><span class="fhm-temp" v-if="tracker && tracker.hp && tracker.hp.temp"> +{{ tracker.hp.temp }} temp</span><span class="fhm-cond" v-if="condChips.length" :title="condChips.map(c => c.label + (c.valued ? ' ' + c.value : '')).join(', ')"> &middot; {{ condChips.length }} condition{{ condChips.length === 1 ? '' : 's' }}</span></button>
       <div id="foot-hands" class="foot-slot"></div>
       <div id="foot-spells" class="foot-slot"></div>
       <!-- minimized: only what is in each hand, at the right -->
@@ -257,7 +260,7 @@
         </section>
 
         <section v-for="s in shownSections" :key="s.group.key" class="group" :class="['g-' + s.group.key, { 'react-now': reactionTime && s.group.key === 'reaction' }]">
-          <h2>{{ s.group.label }} <span class="hidden-count" v-if="s.hidden">{{ s.hidden }} hidden</span>
+          <h2>{{ s.group.label }} <button type="button" class="hidden-count" v-if="s.hidden" @click="toggle('hid:' + s.key)" :aria-pressed="s.reveal" :title="hiddenTip(s)">{{ s.reveal ? 'hide ' + s.hidden + ' again' : s.hidden + ' hidden' }}</button>
             <button v-if="s.subs" class="mini-btn view-toggle" @click="prefs.spellRows = !prefs.spellRows" :title="prefs.spellRows ? 'Show the spells as cards' : 'Show the spells as rows'">{{ prefs.spellRows ? 'Cards' : 'Rows' }}</button>
           </h2>
           <!-- Spells by rank: cantrips, each rank, focus spells; as cards or as rows -->
@@ -744,7 +747,7 @@
     <header @click="toggle(c.o.id)">
       <span class="cost" v-if="c.o.costs">{{ step && step.actions ? glyph(step.actions) : glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost" v-else-if="c.o.cost">{{ glyph(c.o.cost) }}</span>
-      <h3>{{ c.o.name }}<span class="dist" v-if="moveSpeed(c.o)" title="How far it takes you">{{ moveSpeed(c.o) }}</span><span class="fav-star" v-if="!step && isFav(c.o.id)" title="One of your favorites">&#9733;</span><span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
+      <h3>{{ c.o.name }}<span class="dist" v-if="moveSpeed(c.o)" :class="{ cut: distCut(c.o) }" :title="'How far it takes you' + (distCut(c.o) ? ' (' + speedNote + ')' : '')">{{ moveSpeed(c.o) }}</span><span class="fav-star" v-if="!step && isFav(c.o.id)" title="One of your favorites">&#9733;</span><span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
       <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
       <button class="collapse" v-if="lined" @click.stop="expand(c.o.id)" title="Back to one line" aria-label="Back to one line">&#8963;</button>
     </header>
@@ -842,10 +845,10 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="src/character.js?v=dace12ac"></script>
-<script src="src/options.js?v=617482e7"></script>
+<script src="src/options.js?v=30db1906"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=982492ba"></script>
+<script src="src/app.js?v=0d89fcf9"></script>
 </body>
 </html>

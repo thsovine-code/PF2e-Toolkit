@@ -284,10 +284,13 @@ Below HP are your conditions, as the GM Aid's bars show them:
   At the top, the three saves are one joined chip, as in the GM Aid.
 - Move actions show how far they take you beside their name, from your Speeds: Stride 35 ft, Step and Crawl 5 ft,
   Sneak half your Speed, Leap 10 or 15 ft, Climb and Swim at their own Speed if you have one (else the check's 5 or
-  10 ft), Fly and Burrow at theirs.
+  10 ft), Fly and Burrow at theirs. Encumbered takes 10 ft off (the distance turns amber; its tooltip says why), and
+  immobilized, grabbed or restrained leave 0 ft.
 - Weapons are named as the GM Aid's roller names them: "+1 Striking Cold Iron Flail" is the **Flail** (a PDF's names
   carry the runes; a Pathbuilder JSON's already don't).
 - Feats and features the rules data doesn't have are listed in a bar under the cards.
+- **"3 hidden"** beside a section's name says why on hover (can't use now, untrained, niche); click it to show them
+  there, and again to hide them.
 - **Line cards** (Settings, Cards, Card style: **Line**): one line a card: its cost, name, the numbers that matter
   and its traits, with the button that uses (or plans) it. A Strike reads **◆ Fist | +11 2d4+4b (attack, agile...)**,
   Stride **◆ Stride | 35 ft (move)**, a skill action its bonus and what it goes against, a spell its save, range,
@@ -326,7 +329,8 @@ beside a page means something on it is changed from the default.
 - **Layout:** where Hit points, Hands, States and Spells go: the **Side panel**, a **Bottom bar** fixed along the
   bottom of the window (more width for the cards; your AC and saves move there too, beside your HP, and the
   conditions palette opens upwards over the cards; each hand is as wide as what it holds; ▾ in its top right
-  corner minimizes it to one slim line of what is in each hand, handy on a narrow screen), or **None** (your HP shows
+  corner minimizes it to one slim line of your HP (and how many conditions) and what is in each hand, handy on a
+  narrow screen; click the HP for the whole bar), or **None** (your HP shows
   at the top). And the Rolls column
   (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
@@ -391,13 +395,16 @@ ones a character has comes from their class, level and feats:
 - Some follow a state instead of a switch: Precise Strike is on while you have panache, Rage while you're raging.
 - A Finisher's dice replace Precise Strike's for one attack, then the switch goes off.
 - A precision edge goes off when an attack hits (with a DC typed in).
-- Sneak Attack stays as you set it, because whether the target is off-guard is up to you.
+- Sneak Attack comes on by itself when your picked target is off-guard (on agile, finesse and ranged attacks).
+  Otherwise it's a switch that stays as you set it, for when the target is off-guard in a way the app doesn't know.
 - An attack in the log has its own **Damage** and **Crit** buttons. They roll the damage the Strike had when it was
   made, so a Finisher's dice are still there after its switch goes off. Crit is highlighted on a critical hit.
 - If Pathbuilder has Sneak Attack typed into a weapon's extra damage, the switch replaces it, so it isn't counted twice.
 - Weapon traits: **Backstabber** adds 1 precision damage (2 with a +3 weapon) by itself when your picked target is
   off-guard, and is a switch on the card otherwise. **Forceful** adds 1 damage per weapon die on your second attack of
-  the turn and 2 per die after. **Deadly** and **fatal** dice are added on a critical hit.
+  the turn and 2 per die after. **Twin** adds 1 per weapon die once you've attacked with another weapon of the same
+  type this turn. **Sweep** gives +1 to the attack once this weapon has attacked a different target this turn (with
+  targets picked, so the app knows who you attacked). **Deadly** and **fatal** dice are added on a critical hit.
 
 Vicious Swing, Double Slice, Flurry of Blows and Spellstrike aren't switches: they're action cards of their own.
 
