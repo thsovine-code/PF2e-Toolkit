@@ -108,7 +108,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, cardStyle, side, log, showText, hideBlocked,
   freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
-  reactW, reactH, enemyBorder, favorites, cardWidth, cardFont, cardPad, footer, targetNumbers, portraitOpacity).
+  reactW, reactH, enemyBorder, favorites, cardWidth, cardFont, cardPad, panels, targetNumbers, portraitOpacity,
+  hiddenGear). `upgradePrefs` brings saved ones up to date (compact → cardStyle, side/footer → panels, the first
+  slider defaults → the new ones).
   reactColOn needs planTurn too. Options with `type: 'range'` (min, max, step, unit) are sliders; `defaultOf(key)`.
   The card sliders reach the CSS through `cardVars` (watched onto `<html>`): `--card-w` (grid minmax, plan step
   width), `--card-zoom` (`zoom` on .card / .card-line / .spell-row, so the text grows while the card keeps its
@@ -164,10 +166,17 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   column (it grows down).
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
   Hit points box shows them; the header's HP stat only shows with the side panel and the bottom bar off.
-- Bottom bar (prefs.footer): the Hit points and Hands panels are `<teleport defer>`s to `#foot-hp` / `#foot-hands`
-  (in `footer.foot-bar`, always in the page, `v-show`) or `#side-hp` / `#side-hands` in the side panel. `watchFoot`
-  (mounted, updated) keeps its height in `--foot-h`, which the layout's padding, the sticky columns' max-height and the
-  toast allow for.
+- Panels (prefs.panels 'side' | 'bottom' | 'none'; computeds `sideOn`, `footOn`): Hit points, States, Hands and
+  Spells are `<teleport defer>`s to `#foot-*` (in `footer.foot-bar`, always in the page, `v-show`) or `#side-*` in
+  the side panel. `watchFoot` (mounted, updated) keeps the bar's height in `--foot-h`, which the layout's padding,
+  the sticky columns' max-height and the toast allow for. No backdrop-filter on the bar: it would trap the condition
+  palette (position: fixed), which opens upwards from the bar. AC, saves and Perception are the `stat-chips`
+  component (forwarded like option-card): in the header, or in the bar's Hit points panel when footOn.
+- Hands panel: `shownGear` drops what `prefs.hiddenGear[activeId]` hides (`hideGear` on right-click, `unhideGear`),
+  unless it is in hand. `.hands-head` holds the title and hand slots (one line in the bar).
+- 3rd action view ('third'): `O.thirdAction(o)` (options.js: THIRD_ACTIONS by name, then bravado / stance / 1-action
+  defense; never the attack trait) picks the cards and gives the `.why.third` line; `thirdHot` (2+ attacks) lights
+  the tab. Trait tooltips: character.js looks a trait up without its die ("deadly-d10" → Deadly); BUILD 4.
 - Hands: `O.itemsOf` always ends with the generic object (`O.OBJECT_ID` 'item:object', kind 'object', one hand), so
   every character can Draw / Stow / Drop one; `handOption` names its steps ("Draw an object").
 - Background portrait: `portraits` ({ character id: data: URL }) in localStorage `bone-ledger.player.portraits`,

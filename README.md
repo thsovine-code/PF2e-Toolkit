@@ -92,7 +92,8 @@ The rules it applies:
 
 **Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
 **Object** for anything else you take in hand (a potion, a scroll, a tool): Draw it and it fills a hand, as a weapon
-would, until you Stow or Drop it. A new
+would, until you Stow or Drop it. Right-click (or long-press) an item to hide it from the list; **Show hidden** brings
+it back (an item in hand always shows). A new
 character starts with their first weapon ready (a bow or two-handed weapon in both hands) and a shield in the other hand
 if one is free; a buckler is strapped on.
 - **Draw**, **Stow** and **Pick up** are an Interact (one action). **Drop** is a Release (free). Tick "Change without
@@ -275,6 +276,13 @@ Below HP are your conditions, as the GM Aid's bars show them:
   is hidden there, blocked or not, so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
 - **Dimming:** a card dimmed from its menu fades and moves to the end of its section. Bring it back from its menu,
   or use "Bring back" beside the filters. End encounter brings them all back.
+- **3rd action**, after Favorites, lists good things to do with an action once your next Strike would only hit on a
+  high roll: Raise a Shield, Take Cover, Hide, Step or Stride into flanking, Demoralize, Feint, Recall Knowledge,
+  getting ready to Aid, Interact for a potion, your bravado and stance actions... Each card says what it does for
+  you or the party. The tab lights up once you've made two attacks. Nothing leaves the other tabs for it.
+- On a card, 🎲 rolls it without spending anything (Roll only), and **Damage | Crit** are one joined chip. At the top,
+  the three saves are one joined chip, as in the GM Aid.
+- Feats and features the rules data doesn't have are listed in a bar under the cards.
 - **Line cards** (Settings, Cards, Card style: **Line**): one line a card: its cost, name, the numbers that matter
   and its traits, with the button that uses (or plans) it. A Strike reads **◆ Fist | +11 2d4+4b (attack, agile...)**,
   Stride **◆ Stride | 35 ft (move)**, a skill action its bonus and what it goes against, a spell its save, range,
@@ -304,11 +312,13 @@ beside a page means something on it is changed from the default.
   columns, across the page); the Reactions column; hand changes without spending actions.
 - **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders; traits; rules text open on
   every card; the **card style**: Full, Compact or Line (above); and sliders for the cards' **width**, **text size**
-  and **padding** (↻ puts one back).
-- **Layout:** the side panel; the Rolls column (with Targets above the rolls). Drag the thin dividers between the
+  and **padding** (↻ puts one back; the defaults, 360 px, 110% and 140%, are mid-slider).
+- **Layout:** where Hit points, Hands, States and Spells go: the **Side panel**, a **Bottom bar** fixed along the
+  bottom of the window (more width for the cards; your AC and saves move there too, beside your HP, and the
+  conditions palette opens upwards over the cards), or **None** (your HP shows at the top). And the Rolls column
+  (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
-  The widths are saved. **Hit points and Hands along the bottom** puts those two panels in a bar fixed to the bottom of
-  the window, which leaves more width for the cards (turn the side panel off too for the most).
+  The widths are saved.
 - **Portrait:** choose a picture of your character, and it shows faintly behind the page (as the GM Aid's background
   portrait), with a slider for how strongly. It's scaled down and kept in this browser, for that character.
 - **Owlbear Rodeo:** the link, your token, the turn border, rolling with Dice+ and who sees those rolls, and

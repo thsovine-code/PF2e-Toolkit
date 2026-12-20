@@ -137,6 +137,19 @@ test('hands: every character can draw an object, which fills a hand until it is 
   assert.strictEqual(O.loadout(sw, tr.held).free, 1);
 });
 
+test('good third actions: by name and by trait, never an attack', () => {
+  const sw = character('swashbuckler');
+  const why = (name) => O.thirdAction(opt(sw, name));
+  assert.match(why('Raise a Shield'), /AC/);
+  assert.match(why('Demoralize'), /Frightened/);
+  assert.match(why('Step'), /flanking/);
+  assert.strictEqual(why('Trip'), '', 'Trip has the attack trait: the penalty applies to it');
+  assert.strictEqual(why('Fist'), '', 'no Strike');
+  assert.match(O.thirdAction({ name: 'Made Up', cost: 1, traits: ['bravado'] }), /panache/);
+  assert.match(O.thirdAction({ name: 'Some Stance', cost: 1, traits: ['stance'] }), /stance/i);
+  assert.strictEqual(O.thirdAction({ name: 'Reactive Strike', cost: 'reaction', traits: [] }), '');
+});
+
 test('hands: a Strike needs its weapon in hand, and a bow both hands to fire', () => {
   const y = character('yaratza');
   let tr = O.freshTracker(y);

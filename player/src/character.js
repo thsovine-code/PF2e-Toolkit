@@ -325,7 +325,11 @@
     const traitInfo = {};
     if (libs.traits) {
       const tl = asLib(libs.traits);
-      for (const o of options.concat(passives)) for (const t of o.traits) if (!(t in traitInfo)) { const r = Ref.find(tl, t.replace(/-/g, ' ')); if (r) traitInfo[t] = r.text; }
+      for (const o of options.concat(passives)) for (const t of o.traits) if (!(t in traitInfo)) {
+        // "deadly-d10", "two-hand-d12", "versatile-p": the trait's own entry, else the one without its die or letter
+        const r = Ref.find(tl, t.replace(/-/g, ' ')) || Ref.find(tl, t.replace(/(?:-(?:\d*d?\d+|[a-z]))+$/, '').replace(/-/g, ' '));
+        if (r) traitInfo[t] = r.text;
+      }
     }
 
     // Assurance, one feat per skill: { athletics: 22 } (10 + proficiency bonus), or null where a PDF does not tell the rank.
@@ -351,7 +355,7 @@
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 3;
+  const BUILD = 4;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };

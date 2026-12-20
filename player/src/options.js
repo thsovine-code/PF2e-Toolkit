@@ -1414,6 +1414,50 @@
     const s = c.o.spell;
     return s && s.save && Number.isFinite(s.dc) ? s.dc - 10 : null;
   }
+  /* ---------- Good third actions: what to do with an action once your next Strike would take a big penalty ----------
+   * By name (lower case), then by trait; nothing with the attack trait (the multiple attack penalty is the point), and
+   * no reaction but Aid, whose preparing is the action. The text says what the action does for you or the party. */
+  const THIRD_ACTIONS = {
+    'raise a shield': 'Your shield\'s bonus to AC (usually +2) until your next turn, and Shield Block is ready for the hit that gets through.',
+    'shield': 'The spell: +1 AC until your next turn, and you can Shield Block with it.',
+    'take cover': 'Behind cover, it becomes greater cover: +4 AC, Reflex and Stealth until you move, attack or end it.',
+    'hide': 'With cover or concealment: hidden from those who fail, so their attacks need a DC 11 flat check, and they are off-guard to your next attack.',
+    'sneak': 'Move while staying hidden, to start next turn against foes who are off-guard to you.',
+    'step': 'Five feet without triggering reactions: into a flanking spot (the target is off-guard, −2 AC, to you and your ally), or out of its reach, so it spends an action coming back.',
+    'stride': 'Into flanking (the target is off-guard, −2 AC, to you and your ally), out of reach so the enemy spends an action moving, or to a better place for next turn.',
+    'tumble through': 'Move through an enemy\'s space: to a flanking spot, or past it out of reach.',
+    'stand': 'Get up while you can: prone, you are off-guard and take −2 on your attacks.',
+    'demoralize': 'Frightened 1 (2 on a critical success): −1 to all its checks and DCs, AC included, for the whole party\'s attacks and spells.',
+    'feint': 'On a success it is off-guard (−2 AC) against your next melee Strike before the end of your next turn: next turn\'s first, strongest attack.',
+    'create a diversion': 'Hidden from those it fools until your turn ends: mostly worth it as a bravado action (panache) or to make a ranged Strike next.',
+    'bon mot': '−2 to its Will saves and Perception (−3 on a critical success), so your casters\' Will spells land.',
+    'recall knowledge': 'Learn its weaknesses, resistances or weakest save, so next turn\'s attacks and spells go where it hurts.',
+    'seek': 'Find hidden or undetected foes, so you and your allies know where to strike.',
+    'point out': 'Shows your allies where an undetected creature is, so they can target it.',
+    'aid': 'Spend this action getting ready, then your reaction gives an ally +1 on that check (more on a critical success).',
+    'ready': 'Pick a trigger and one action to take with your reaction then: step away as it closes in, raise a shield as it swings. A readied Strike keeps the penalty you have now.',
+    'interact': 'Draw a potion, a scroll or the weapon you need next turn, or open the door, so next turn\'s actions go further.',
+    'sustain': 'Keeps a sustained spell going for another round.',
+    'command an animal': 'Your companion gets two actions: its attacks have their own multiple attack penalty, not yours.',
+    'administer first aid': 'Stabilize a dying ally or stop a bleed before it takes them down.',
+    'battle medicine': 'Heals an ally in the middle of the fight.',
+    'avert gaze': '+2 to your saves against visual effects (a gaze, a flash) until your next turn.',
+    'hunt prey': 'Mark your prey now, so next turn starts with your edge on it.',
+    'exploit vulnerability': 'Find its weakness and make your Strikes hit it, ready for next turn.'
+  };
+  /** Why an option is a good third action (thirdAction(o)), or '' when it isn't one. */
+  function thirdAction(o) {
+    if (!o || (o.traits || []).includes('attack')) return '';
+    const name = String(o.name || '').toLowerCase();
+    if (THIRD_ACTIONS[name]) return o.cost === 'reaction' && name !== 'aid' ? '' : THIRD_ACTIONS[name];
+    if (o.cost !== 1 && o.cost !== 'free') return '';
+    const tr = o.traits || [];
+    if (tr.includes('bravado')) return 'Bravado: a success gives you panache for a finisher next turn (a failure gives it until the end of your next turn).';
+    if (tr.includes('stance')) return 'A stance: take it now, and next turn starts with its benefits.';
+    if (o.group === 'defense' && o.cost === 1) return 'A defensive action, for the action that would only hit on a high roll.';
+    return '';
+  }
+
   /** A card's level for sorting: a feat's level, a spell's rank (cantrips 0), else 0. */
   function levelOf(o) {
     if (o.spell) return o.spell.cantrip ? 0 : Number(o.spell.castRank || o.spell.rank) || 0;
@@ -1457,7 +1501,7 @@
   return { EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, OBJECT_ID, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,

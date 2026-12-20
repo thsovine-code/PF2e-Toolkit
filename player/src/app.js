@@ -46,6 +46,8 @@
   ];
   /* The Favorites view: every pinned card in one section, whatever its group (each keeps its group's colour). */
   const FAV_GROUP = { key: 'fav', label: 'Favorites', encounter: true };
+  /* The Third action view: what to do with an action once your next Strike would take a big penalty (O.thirdAction). */
+  const THIRD_GROUP = { key: 'third', label: 'Good third actions', encounter: true };
   const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked' };
   const GLYPH = { 1: '◆', 2: '◆◆', 3: '◆◆◆', reaction: '⟲', free: '◇' };
   const DEGREE_LABEL = R.DEGREE_LABELS;
@@ -85,13 +87,27 @@
    * cost, name, the numbers that matter, traits; the name opens the whole card). favorites: { characterId: [option
    * ids] }, the cards pinned from the right-click menu, shown in the Favorites view (and the favorite reactions in the
    * Reactions column). cardWidth (px), cardFont and cardPad (%): the cards' least width, text size and padding (the
-   * sliders on the Cards page). footer: the Hit points and Hands panels in a bar along the bottom of the window.
+   * sliders on the Cards page; their defaults sit mid-slider). panels: where Hit points, Hands, States and Spells go:
+   * 'side' (the side panel), 'bottom' (a bar along the bottom of the window) or 'none'. hiddenGear: { characterId:
+   * [item ids] } hidden from the Hands panel's list (right-click).
    * targetNumbers: the Targets panel shows each one's AC and saves. portraitOpacity (%): how strong the background
    * portrait is (the picture itself is kept apart, under PORTRAIT_STORE). */
-  const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', side: true, log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
+  const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
-    cardWidth: 255, cardFont: 100, cardPad: 100, footer: false, targetNumbers: false, portraitOpacity: 14 };
+    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {} };
+  /* Where the side panels go (Settings → Layout). */
+  const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
+  /** Saved settings brought up to date: the side panel and bottom bar switches became one choice (panels), and the card
+   * sliders' first defaults (255 px, 100%, 100%), never moved, give way to the new ones. */
+  function upgradePrefs(saved) {
+    const p = Object.assign({}, saved || {});
+    if (p.compact && !p.cardStyle) p.cardStyle = 'compact';
+    if (!p.panels && ('side' in p || 'footer' in p)) p.panels = p.footer ? 'bottom' : p.side === false ? 'none' : 'side';
+    delete p.side; delete p.footer; delete p.compact;
+    if (p.cardWidth === 255 && p.cardFont === 100 && p.cardPad === 100) { delete p.cardWidth; delete p.cardFont; delete p.cardPad; }
+    return Object.assign({}, DEFAULT_PREFS, p);
+  }
   /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
   const PORTRAIT_STORE = 'bone-ledger.player.portraits';
   const PORTRAIT_MAX = 1100;     // px: an uploaded picture is scaled down to this on its longer side
@@ -139,9 +155,9 @@
       { key: 'targetNumbers', label: 'Targets\' AC and saves', hint: 'Under each one in the Targets panel. Off: its AC button shows them.' }
     ] },
     { key: 'cards', icon: '▤', label: 'Cards', extra: ['cardStyle'], options: [
-      { key: 'cardWidth', type: 'range', min: 180, max: 520, step: 5, unit: ' px', label: 'Card width', hint: 'The least width of a card: the cards share each row out above it.' },
-      { key: 'cardFont', type: 'range', min: 75, max: 150, step: 5, unit: '%', label: 'Text size', hint: 'Everything on the cards, buttons included.' },
-      { key: 'cardPad', type: 'range', min: 20, max: 200, step: 10, unit: '%', label: 'Card padding', hint: 'The space inside each card, round its text.' },
+      { key: 'cardWidth', type: 'range', min: 200, max: 520, step: 5, unit: ' px', label: 'Card width', hint: 'The least width of a card: the cards share each row out above it.' },
+      { key: 'cardFont', type: 'range', min: 70, max: 150, step: 5, unit: '%', label: 'Text size', hint: 'Everything on the cards, buttons included.' },
+      { key: 'cardPad', type: 'range', min: 40, max: 240, step: 10, unit: '%', label: 'Card padding', hint: 'The space inside each card, round its text.' },
       { key: 'hideBlocked', label: 'Hide what I can\'t use' },
       { key: 'hideUntrained', label: 'Hide skill actions I\'m untrained in' },
       { key: 'spellRows', label: 'Spells as rows, not cards' },
@@ -149,10 +165,8 @@
       { key: 'traits', label: 'Traits' },
       { key: 'showText', label: 'Rules text open on every card' }
     ] },
-    { key: 'layout', icon: '◫', label: 'Layout', options: [
-      { key: 'side', label: 'Side panel', hint: 'Hit points and conditions, hands, spells.' },
-      { key: 'log', label: 'Rolls column', hint: 'Targets and the log of your rolls.' },
-      { key: 'footer', label: 'Hit points and Hands along the bottom', hint: 'In a bar fixed to the bottom of the window instead of the side panel, which leaves more width for the cards.' }
+    { key: 'layout', icon: '◫', label: 'Layout', extra: ['panels'], options: [
+      { key: 'log', label: 'Rolls column', hint: 'Targets and the log of your rolls.' }
     ] },
     { key: 'colours', icon: '◐', label: 'Colours', extra: ['theme'], options: [] },
     { key: 'portrait', icon: '▣', label: 'Portrait', options: [
@@ -188,11 +202,12 @@
         characters: saved.characters || {},
         trackers: saved.trackers || {},
         activeId: saved.activeId || null,
-        prefs: Object.assign({}, DEFAULT_PREFS, saved.prefs && saved.prefs.compact && !saved.prefs.cardStyle ? { cardStyle: 'compact' } : {}, saved.prefs || {}),
+        prefs: upgradePrefs(saved.prefs),
         settingsOpen: false,
         settingsTab: 'turn',   // the Settings page shown
         settingsPages: SETTINGS_PAGES,
         cardStyles: CARD_STYLES,
+        panelChoices: PANEL_CHOICES,
         cardMenu: null,        // a card's right-click menu: { o, x, y } while it is open
         portraits: readPortraits(),   // { character id: data: URL }: the background portraits (Settings, Portrait)
         condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
@@ -312,10 +327,19 @@
         const r = this.sections.filter((s) => s.group.key === 'reaction');
         return r.concat(this.sections.filter((s) => s.group.key !== 'reaction'));
       },
+      /** Where Hit points, Hands, States and Spells are: the side panel, or the bar along the bottom (or neither). */
+      sideOn() { return this.prefs.panels === 'side'; },
+      footOn() { return this.prefs.panels === 'bottom'; },
+      /** Several attacks made: the Third action tab stands out. */
+      thirdHot() { return !!(this.tracker && this.tracker.turn.attacks >= 2); },
+      /** The Hands panel's list, less what was hidden from it (right-click), which still shows while it is in hand. */
+      gearHidden() { return new Set((this.prefs.hiddenGear && this.prefs.hiddenGear[this.activeId]) || []); },
+      shownGear() { return this.gearRows.filter((g) => !this.gearHidden.has(g.id) || g.held !== null); },
+      hiddenGearCount() { return this.gearRows.length - this.shownGear.length; },
       /** The columns, with the widths the dividers set. */
       layoutStyle() {
         const cols = [];
-        if (this.prefs.side) cols.push(this.prefs.sideW + 'px', '16px');
+        if (this.sideOn) cols.push(this.prefs.sideW + 'px', '16px');
         cols.push('minmax(0, 1fr)');
         if (this.prefs.log) cols.push('16px', this.prefs.logW + 'px');
         return { '--cols': cols.join(' ') };
@@ -444,6 +468,13 @@
         const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
         const view = this.prefs.view;
         const out = [];
+        // Good third actions: a list of its own, beside the others (nothing leaves them for it).
+        if (view === 'third') {
+          const list = O.sortCards(this.cards.filter((c) => O.thirdAction(c.o) && match(c.o)), this.prefs.sortBy, true);
+          const keep = this.prefs.hideBlocked && !q ? list.filter((c) => c.view.status !== 'blocked') : list;
+          if (list.length) out.push({ group: THIRD_GROUP, cards: dimLast(keep), hidden: list.length - keep.length });
+          return out;
+        }
         // Favorites: the pinned cards, all in one section, blocked or not (they were picked, so none is hidden).
         if (view === 'fav') {
           const passives = this.character ? this.character.passives.map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
@@ -827,7 +858,18 @@
         if (key) this.moveStep({ key }, i);
       },
       isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
-      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites }); },
+      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, hiddenGear: this.prefs.hiddenGear }); },
+      thirdWhy(o) { return O.thirdAction(o); },
+      /* ---------- The Hands panel: right-click an item to take it off the list ---------- */
+      hideGear(ev, g) {
+        if (ev.shiftKey) return;
+        ev.preventDefault();
+        const all = Object.assign({}, this.prefs.hiddenGear || {});
+        all[this.activeId] = ((all[this.activeId] || []).filter((id) => id !== g.id)).concat(g.id);
+        this.prefs.hiddenGear = all;
+        this.flash(g.name + ' hidden from the Hands panel' + (g.held !== null ? ' once it is out of your hands' : '') + ': "Show hidden" there brings it back.');
+      },
+      unhideGear() { const all = Object.assign({}, this.prefs.hiddenGear || {}); delete all[this.activeId]; this.prefs.hiddenGear = all; },
       defaultOf(key) { return DEFAULT_PREFS[key]; },
       /* ---------- The bottom bar (Settings → Layout): its height, as --foot-h, so the page leaves room for it ---------- */
       watchFoot() {
@@ -1296,8 +1338,10 @@
         const width = Math.max(box.width + 24, 250), left = Math.max(6, Math.min(box.left, window.innerWidth - width - 6));
         const tall = Math.ceil(O.CONDITION_LIST.length / Math.max(1, Math.floor((width - 20) / 100))) * 24 + 16;
         const below = window.innerHeight - btn.bottom - 8, above = btn.top - 12;
-        // below if it fits there, else above if it fits there, else the roomier side (it scrolls)
-        this.condPalette = below >= tall || (above < tall && below >= above)
+        // below if it fits there, else above if it fits there, else the roomier side (it scrolls); from the bottom bar,
+        // always above, over the cards
+        const up = !!ev.currentTarget.closest('.foot-bar');
+        this.condPalette = !up && (below >= tall || (above < tall && below >= above))
           ? { left: left + 'px', width: width + 'px', top: btn.bottom + 4 + 'px', maxHeight: below - 4 + 'px' }
           : { left: left + 'px', width: width + 'px', bottom: window.innerHeight - btn.top + 4 + 'px', maxHeight: btn.top - 12 + 'px' };
       },
@@ -1882,6 +1926,14 @@
       el.addEventListener('click', (e) => { if (recent()) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
     },
     updated(el, binding) { el._hold = binding.value; }
+  });
+  /* AC, the three saves (one joined chip, as the GM Aid's) and Perception: in the header, or in the bottom bar's Hit
+   * points panel. hp: the HP stat too (the header's, with no panel for Hit points). */
+  app.component('stat-chips', {
+    template: '#stat-chips',
+    props: { hp: { type: Boolean, default: false } },
+    computed: forwarded.computed,
+    methods: forwarded.methods
   });
   app.component('option-card', {
     template: '#option-card',
