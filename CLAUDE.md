@@ -286,6 +286,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `roomTokens` (what the companion sends: linked tokens only, hidden creatures never). A creature is live only
     with TARGET data that isn't `{ off: true }` (the GM Aid writes off outside a live encounter; bridge version 15). options.js `countedConditions`: a live target's
     numbers already count the GM's conditions, so only the player's others are added.
+    Dead and dying: the GM Aid's conditions carry `{ key: 'dying', value: n }` and, once it's dead, `{ key: 'dead' }`.
+    `liveTargets` sets `dead` (sorted last); `mergeLive` and `O.pickTarget` never leave a dead one picked
+    (`removeTarget` falls back to a living one); app.js `pickTarget`, `sendDamage`, `unsentConds` refuse it and
+    `syncFromRoom` flashes when the picked one dies. Labels: `O.TARGET_ONLY_CONDITIONS` (Dead, kept out of the picker)
+    and `O.TARGET_CONDITION_TIPS`; the row gets `.dead`.
   - `player/src/link.js` (`BLLink`): the relay client for both ends, reconnecting. Message types are in its header.
     `link-config.js` holds the relay address (localhost: the dev relay; hosted: `RELAY`, empty until deployed).
   - `player/owlbear/`: the companion extension (background + popover pages). Owlbear joins the site's origin and the

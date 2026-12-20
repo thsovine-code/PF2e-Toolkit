@@ -529,6 +529,11 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   defenses for players' Bone Ledger") are the GM Aid's own numbers, its conditions already counted. Conditions the GM
   put on show dashed. Conditions you put on (a Trip's prone) count until the GM puts the same one on. Their HP shows
   unless the GM hides it. Creatures the GM hides, or hides from players, are not sent at all.
+- **The dying and the dead.** A creature the GM gives Dying shows a **Dying 2** chip and is still a target. Once the
+  GM Aid has it dead (0 HP, the Dead condition, or dying 4), it shows **Dead**, greyed and crossed out at the bottom of
+  Targets, and can't be picked: not in the list, not in the header's Target menu. If it was your target, nothing is
+  picked any more ("Bandit is dead: no target picked."). Damage and conditions aren't sent to the dead; the GM Aid
+  would refuse them anyway.
 - **Their numbers once the GM reveals them.** With the GM Aid's "Enemy numbers in players' Bone Ledger" on **Once I
   reveal them**, a live creature's AC and saves show as "AC and saves not revealed yet" until the GM reveals that kind
   of creature (after a Recall Knowledge check, say). Your rolls against it still say Hit or Miss, Success or Failure,

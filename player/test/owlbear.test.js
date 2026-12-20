@@ -155,6 +155,39 @@ test('live targets: known follows the GM Aid\'s reveal; an older GM Aid (no word
   assert.strictEqual(O.numbersHidden(null), false);
 });
 
+test('live targets: a dead creature stays listed but can\'t be picked; a dying one is still a target', () => {
+  const tok = (id, name, conditions) => token(id, name, { [L]: { key: 'c:' + id }, [B]: { health: 0, 'max health': 20 }, [T]: { v: 1, stance: 'enemy', ac: 15, damage: 'auto', condSend: 'auto', conditions } });
+  const dead = tok('d1', 'Bandit', [{ key: 'dead', value: null }]);
+  const dying = tok('y1', 'Thug', [{ key: 'dying', value: 2 }]);
+  const live = OB.liveTargets([dead, dying, room[0]]);
+  assert.deepStrictEqual(live.map((t) => [t.name, t.dead]), [['Ogre', false], ['Thug', false], ['Bandit', true]], 'the dead after the living');
+  assert.deepStrictEqual(live[2].gmConditions, [{ key: 'dead', value: null }]);
+  assert.deepStrictEqual(live[1].gmConditions, [{ key: 'dying', value: 2 }]);
+  assert.deepStrictEqual([O.conditionLabel({ key: 'dead', value: null }), O.conditionLabel({ key: 'dying', value: 2 })], ['Dead', 'Dying 2']);
+  assert.ok(!O.CONDITION_LIST.some((c) => c.key === 'dead'), 'not one the player can pick');
+
+  let tr = OB.mergeLive(O.freshTracker(), live);
+  assert.strictEqual(O.pickTarget(tr, 'live:d1').targetId, null, 'the dead one can\'t be picked');
+  tr = O.pickTarget(tr, 'live:y1');
+  assert.strictEqual(tr.targetId, 'live:y1', 'dying, not dead: still a target');
+  assert.strictEqual(O.currentTarget(tr).name, 'Thug');
+});
+
+test('live targets: a picked creature that dies is let go', () => {
+  const ogreWith = (conditions) => token('o1', 'Ogre', Object.assign({}, room[0].metadata, { [T]: Object.assign({}, ogreTarget, { conditions }) }));
+  let tr = OB.mergeLive(O.freshTracker(), OB.liveTargets([ogreWith([{ key: 'dying', value: 3 }])]));
+  tr = O.pickTarget(tr, 'live:o1');
+  assert.strictEqual(tr.targetId, 'live:o1');
+  tr = OB.mergeLive(tr, OB.liveTargets([ogreWith([{ key: 'dying', value: 4 }, { key: 'dead', value: null }])]));
+  assert.strictEqual(tr.targetId, null, 'nothing is picked');
+  assert.strictEqual(O.currentTarget(tr), null);
+  assert.ok(tr.targets.find((t) => t.id === 'live:o1').dead, 'still on the list, dead');
+  // A hand-typed target taken off falls back to a living one, never the dead.
+  tr = O.addTarget(tr, { name: 'Typed', ac: 18 });
+  tr = O.removeTarget(tr, tr.targetId);
+  assert.strictEqual(tr.targetId, null);
+});
+
 test('My turn only: rolls go to the table on your turn, outside a turn order, and for reactions, saves and flat checks', () => {
   assert.strictEqual(OB.rollsToTable('other', true, false), false, 'an attack on someone else\'s turn stays here');
   assert.strictEqual(OB.rollsToTable('next', true, false), false);

@@ -767,7 +767,7 @@
       signed(n) { return (n >= 0 ? '+' : '') + n; },
       cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; },
       conditionLabel(c) { return O.conditionLabel(c); },
-      conditionTip(key) { const c = O.CONDITION_LIST.find((x) => x.key === key); return c ? c.tip : ''; },
+      conditionTip(key) { const c = O.CONDITION_LIST.find((x) => x.key === key); return O.TARGET_CONDITION_TIPS[key] || (c ? c.tip : ''); },
       traitTip(t) { return (this.character && this.character.traitInfo && this.character.traitInfo[t]) || ''; },
       /** Rules text in paragraphs, with "Critical Success", "Heightened (+1)" and the like picked out. */
       paragraphs(text) {
@@ -1904,7 +1904,10 @@
             this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: theirs });
           }
         }
+        // the picked creature died (mergeLive let it go): say so, or rolls would quietly stop being judged
+        const was = this.tracker.targetId && !tr.targetId && (tr.targets || []).find((t) => t.id === this.tracker.targetId && t.dead);
         if (JSON.stringify(tr) !== JSON.stringify(this.tracker)) this.writeTracker(tr);
+        if (was) this.flash(was.name + ' is dead: no target picked.');
         if (log) this.logLife(log.entry, log.life);
       },
       /** Settings: which token is yours ('' for the one named like the character). */
@@ -2037,11 +2040,16 @@
         } else this.setTracker(O.addTarget(this.tracker, f));
         this.targetForm = null;
       },
-      pickTarget(id) { this.setTracker(O.pickTarget(this.tracker, id)); },
+      pickTarget(id) {
+        const t = id && this.targets.find((x) => x.id === id);
+        if (t && t.dead) { this.flash(t.name + ' is dead.'); return; }
+        this.setTracker(O.pickTarget(this.tracker, id));
+      },
       dropTarget(t) { this.setTracker(O.removeTarget(this.tracker, t.id)); },
       /** A condition a roll put on a target (Trip, Demoralize), taken off by its chip's right-click or long press. */
-      /** The conditions you put on a live creature that the GM hasn't got yet (not off-guard to you, nor ones another brings). */
-      unsentConds(t) { return t.live && t.condSend ? (t.conditions || []).filter((c) => c.key !== 'off-guard' && !c.auto && !c.sent) : []; },
+      /** The conditions you put on a live creature that the GM hasn't got yet (not off-guard to you, nor ones another
+       * brings). None for a dead one: the GM Aid refuses conditions on the dead. */
+      unsentConds(t) { return t.live && t.condSend && !t.dead ? (t.conditions || []).filter((c) => c.key !== 'off-guard' && !c.auto && !c.sent) : []; },
       /** Sends them to the GM Aid through Owlbear (the GM applies them, or is asked first). The GM's own then replace
        * yours on the target (OB.mergeLive). */
       sendTargetConds(t) {
@@ -2295,6 +2303,8 @@
       sendDamage(t, amount, e, parts) {
         const n = parseInt(amount, 10);
         if (!t || !t.live || !t.damage || !(n > 0)) return;
+        // the GM Aid refuses damage to the dead too ("<name> is dead."): said here without asking
+        if (t.dead) { this.flash(t.name + ' is dead.'); return; }
         if (!this.linker || this.linkStatus.level !== 'ok') { this.flash('Not linked to Owlbear just now: tell the GM ' + n + ' damage.'); return; }
         const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         const typed = O.damageParts(parts && parts.length ? parts : [{ type: 'untyped', amount: n }]);

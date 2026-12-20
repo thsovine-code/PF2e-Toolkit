@@ -5,7 +5,9 @@
  *   - Stat Bubbles for D&D: { health, 'max health', 'temporary health', 'armor class', hide };
  *   - com.pf2e-gm-aid/link: { key: 'c:<uid>' for a creature, 'pc:<id>' for a PC };
  *   - com.pf2e-gm-aid/target (creatures only): { v, stance, ac, fortitude, reflex, will, perception, conditions, damage }
- *     as the GM Aid works them out, conditions and effects in; saves and Perception only when the GM shares them; damage
+ *     as the GM Aid works them out, conditions and effects in (conditions: [{ key, value }], which can carry
+ *     { key: 'dying', value: n } and, once the creature is dead, { key: 'dead', value: null }: a dead one is listed but
+ *     can't be picked); saves and Perception only when the GM shares them; damage
  *     'ask' or 'auto' when the GM takes damage from Bone Ledgers. Just { v, hidden: true } for a creature the GM hides,
  *     and { v, off: true } for one not in a live encounter (the fight is over, or not begun).
  * A player's change to their own token's health in Owlbear reaches the GM Aid (its "Take HP changes made in Owlbear"). */
@@ -36,10 +38,11 @@
 
   /**
    * The GM Aid's creatures on the map, as Bone Ledger targets: [{ id: 'live:<token id>', live: true, tokenId, name,
-   * stance, ac, fortitude, reflex, will, perception, hp, maxHp, gmConditions }]. Their numbers are final (the GM Aid
+   * stance, ac, fortitude, reflex, will, perception, hp, maxHp, gmConditions, dead }]. Their numbers are final (the GM Aid
    * counted their conditions), so the engine adds only conditions the player put on that the GM has not.
    * Left out: tokens the players can't see, creatures the GM hides, and anything not linked to a GM Aid creature.
-   * HP is null when the GM hides that token's bubbles. Enemies first, then neutrals and allies, each by name.
+   * HP is null when the GM hides that token's bubbles. Enemies first, then neutrals and allies, each by name; the dead
+   * after all of them.
    */
   function liveTargets(items) {
     const out = [];
@@ -68,8 +71,12 @@
         gmConditions: (Array.isArray(tg.conditions) ? tg.conditions : []).filter((c) => c && COND_KEY_RE.test(String(c.key))).slice(0, 20)
           .map((c) => ({ key: c.key, value: num(c.value) }))
       });
+      const lt = out[out.length - 1];
+      // dead: the GM Aid's word (0 HP, Dead put on by hand, or dying 4). It stays on the list, greyed, but can't be
+      // picked, so nothing is rolled at it or sent to it. Dying alone is still a target.
+      lt.dead = lt.gmConditions.some((c) => c.key === 'dead');
     }
-    return out.sort((a, b) => STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] || a.name.localeCompare(b.name));
+    return out.sort((a, b) => (a.dead ? 1 : 0) - (b.dead ? 1 : 0) || STANCE_ORDER[a.stance] - STANCE_ORDER[b.stance] || a.name.localeCompare(b.name));
   }
 
   /** Whether the GM takes damage from Bone Ledgers for this token: { key, mode: 'ask' | 'auto' }, or null. */
@@ -90,7 +97,7 @@
   /**
    * The tracker's targets with the live ones replaced by the room's: targets typed in by hand stay as they are. A live
    * target keeps the conditions the player put on it, except ones the GM has now put on too (the GM's count then).
-   * One that left the map goes, and if it was picked nothing is. Returns a new tracker.
+   * One that left the map goes, and if it was picked nothing is; so too when the picked one has died. Returns a new tracker.
    */
   function mergeLive(tracker, live) {
     const tr = JSON.parse(JSON.stringify(tracker));
@@ -101,7 +108,7 @@
       return Object.assign({}, t, { conditions: was ? (was.conditions || []).filter((c) => !gm.has(c.key)) : [] });
     });
     tr.targets = (tr.targets || []).filter((t) => !t.live).concat(fresh);
-    if (tr.targetId && !tr.targets.some((t) => t.id === tr.targetId)) tr.targetId = null;
+    if (tr.targetId && !tr.targets.some((t) => t.id === tr.targetId && !t.dead)) tr.targetId = null;
     return tr;
   }
 

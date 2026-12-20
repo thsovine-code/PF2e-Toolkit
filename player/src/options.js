@@ -103,9 +103,18 @@
     if (value <= 0) return removeCondition(conds, key);
     return (conds || []).map((c) => (c.key === key ? Object.assign({}, c, { value }) : c));
   }
+  /** Conditions only the GM Aid puts on a live creature, to read on its chips: not in the picker. */
+  const TARGET_ONLY_CONDITIONS = {
+    dead: { label: 'Dead', valued: false }
+  };
+  /** What a live creature's chip says for the GM Aid's road to death (dying has no tip of its own: it is a PC's in the picker). */
+  const TARGET_CONDITION_TIPS = {
+    dead: 'Dead, says the GM Aid: it can\'t be picked as a target, and no damage or conditions are sent to it.',
+    dying: 'Down and dying: unconscious, so -4 to AC, Perception and Reflex and off-guard (in its numbers already). Still a target.'
+  };
   function conditionLabel(c) {
-    const def = R.CONDITIONS[c.key] || EXTRA_CONDITIONS[c.key];
-    return def ? def.label + (def.valued ? ' ' + c.value : '') : c.key;
+    const def = R.CONDITIONS[c.key] || EXTRA_CONDITIONS[c.key] || TARGET_ONLY_CONDITIONS[c.key];
+    return def ? def.label + (def.valued && c.value !== null && c.value !== undefined ? ' ' + c.value : '') : c.key;
   }
 
   /** How many actions this turn has, and whether reactions are open, after stunned, slowed, quickened and the like. */
@@ -454,9 +463,13 @@
     });
   }
   function removeTarget(tracker, id) {
-    return withTargets(tracker, (tr) => { tr.targets = tr.targets.filter((t) => t.id !== id); if (tr.targetId === id) tr.targetId = tr.targets.length ? tr.targets[tr.targets.length - 1].id : null; });
+    return withTargets(tracker, (tr) => {
+      tr.targets = tr.targets.filter((t) => t.id !== id);
+      if (tr.targetId === id) { const alive = tr.targets.filter((t) => !t.dead); tr.targetId = alive.length ? alive[alive.length - 1].id : null; }
+    });
   }
-  function pickTarget(tracker, id) { return withTargets(tracker, (tr) => { tr.targetId = tr.targets.some((t) => t.id === id) ? id : null; }); }
+  /** Picks a target (none for an id not on the list). A dead one (a live creature the GM Aid says is dead) can't be. */
+  function pickTarget(tracker, id) { return withTargets(tracker, (tr) => { tr.targetId = tr.targets.some((t) => t.id === id && !t.dead) ? id : null; }); }
   /** The target's conditions changed by fn(conditions). */
   function targetConditions(tracker, id, fn) {
     return withTargets(tracker, (tr) => { tr.targets = tr.targets.map((t) => (t.id === id ? Object.assign({}, t, { conditions: fn(t.conditions || []) }) : t)); });
@@ -1694,7 +1707,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,

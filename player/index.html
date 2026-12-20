@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=05a63a10">
+<link rel="stylesheet" href="src/styles.css?v=d860e531">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -193,7 +193,7 @@
       <label class="dc target-pick" v-if="targets.length" title="Rolls are made against this target's AC or DC, unless a DC is typed">Target
         <select :value="tracker.targetId || ''" @change="pickTarget($event.target.value)">
           <option value="">None</option>
-          <option v-for="t in targets" :key="t.id" :value="t.id">{{ t.name }}{{ t.hp === 0 ? ' (down)' : '' }}</option>
+          <option v-for="t in targets" :key="t.id" :value="t.id" :disabled="t.dead">{{ t.name }}{{ t.dead ? ' (dead)' : t.hp === 0 ? ' (down)' : '' }}</option>
         </select>
       </label>
       <label class="dc" :title="target ? 'Leave empty to use ' + target.name + '\'s AC or DC for each roll' : 'The DC for the next rolls'">DC <input type="number" v-model.number="dc" min="0" :placeholder="target ? 'target' : '-'"></label>
@@ -386,7 +386,7 @@
                 <template v-if="e.targetRoll.told">{{ e.targetRoll.name }}, as the GM says: <b>{{ saveRowFor(e).label }}</b></template>
                 <template v-else>{{ e.targetRoll.name }} rolled {{ e.targetRoll.total }} (d20 {{ e.targetRoll.natural }} {{ signed(e.targetRoll.bonus) }}): <b>{{ saveRowFor(e).label }}</b></template>
                 <button class="mini-btn" v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && !e.appliedTo && targets.find(t => t.id === e.targetRoll.id && !t.live)" @click="hurtTarget(targets.find(t => t.id === e.targetRoll.id), saveRowFor(e).after.total, 'damage', e)">Apply {{ saveRowFor(e).after.total }} to {{ e.targetRoll.name }}</button>
-                <template v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && targets.find(t => t.id === e.targetRoll.id && t.live && t.damage)">
+                <template v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && targets.find(t => t.id === e.targetRoll.id && t.live && t.damage && (!t.dead || e.sentTo))">
                   <button class="mini-btn primary" v-if="!e.sentTo" @click="sendDamage(targets.find(t => t.id === e.targetRoll.id), saveRowFor(e).after.total, e, savePartsFor(e))">Send {{ saveRowFor(e).after.total }} to {{ e.targetRoll.name }}</button>
                   <span class="quiet" v-else>{{ e.sentTo }}: {{ e.sendNote }}</span>
                 </template>
@@ -570,9 +570,9 @@
         <section class="panel targets">
           <h4 class="t-head">Targets<button type="button" class="t-add" v-if="!targetForm" @click="openTargetForm()" title="Add a target" aria-label="Add a target">+</button></h4>
           <ul class="tlist" v-if="targets.length">
-            <li v-for="t in targets" :key="t.id" :class="{ on: t.id === tracker.targetId, down: t.hp === 0, live: t.live, [t.stance || 'enemy']: t.live }">
+            <li v-for="t in targets" :key="t.id" :class="{ on: t.id === tracker.targetId, down: t.hp === 0, dead: t.dead, live: t.live, [t.stance || 'enemy']: t.live }">
               <div class="tline">
-                <button class="tname" @click="pickTarget(t.id === tracker.targetId ? '' : t.id)" :title="t.id === tracker.targetId ? 'Picked: click to roll against no one' : 'Roll against this one'">{{ t.name }}</button>
+                <button class="tname" :disabled="t.dead" @click="pickTarget(t.id === tracker.targetId ? '' : t.id)" :title="t.dead ? t.name + ' is dead: it can\'t be targeted' : t.id === tracker.targetId ? 'Picked: click to roll against no one' : 'Roll against this one'">{{ t.name }}</button>
                 <span class="live-tag" v-if="t.live" :title="'From the GM Aid, through Owlbear' + (t.stance !== 'enemy' ? ' (' + t.stance + ')' : '') + ': its numbers and HP are the GM\'s'">{{ t.stance === 'enemy' ? 'live' : t.stance }}</span>
                 <span class="thp" v-if="t.hp !== null">{{ t.hp }}<template v-if="t.maxHp !== null">/{{ t.maxHp }}</template> HP</span>
                 <button class="mini ts-toggle" v-if="!prefs.targetNumbers" :class="{ on: open['ts:' + t.id] }" @click="toggle('ts:' + t.id)" :aria-pressed="!!open['ts:' + t.id]" :title="open['ts:' + t.id] ? 'Hide its AC and saves' : 'Show its AC and saves'">AC</button>
@@ -588,10 +588,10 @@
               <!-- Its conditions, to read: the GM's (dashed, already in its numbers) and the ones your rolls put on (Trip,
                    Demoralize; right-click or long-press one to take it off). Off-guard to you (flanking) is a switch. -->
               <div class="tchips">
-                <span v-for="c in (t.live ? t.gmConditions : [])" :key="'gm' + c.key" class="tchip gm" :title="'Put on by the GM (already in its numbers): ' + conditionTip(c.key)">{{ conditionLabel(c) }}</span>
+                <span v-for="c in (t.live ? t.gmConditions : [])" :key="'gm' + c.key" class="tchip gm" :class="{ dead: c.key === 'dead', dying: c.key === 'dying' }" :title="'Put on by the GM (already in its numbers): ' + conditionTip(c.key)">{{ conditionLabel(c) }}</span>
                 <span v-for="c in t.conditions.filter(x => x.key !== 'off-guard')" :key="c.key" class="tchip" :class="{ auto: c.auto, sent: c.sent }" v-hold="(e) => { e.preventDefault(); dropTargetCond(t, c); }"
                   :title="conditionTip(c.key) + (c.until ? ' (' + (c.until.from ? c.until.from + ', ' : '') + untilText(c.until) + ')' : '') + (c.sent ? ' Sent to the GM.' : '') + ' Right-click or long-press to take it off.'">{{ conditionLabel(c) }}<em v-if="c.until"> &#9201;</em></span>
-                <button type="button" class="tchip og" :class="{ on: targetOffGuard(t) || gmOffGuard(t) }" :disabled="gmOffGuard(t)" :aria-pressed="targetOffGuard(t) || gmOffGuard(t)" @click="toggleOffGuard(t)"
+                <button type="button" class="tchip og" v-if="!t.dead" :class="{ on: targetOffGuard(t) || gmOffGuard(t) }" :disabled="gmOffGuard(t)" :aria-pressed="targetOffGuard(t) || gmOffGuard(t)" @click="toggleOffGuard(t)"
                   :title="gmOffGuard(t) ? 'The GM has it off-guard to everyone' : 'Off-guard to you, flanked say: −2 AC for your rolls. Click to switch.'"><span class="sw" aria-hidden="true"></span>Off-guard to me</button>
               </div>
               <!-- a live creature whose GM takes conditions from the Bone Ledger: the ones you put on, sent to the GM Aid -->
@@ -983,11 +983,11 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="src/character.js?v=035230f1"></script>
-<script src="src/options.js?v=e07ded1c"></script>
+<script src="src/options.js?v=09d7bcf3"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
-<script src="src/owlbear.js?v=57ec3d7e"></script>
+<script src="src/owlbear.js?v=129e60ce"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=5b25a7fd"></script>
+<script src="src/app.js?v=953d061a"></script>
 </body>
 </html>
