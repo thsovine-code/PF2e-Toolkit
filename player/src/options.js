@@ -165,6 +165,8 @@
     { re: /\byou(?:'re| are) raging\b/i, unlocks: true, check: (x) => (x.states.rage ? null : 'You need to be raging.') },
     { re: /\baren'?t (?:fatigued or )?raging\b|\bnot (?:already )?raging\b/i,
       check: (x) => (x.states.rage ? 'You are already raging.' : has(x.conditions, 'fatigued') && /fatigued/i.test(x.req) ? 'You are fatigued.' : null) },
+    // Aid: an action on your turn to prepare (the Prepare to Aid card), then the reaction when the ally acts.
+    { re: /\bprepared to help\b/i, unlocks: true, check: (x) => (x.states.aidReady ? null : 'Prepare to Aid first: an action on your turn.') },
     { re: /\byou(?:'re| are) prone\b/i, unlocks: true, check: (x) => (has(x.conditions, 'prone') ? null : 'You aren\'t prone.') },
     { re: /\baren'?t encumbered\b/i, check: (x) => (has(x.conditions, 'encumbered') ? 'You are encumbered.' : null) },
     { re: /\byour speed is at least 10 feet\b/i, check: (x) => (has(x.conditions, 'immobilized') || has(x.conditions, 'grabbed') || has(x.conditions, 'restrained') ? 'You can\'t move.' : null) }
@@ -990,7 +992,18 @@
   }
   function costNumber(o) { return typeof o.cost === 'number' ? o.cost : 0; }
 
-  /** The roll an option makes now, with conditions and the multiple attack penalty: { bonus, base, mods, skill } or null. */
+  /** The skills a card lets the player pick from on the card, best first: Aid takes any skill you are trained in (skill
+   * 'trained'), Escape Acrobatics as well as Athletics (alt). [] when there is no choice. */
+  function skillChoices(o, ch) {
+    if (!o || !ch || o.strike || o.spell || !o.skill) return [];
+    const list = o.skill === 'trained' ? C.SKILLS.concat(Object.keys(ch.sheet.skills || {}).filter((s) => / lore$/.test(s))).filter((s) => C.isTrained(ch, s))
+      : o.alt && o.alt.length ? [o.skill].concat(o.alt) : [];
+    const bonus = (s) => { const b = C.skillBonus(ch, s); return b === null || b === undefined ? -Infinity : b; };
+    return [...new Set(list)].sort((a, b) => bonus(b) - bonus(a));
+  }
+
+  /** The roll an option makes now, with conditions and the multiple attack penalty: { bonus, base, mods, skill } or null.
+   * ctx.skillPick: { option id: the skill picked on its card } for the cards with skillChoices. */
   function rollFor(o, ctx) {
     const ch = ctx.character;
     let base, target, skill = o.skill;
@@ -999,7 +1012,13 @@
       if (!isAttack(o) || !Number.isFinite(o.spell.attack)) return null;     // a save spell has no roll of the caster's
       base = o.spell.attack; target = R.spellAttackTarget();
     } else if (skill) {
-      if (skill === 'lore' || o.choice) { const best = C.bestSkill(ch, (o.choice || []).concat(Object.keys(ch.sheet.skills || {}).filter((s) => / lore$/.test(s)))); if (!best) return null; skill = best.skill; base = best.bonus; }
+      const choices = skillChoices(o, ch);
+      if (choices.length) {
+        const picked = ctx.skillPick && ctx.skillPick[o.id];
+        skill = choices.includes(picked) ? picked : choices[0];
+        base = C.skillBonus(ch, skill);
+      } else if (skill === 'trained') return null;       // Aid with no trained skill: the GM decides what you roll
+      else if (skill === 'lore' || o.choice) { const best = C.bestSkill(ch, (o.choice || []).concat(Object.keys(ch.sheet.skills || {}).filter((s) => / lore$/.test(s)))); if (!best) return null; skill = best.skill; base = best.bonus; }
       else base = C.skillBonus(ch, skill);
       if (base === null || base === undefined) return null;
       target = skill === 'perception' ? R.perceptionTarget() : R.skillTarget(skill);
@@ -1112,6 +1131,8 @@
     'stand': (tr) => { tr.conditions = removeCondition(tr.conditions, 'prone'); },   // takes the off-guard prone brought with it
     'drop prone': (tr) => { tr.conditions = addCondition(tr.conditions, 'prone'); },
     'rage': (tr) => { tr.states.rage = true; },
+    'prepare to aid': (tr) => { tr.states.aidReady = true; },
+    'aid': (tr) => { tr.states.aidReady = false; },
     // A readied Strike keeps the multiple attack penalty you had when you used Ready.
     'ready': (tr) => { tr.readied = { attacks: tr.turn.attacks || 0, round: tr.round || 1 }; }
   };
@@ -1152,11 +1173,12 @@
     return tr;
   }
 
-  /** What assess needs, from a tracker. castRank: { option id: slot rank } picked on the cards. */
-  function contextOf(tracker, ch, castRank) {
+  /** What assess needs, from a tracker. castRank: { option id: slot rank } and skillPick: { option id: skill } picked on
+   * the cards. */
+  function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
     return { character: ch, conditions: tracker.conditions, states: tracker.states, turn: tracker.turn, uses: tracker.uses, held, targetId: tracker.targetId || null,
-      dropped: tracker.dropped || [], spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {} };
+      dropped: tracker.dropped || [], spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
   function handChange(tracker, ch, hand, free) {
@@ -1192,7 +1214,7 @@
    * what is held. Done steps are already in the tracker, so they are skipped. A step that can't be done is still played
    * out as written (a Press before any attack still counts as an attack; a blocked Draw still puts it in hand), so the
    * steps after it are seen as the plan has them.
-   * opts: { castRank, freeHands, picks } (picks: { option id: an activity's weapons and targets }).
+   * opts: { castRank, skillPick, freeHands, picks } (picks: { option id: an activity's weapons and targets }).
    * A Strike activity's view also has act (activityStrikes then).
    * Returns { steps: [{ entry, o, view }], end }: view null for a done step or an option the character no longer has;
    * a Strike's view also has sv (its strikeView then) and lo (the loadout then). end: the tracker after every step.
@@ -1235,7 +1257,7 @@
       }
       const o = byId.get(entry.id) || null;
       if (!o || entry.done) return { entry, o, view: null };
-      const view = assess(o, contextOf(sim, ch, castRank));
+      const view = assess(o, contextOf(sim, ch, castRank, o2.skillPick));
       if (o.strike) { view.lo = loadout(ch, heldOf(sim, ch)); view.sv = strikeView(o, ch, sim, view.lo); }
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
@@ -1294,6 +1316,7 @@
     const notes = ended.notes.slice();
     tr.turn = freshTurn();
     delete tr.readied;                                // a readied action not used by now is lost
+    if (tr.states) tr.states.aidReady = false;        // and so is a preparation to Aid
     const t = tick(tr.conditions, 'start');
     tr.conditions = t.conditions;
     notes.push(...t.notes);
@@ -1351,7 +1374,7 @@
     tr.dimmed = [];
     tr.turn = freshTurn();
     tr.round = 1;
-    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false });
+    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false });
     tr.uses = resetUses(tr.uses, character, 'encounter');
     return tr;
   }
@@ -1480,7 +1503,7 @@
     'recall knowledge': 'Learn its weaknesses, resistances or weakest save, so next turn\'s attacks and spells go where it hurts.',
     'seek': 'Find hidden or undetected foes, so you and your allies know where to strike.',
     'point out': 'Shows your allies where an undetected creature is, so they can target it.',
-    'aid': 'Spend this action getting ready, then your reaction gives an ally +1 on that check (more on a critical success).',
+    'prepare to aid': 'Spend this action getting ready, then your Aid reaction gives an ally +1 on that check (more on a critical success).',
     'ready': 'Pick a trigger and one action to take with your reaction then: step away as it closes in, raise a shield as it swings. A readied Strike keeps the penalty you have now.',
     'interact': 'Draw a potion, a scroll or the weapon you need next turn, or open the door, so next turn\'s actions go further.',
     'sustain': 'Keeps a sustained spell going for another round.',
@@ -1495,7 +1518,7 @@
   function thirdAction(o) {
     if (!o || (o.traits || []).includes('attack')) return '';
     const name = String(o.name || '').toLowerCase();
-    if (THIRD_ACTIONS[name]) return o.cost === 'reaction' && name !== 'aid' ? '' : THIRD_ACTIONS[name];
+    if (THIRD_ACTIONS[name]) return o.cost === 'reaction' ? '' : THIRD_ACTIONS[name];
     if (o.cost !== 1 && o.cost !== 'free') return '';
     const tr = o.traits || [];
     if (tr.includes('bravado')) return 'Bravado: a success gives you panache for a finisher next turn (a failure gives it until the end of your next turn).';
@@ -1544,7 +1567,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,

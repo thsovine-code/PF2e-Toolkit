@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=aed2b062">
+<link rel="stylesheet" href="src/styles.css?v=9b4c064c">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -232,7 +232,7 @@
           <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
           <button class="fav-tab" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
           <button class="third-tab" :class="{ on: prefs.view === 'third', hot: thirdHot }" @click="prefs.view = 'third'" :title="'Good things to do with an action when your next attack would only hit on a high roll' + (thirdHot ? ': your next Strike takes ' + mapLine.split('next ')[1] : '')">3rd action</button>
-          <button v-for="g in groups" :key="g.key" v-show="counts[g.key] && counts[g.key].all" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
+          <button v-for="g in groups" :key="g.key" v-show="tabShown(g)" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
             {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
           </button>
         </nav>
@@ -254,7 +254,7 @@
 
         <section class="unlocked-strip" v-if="unlocked.length && prefs.view === 'now'">
           <h4>Opened up by this turn</h4>
-          <button v-for="c in unlocked" :key="c.o.id" class="chip-unlocked" :title="c.view.unlockedBy" @click="toggle(c.o.id); prefs.view = c.o.group">
+          <button v-for="c in unlocked" :key="c.o.id" class="chip-unlocked" :title="c.view.unlockedBy" @click="toggle(c.o.id); prefs.view = sectionOf(c.o.group)">
             <span class="cost">{{ glyph(c.o.cost) }}</span> {{ c.o.name }}
           </button>
         </section>
@@ -298,6 +298,7 @@
             <div class="lv" v-if="e.total !== undefined"><span class="total">{{ e.total }}</span><span class="deg" v-if="e.degreeLabel">{{ e.degreeLabel }} vs {{ e.vsText ? e.vsText + ' ' + e.dc : 'DC ' + e.dc }}</span></div>
             <div class="ls" v-if="e.sub">{{ e.sub }}</div>
             <div class="ls reroll-note" v-if="e.rerollNote">{{ e.rerollNote }}</div>
+            <div class="ls save-up" v-for="(n, i) in e.saveNotes || []" :key="'su' + i">{{ n }}</div>
             <div class="ls quiet" v-if="e.turnSend">GM Aid: {{ e.sendNote }}</div>
             <div class="ls quiet dice-note" v-if="e.diceNote">Rolled here, not with Dice+: {{ e.diceNote }}</div>
             <div class="lb" v-if="e.downCrit && dying > 0"><button class="mini-btn" @click="critDown(e)" title="Knocked out by a critical hit (or a critical failure): dying 1 more">It was a critical hit: dying +1</button></div>
@@ -668,8 +669,8 @@
     </div>
     <span class="stat-group" role="group" aria-label="Saves">
       <button v-for="s in ['fortitude','reflex','will']" :key="s" class="stat roll" :class="{ up: defenses[s].delta > 0, down: defenses[s].delta < 0 }"
-        :title="'Roll ' + cap(s) + (defenses[s].mods ? ' (' + defenses[s].mods + ')' : '')" @click="rollStat(s)">
-        <span class="k">{{ s.slice(0, 4) }}</span><span class="v">{{ signed(defenses[s].value) }}</span>
+        :title="'Roll ' + cap(s) + (defenses[s].mods ? ' (' + defenses[s].mods + ')' : '') + (saveUpTip(s) ? '\n\n' + saveUpTip(s) : '')" @click="rollStat(s)">
+        <span class="k">{{ s.slice(0, 4) }}<i class="save-up-mark" v-if="saveUpTip(s)" aria-label="A feature changes this save's result">&#9650;</i></span><span class="v">{{ signed(defenses[s].value) }}</span>
       </button>
     </span>
     <button class="stat roll" :class="{ up: defenses.perception.delta > 0, down: defenses.perception.delta < 0 }"
@@ -803,6 +804,14 @@
 
     <p class="vs-target" v-if="targetLine(c)">{{ targetLine(c) }}</p>
 
+    <!-- a card that lets the player pick the skill: Aid (any trained skill), Escape (Athletics or Acrobatics) -->
+    <label class="skill-pick" v-if="skillChoices(c.o).length > 1">Roll with
+      <select :value="(c.view.roll && c.view.roll.skill) || skillChoices(c.o)[0]" @change="setSkillPick(c.o, $event.target.value)" :aria-label="'Skill for ' + c.o.name">
+        <option v-for="s in skillChoices(c.o)" :key="s" :value="s">{{ cap(s) }} {{ signed(skillBonusOf(s)) }}</option>
+      </select>
+      <span class="quiet" v-if="c.o.skill === 'trained'">the GM picks the check; usually DC 15</span>
+    </label>
+
     <div class="actions" v-if="c.o.group !== 'passive'">
       <template v-if="c.o.costs">
         <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
@@ -844,11 +853,11 @@
 <script src="../shared/src/reference.js?v=6d3125f3"></script>
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
-<script src="src/character.js?v=dace12ac"></script>
-<script src="src/options.js?v=30db1906"></script>
+<script src="src/character.js?v=aab9f174"></script>
+<script src="src/options.js?v=1a9bcf00"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=0d89fcf9"></script>
+<script src="src/app.js?v=9d07b120"></script>
 </body>
 </html>

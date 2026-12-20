@@ -1,5 +1,5 @@
 {
-  "_about": "The actions every character has. Rules text, cost and traits come from shared/data/reference/actions.json; this list only says which actions, where they sit, which skill rolls them and whether that skill must be trained. group: offense, defense, move, reaction, skill, utility, exploration.",
+  "_about": "The actions every character has. Rules text, cost and traits come from shared/data/reference/actions.json; this list only says which actions, where they sit, which skill rolls them and whether that skill must be trained. group: offense, defense, move, reaction, skill, utility, exploration. skill \"trained\": a picker of every skill the character is trained in (Aid); alt: more skills for the picker (Escape).",
   "Stride": { "group": "move" },
   "Step": { "group": "move" },
   "Stand": { "group": "move" },
@@ -31,7 +31,7 @@
   "Hide": { "group": "defense", "skill": "stealth" },
   "Avert Gaze": { "group": "defense" },
 
-  "Aid": { "group": "reaction" },
+  "Aid": { "group": "reaction", "skill": "trained" },
   "Grab an Edge": { "group": "reaction" },
   "Arrest a Fall": { "group": "reaction", "skill": "acrobatics" },
 

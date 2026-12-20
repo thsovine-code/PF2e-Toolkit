@@ -247,6 +247,9 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .act-row.away .act-pick, .act-row.away .act-w { color: var(--amber); }
 .act-n { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--surface-line); font-size: 10px; color: var(--bone-faint); }
 .act-pick { max-width: 150px; font-size: 12px; padding: 1px 4px; }
+.skill-pick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; font-size: 12.5px; color: var(--bone-dim); }
+.skill-pick select { font-size: 12px; padding: 1px 4px; }
+.skill-pick .quiet { font-size: 11.5px; }
 .act-bonus { color: var(--gold); font-weight: 600; }
 .act-dmg { color: var(--bone-dim); }
 .act-targets { display: flex; align-items: center; gap: 6px; color: var(--bone-dim); }
@@ -311,6 +314,8 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .hero-pip { width: 13px; height: 13px; padding: 0; border-radius: 50%; border: 1px solid var(--gold-dim); background: transparent; cursor: pointer; }
 .hero-pip.on { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 6px rgba(201, 164, 92, .45); }
 .reroll-note { color: var(--gold); }
+.save-up { color: var(--gold); }
+.save-up-mark { margin-left: 2px; font-style: normal; font-size: 0.7em; color: var(--gold); vertical-align: 0.15em; }
 .tchip.sent { border-style: dotted; opacity: .8; }
 .send-conds { margin-top: 6px; }
 .mini-btn.hero-btn { color: var(--gold); border-color: var(--gold-dim); }

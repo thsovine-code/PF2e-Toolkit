@@ -59,7 +59,7 @@ Each card's rules text, trigger, requirements and frequency come from the shared
 - **Ready**: you can use it.
 - **Unlocked** (gold, and listed under "Opened up by this turn"): something this turn made it possible. Stand and Crawl
   when you're prone, Escape when you're grabbed, press actions after an attack, finishers once you have panache, Shield
-  Block once your shield is raised.
+  Block once your shield is raised, Aid once you've used Prepare to Aid.
 - **Check** (amber): a requirement the app can't know, such as being adjacent to an enemy. It's shown for you to
   decide. Requirements about the target ("your target can't be more than one size larger") stay on the card without
   turning it amber.
@@ -272,16 +272,27 @@ Below HP are your conditions, as the GM Aid's bars show them:
 - **Right-click a card** (a long press on a touch screen) for its menu: **Pin to favorites** (or Unpin), **Dim for
   this encounter** (or Bring it back), and the rules text (or, with Line cards, the whole card).
   Shift+right-click still opens the browser's own menu.
+- **Offense** holds your Strikes first, then the other attacks and maneuvers (Trip, Grapple, Feint...).
+- **Exploration & downtime** goes away while an encounter is live in Owlbear (someone's turn in Owlbear's turn order,
+  or the GM Aid's live targets in Targets). A search still finds those cards. Without the Owlbear link it always shows.
+- **Aid** needs an action on your turn first: **Prepare to Aid** (1 action, under Other actions) opens the Aid reaction
+  until your next turn or until you use it. Aid's card has a **Roll with** list of every skill you're trained in, best
+  first: the GM says which check fits, usually against DC 15. Escape has the same list, for Athletics or Acrobatics.
 - **★ Favorites**, after All, shows the cards you pinned, all in one section (each keeps its group's colour). Nothing
   is hidden there, blocked or not, so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
 - **Dimming:** a card dimmed from its menu fades and moves to the end of its section. Bring it back from its menu,
   or use "Bring back" beside the filters. End encounter brings them all back.
 - **3rd action**, after Favorites, lists good things to do with an action once your next Strike would only hit on a
   high roll: Raise a Shield, Take Cover, Hide, Step or Stride into flanking, Demoralize, Feint, Recall Knowledge,
-  getting ready to Aid, Interact for a potion, your bravado and stance actions... Each card says what it does for
+  Prepare to Aid, Interact for a potion, your bravado and stance actions... Each card says what it does for
   you or the party. The tab lights up once you've made two attacks. Nothing leaves the other tabs for it.
 - On a card, the d20 button rolls it without spending anything (Roll only), and **Damage | Crit** are one joined chip.
   At the top, the three saves are one joined chip, as in the GM Aid.
+- **Saves that change a result.** A ▲ on a save chip means one of your features changes that save's result: Evasion,
+  Juggernaut, Resolve, Bravery... Hover it to see which. When you roll the save with a DC typed in, one that always
+  applies changes the result itself ("Juggernaut: the success is a critical success."). One that depends on the effect
+  (Bravery: against fear) or on a choice your sheet doesn't record (Path to Perfection) is a gold line under the roll
+  for you to read. Without a DC, every one is a line. A hero point reroll gets the same treatment.
 - Move actions show how far they take you beside their name, from your Speeds: Stride 35 ft, Step and Crawl 5 ft,
   Sneak half your Speed, Leap 10 or 15 ft, Climb and Swim at their own Speed if you have one (else the check's 5 or
   10 ft), Fly and Burrow at theirs. Encumbered takes 10 ft off (the distance turns amber; its tooltip says why), and

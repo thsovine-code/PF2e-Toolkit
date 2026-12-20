@@ -142,3 +142,24 @@ test('skill ranks: the letter for each skill from the export (U, T, E, M, L), lo
   assert.deepStrictEqual([C.skillRank(sw, 'athletics'), C.skillRank(sw, 'deception'), C.skillRank(sw, 'arcana'), C.skillRank(sw, 'gladiatorial lore')], ['E', 'T', 'U', 'T']);
   assert.strictEqual(C.skillRank(sw, null), null);
 });
+
+test('saves that change a result: Juggernaut, Evasion and Bravery (against fear) for Yaratza', () => {
+  const ups = C.saveUpgrades(character('yaratza'));
+  const one = (stat) => ups[stat].map((u) => [u.from, u.fromDegree, u.toDegree, u.against]);
+  assert.deepStrictEqual(one('fortitude'), [['Juggernaut', 'success', 'criticalSuccess', null]]);
+  assert.deepStrictEqual(one('reflex'), [['Evasion', 'success', 'criticalSuccess', null]]);
+  assert.deepStrictEqual(one('will'), [['Bravery', 'success', 'criticalSuccess', 'a fear effect']]);
+  assert.deepStrictEqual(C.saveUpgrades(character('bard')), { fortitude: [], reflex: [], will: [] });
+});
+
+test('save sentences in their wordings; an eidolon\'s and a reaction\'s are not read', () => {
+  const r = C.readSaveUpgrade;
+  assert.deepStrictEqual(r('When you critically fail a Will save, you get a failure instead.'), { stats: ['will'], from: 'criticalFailure', to: 'failure', against: null, chosen: false });
+  assert.strictEqual(r('When you succeed at a Will save, you get a critical success instead.').from, 'success');
+  assert.strictEqual(r('When you roll a successful saving throw against a disease or poison, you get a critical success instead.').against, 'a disease or poison');
+  const chosen = r('When you roll a success on the chosen saving throw, you get a critical success instead.');
+  assert.deepStrictEqual([chosen.stats.length, chosen.chosen], [3, true]);
+  assert.strictEqual(r('When your eidolon rolls a success on a Will save, it gets a critical success instead.'), null);
+  assert.strictEqual(r('You get a critical success on the triggering saving throw, and that creature is Off-Guard to you.'), null);
+  assert.strictEqual(r('When you roll a success on an Athletics check, you get a critical success instead.'), null, 'not a save');
+});

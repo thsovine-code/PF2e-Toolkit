@@ -31,9 +31,9 @@
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
   const DATA = '../shared/data/';
 
+  /* has: the card groups a section shows, in this order (Offense is the Strikes, then the other attacks and maneuvers). */
   const GROUPS = [
-    { key: 'strike', label: 'Strikes', encounter: true },
-    { key: 'offense', label: 'Offense', encounter: true },
+    { key: 'offense', label: 'Offense', encounter: true, has: ['strike', 'offense'] },
     { key: 'feat', label: 'Class & feat actions', encounter: true },
     { key: 'spell', label: 'Spells', encounter: true },
     { key: 'defense', label: 'Defense', encounter: true },
@@ -44,6 +44,8 @@
     { key: 'exploration', label: 'Exploration & downtime', encounter: false },
     { key: 'passive', label: 'Passive', encounter: false }
   ];
+  /** The section a card group is shown in ('strike' → 'offense'). */
+  const sectionOf = (group) => { const g = GROUPS.find((x) => (x.has || [x.key]).includes(group)); return g ? g.key : group; };
   /* The Favorites view: every pinned card in one section, whatever its group (each keeps its group's colour). */
   const FAV_GROUP = { key: 'fav', label: 'Favorites', encounter: true };
   /* The Third action view: what to do with an action once your next Strike would take a big penalty (O.thirdAction). */
@@ -112,6 +114,7 @@
     if (!p.panels && ('side' in p || 'footer' in p)) p.panels = p.footer ? 'bottom' : p.side === false ? 'none' : 'side';
     delete p.side; delete p.footer; delete p.compact;
     if (p.cardWidth === 255 && p.cardFont === 100 && p.cardPad === 100) { delete p.cardWidth; delete p.cardFont; delete p.cardPad; }
+    if (p.view === 'strike') p.view = 'offense';     // the Strikes tab became part of Offense
     return Object.assign({}, DEFAULT_PREFS, p);
   }
   /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
@@ -233,6 +236,7 @@
         busy: false,
         condPick: '',
         castRank: {},          // { spell option id: the slot rank picked on its card }
+        skillPick: {},         // { option id: the skill picked on its card (Aid, Escape) }
         activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
         targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
         targetHp: '',
@@ -283,7 +287,7 @@
       /** The plan played out: { steps, end } (O.planTurn). */
       planResult() {
         if (!this.character || !this.tracker || !this.prefs.planTurn) return { steps: [], end: this.tracker };
-        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, freeHands: this.prefs.freeHands, picks: this.activityPick });
+        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick });
       },
       /** Saved characters an older version built, with no file kept to build them again from. */
       // (before builds were numbered: one with no class DC was built before weapon groups and class DC came in)
@@ -320,6 +324,11 @@
         const s = this.turn.state;
         if (this.prefs.turnBorder && (s === 'mine' || s === 'next')) return s;
         return this.prefs.enemyBorder && s === 'other' && this.turn.enemy ? 'enemy' : '';
+      },
+      /** Whether an encounter is live at the table: someone's turn in Owlbear's turn order, or a live target from the GM
+       * Aid (which marks its targets off outside a live encounter). Always false without the Owlbear link. */
+      liveEncounter() {
+        return !!((this.turn && this.turn.current) || (this.tracker && (this.tracker.targets || []).some((t) => t.live)));
       },
       /** Where you are in Owlbear's turn order: OB.turnInfo, state null when not linked or not in it. */
       turn() {
@@ -380,13 +389,15 @@
       /** What each spell draws on (slots, Focus Points, copies), worked out once for all the cards. */
       /** What the character's other feats say about each card: { optionId: [reminders] }. */
       reminders() { return this.character ? C.reminders(this.character) : {}; },
+      /** The features that change a save's result (Evasion, Juggernaut, Bravery...): { fortitude, reflex, will }. */
+      saveUps() { return C.saveUpgrades(this.character); },
       spellUse() { return this.character && this.tracker ? O.spellUse(this.character, this.tracker.spells) : { tracked: [], byOption: {} }; },
       /** The castings with something to count, for the Spells panel: [{ name, pools: [{ key, kind, rank, max, used, guess, use }] }]. */
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank } : null; },
-      ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank) : this.ctxNow; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
+      ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank, this.skillPick) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
         const out = [];
@@ -410,7 +421,7 @@
       counts() {
         const out = {};
         for (const g of GROUPS) out[g.key] = { all: 0, open: 0 };
-        for (const c of this.cards) { const n = out[c.o.group] || (out[c.o.group] = { all: 0, open: 0 }); n.all++; if (c.view.status !== 'blocked') n.open++; }
+        for (const c of this.cards) { const k = sectionOf(c.o.group), n = out[k] || (out[k] = { all: 0, open: 0 }); n.all++; if (c.view.status !== 'blocked') n.open++; }
         if (this.character) out.passive = { all: this.character.passives.length, open: this.character.passives.length };
         return out;
       },
@@ -501,13 +512,17 @@
         for (const g of GROUPS) {
           if (view === 'now' && !g.encounter) continue;
           if (view !== 'now' && view !== 'all' && view !== g.key) continue;
+          // In a live encounter (Owlbear's turn order, the GM Aid's live targets) exploration and downtime are out of
+          // the way; a search still finds them.
+          if (g.key === 'exploration' && this.liveEncounter && !q) continue;
           if (g.key === 'passive') {
             const list = this.character ? this.character.passives.filter(match).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
             if (list.length) out.push({ group: g, cards: dimLast(list), hidden: 0 });
             continue;
           }
           // (every reaction stays here, the ones in the Reactions column too)
-          const list = O.sortCards(this.cards.filter((c) => c.o.group === g.key && match(c.o)), this.prefs.sortBy, view === 'now');
+          // each of the section's groups sorted on its own, in the section's order (the Strikes first in Offense)
+          const list = [].concat(...(g.has || [g.key]).map((k) => O.sortCards(this.cards.filter((c) => c.o.group === k && match(c.o)), this.prefs.sortBy, view === 'now')));
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
           const h = hide(list, g.key, (c) => (hideBlocked && c.view.status === 'blocked' ? 'blocked' : untrained(c) ? 'untrained' : niche(c) ? 'niche' : ''));
@@ -607,6 +622,8 @@
     watch: {
       prefs: { deep: true, handler() { this.save(); } },
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
+      /* The Exploration tab goes away while an encounter is live: a page left on it goes back to Now. */
+      liveEncounter(live) { if (live && this.prefs.view === 'exploration') this.prefs.view = 'now'; },
       cardVars: { immediate: true, handler(v) { if (typeof document !== 'undefined') for (const k of Object.keys(v)) document.documentElement.style.setProperty(k, v[k]); } },
       /* The portrait goes on the page as a CSS variable, once, rather than in a style binding each render. */
       portraitUrl: {
@@ -659,6 +676,9 @@
     /* The bottom bar comes and goes with the character: its height is watched again when it does. */
     updated() { this.watchFoot(); },
     methods: {
+      sectionOf,
+      /** Whether a section's tab shows: it has cards, and Exploration only outside a live encounter. */
+      tabShown(g) { return !!(this.counts[g.key] && this.counts[g.key].all) && !(g.key === 'exploration' && this.liveEncounter); },
       glyph(cost) { return GLYPH[cost] || ''; },
       statusLabel(s) { return STATUS_LABEL[s]; },
       signed(n) { return (n >= 0 ? '+' : '') + n; },
@@ -744,6 +764,10 @@
         const info = this.spellUse.byOption[o.id];
         return info && info.kind === 'slots' && info.pools.length > 1 ? info.pools.map((p) => p.rank) : [];
       },
+      /** The skills a card can roll with, best first, for its picker (Aid: every trained skill). */
+      skillChoices(o) { return O.skillChoices(o, this.character); },
+      skillBonusOf(skill) { const b = C.skillBonus(this.character, skill); return Number.isFinite(b) ? b : 0; },
+      setSkillPick(o, skill) { this.skillPick = Object.assign({}, this.skillPick, { [o.id]: skill }); },
       setCastRank(o, r) { this.castRank = Object.assign({}, this.castRank, { [o.id]: Number(r) === Number(o.spell.rank) ? undefined : Number(r) }); },
 
       /* ---------- Saving ---------- */
@@ -1548,6 +1572,7 @@
           const was = { total: e.total, natural: e.natural, degree: e.degree, outcome: e.outcome };
           Object.assign(e, { rerolled: true, natural, total, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '',
             rerollNote: 'Hero point reroll: d20 ' + natural + ' ' + this.signed(e.check.bonus) + (pre && pre[0].dicePlus ? ' · Dice+' : '') + ' (first roll ' + was.total + ', d20 ' + was.natural + ')' });
+          if (e.saveStat) this.applySaveUps(e);     // Evasion and the like on the new result
           this.setHeroPoints(this.heroPoints - 1);
           if (!degree) { e.outcome = null; return; }                  // no DC: the GM says how it went, as before
           if (was.degree === degree) return;
@@ -1699,7 +1724,36 @@
       /** A save or Perception from the header: with Dice+ when it's on, as every other check. */
       rollStat(s) {
         const title = this.cap(s) + (s === 'perception' ? '' : ' save'), bonus = this.defenses[s].value;
-        this.withD20s([{ label: title, bonus }], (pre) => this.rollCheck(title, { bonus, mods: [], skill: null }, null, false, null, false, pre && pre[0]));
+        this.withD20s([{ label: title, bonus }], (pre) => {
+          const e = this.rollCheck(title, { bonus, mods: [], skill: null }, null, false, null, false, pre && pre[0]);
+          if (s !== 'perception') { e.saveStat = s; this.applySaveUps(e); }
+        });
+      },
+      /** A save chip's line about the features that change its result, for its tooltip: '' when there are none. */
+      saveUpTip(stat) {
+        return (this.saveUps[stat] || []).map((u) => u.from + ': ' + this.saveUpWords(u)).join('\n');
+      },
+      /** "a success is a critical success (against a fear effect)". */
+      saveUpWords(u) {
+        const d = (k) => DEGREE_LABEL[k].toLowerCase();
+        return 'a ' + d(u.fromDegree) + ' is a ' + d(u.toDegree) + (u.against ? ' against ' + u.against : '') + (u.chosen ? ' (on the save you chose for it)' : '');
+      },
+      /** A save in the log with what the character's features do to it. With a DC, one that always applies (Juggernaut:
+       * a success on a Fortitude save) changes the result itself; one that depends on the effect (Bravery: against fear)
+       * or on a choice the sheet doesn't record (Path to Perfection) is a line to read. Without a DC every one is a line. */
+      applySaveUps(e) {
+        const ups = this.saveUps[e.saveStat] || [], rolled = e.degree, notes = [];
+        const always = rolled ? ups.find((u) => !u.against && !u.chosen && u.fromDegree === rolled) : null;
+        if (always) {
+          notes.push(always.from + ': the ' + DEGREE_LABEL[rolled].toLowerCase() + ' is a ' + DEGREE_LABEL[always.toDegree].toLowerCase() + '.');
+          Object.assign(e, { degree: always.toDegree, degreeLabel: DEGREE_LABEL[always.toDegree] });
+        }
+        for (const u of ups) {
+          if (u === always || (rolled && u.fromDegree !== rolled)) continue;
+          notes.push(u.from + ': ' + (rolled && u.against ? 'if this is against ' + u.against + ', it is a ' + DEGREE_LABEL[u.toDegree].toLowerCase()
+            : rolled && u.chosen ? 'if this is the save you chose, it is a ' + DEGREE_LABEL[u.toDegree].toLowerCase() : this.saveUpWords(u)) + '.');
+        }
+        e.saveNotes = notes;
       },
       rollCheck(title, roll, o, rollOnly, fixed, twice, pre) {
         const got = pre && Array.isArray(pre.dice) ? pre.dice : [];
@@ -1964,7 +2018,7 @@
   /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
    * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
    * the step. */
-  const ROOT_DATA = ['open', 'castRank', 'prefs', 'activityPick'];
+  const ROOT_DATA = ['open', 'castRank', 'skillPick', 'prefs', 'activityPick'];
   const forwarded = { computed: {}, methods: {} };
   for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
   for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };

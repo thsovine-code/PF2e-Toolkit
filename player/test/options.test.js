@@ -943,3 +943,52 @@ test('dying: down at 0 HP, hit while down, recovery checks, back up, Heroic Reco
   assert.strictEqual(O.heroPoints({}), 1, 'one to start');
   assert.strictEqual(O.heroPoints({ heroPoints: 7 }), 3);
 });
+
+test('Aid: any trained skill, picked on the card; blocked until Prepare to Aid, which a new turn or Aid itself ends', () => {
+  const ch = character('yaratza');
+  const C = require('../src/character');
+  const aid = opt(ch, 'Aid'), prep = opt(ch, 'Prepare to Aid');
+  assert.ok(prep, 'Prepare to Aid has a card');
+  assert.deepStrictEqual([prep.cost, prep.group], [1, 'utility']);
+  const choices = O.skillChoices(aid, ch);
+  assert.ok(choices.length > 1, 'every trained skill');
+  assert.ok(choices.every((s) => C.isTrained(ch, s)), 'only trained ones');
+  assert.ok(C.skillBonus(ch, choices[0]) >= C.skillBonus(ch, choices[choices.length - 1]), 'best first');
+  let tr = O.freshTracker();
+  let v = see(ch, 'Aid', tr);
+  assert.strictEqual(v.status, 'blocked');
+  assert.match(v.reasons.join(' '), /Prepare to Aid first/);
+  assert.strictEqual(v.roll.skill, choices[0], 'the best skill unless one is picked');
+  const other = choices[choices.length - 1];
+  const picked = O.assess(aid, Object.assign(ctxFor(ch, tr), { skillPick: { [aid.id]: other } }));
+  assert.deepStrictEqual([picked.roll.skill, picked.roll.base], [other, C.skillBonus(ch, other)]);
+  assert.strictEqual(O.assess(aid, Object.assign(ctxFor(ch, tr), { skillPick: { [aid.id]: 'not a skill' } })).roll.skill, choices[0]);
+  tr = O.use(tr, prep);
+  assert.strictEqual(tr.states.aidReady, true);
+  v = see(ch, 'Aid', tr);
+  assert.strictEqual(v.status, 'unlocked');
+  assert.strictEqual(O.use(tr, aid).states.aidReady, false, 'Aid spends the preparation');
+  assert.strictEqual(O.newTurn(tr, ch).tracker.states.aidReady, false, 'not used by your next turn: gone');
+  assert.strictEqual(O.endEncounter(tr, ch).states.aidReady, false);
+  assert.ok(!O.statesFor(ch).some((s) => s.key === 'aidReady'), 'no States switch: everyone has Aid, and the card shows it');
+  assert.match(O.thirdAction(prep), /Aid reaction/);
+  assert.strictEqual(O.thirdAction(aid), '', 'the reaction itself is no third action');
+});
+
+test('a plan step after Prepare to Aid sees Aid open, with the skill picked on the card', () => {
+  const ch = character('yaratza');
+  const aid = opt(ch, 'Aid'), prep = opt(ch, 'Prepare to Aid'), other = O.skillChoices(aid, ch).slice(-1)[0];
+  const res = O.planTurn(O.freshTracker(), ch, [{ key: 'a', id: prep.id }, { key: 'b', id: aid.id }], { skillPick: { [aid.id]: other } });
+  assert.strictEqual(res.steps[1].view.status, 'unlocked');
+  assert.strictEqual(res.steps[1].view.roll.skill, other);
+});
+
+test('Escape: Athletics or Acrobatics, the better one first', () => {
+  const ch = character('yaratza');
+  const C = require('../src/character');
+  const esc = opt(ch, 'Escape');
+  const choices = O.skillChoices(esc, ch);
+  assert.deepStrictEqual([...choices].sort(), ['acrobatics', 'athletics']);
+  assert.ok(C.skillBonus(ch, choices[0]) >= C.skillBonus(ch, choices[1]));
+  assert.deepStrictEqual(O.skillChoices(opt(ch, 'Trip'), ch), [], 'no choice on a plain skill action');
+});

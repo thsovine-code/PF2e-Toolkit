@@ -321,6 +321,13 @@
       if (!rec) continue;
       add(option('core:' + slug(name), rec, { source: 'Basic action', core: true, group: info.group, skill: info.skill || null, alt: info.alt || null, choice: info.choice || null, trainedOnly: !!info.trained }));
     }
+    // Aid is a reaction that needs an action on your turn first ("you must first prepare to help"): that action gets a
+    // card of its own, so it can be planned and spent, and it opens the Aid reaction (options.js, aidReady).
+    if (seen.has('aid')) {
+      add({ id: 'core:prepare-to-aid', name: 'Prepare to Aid', cost: 1, traits: [], trigger: null, requirements: null, frequency: null,
+        text: 'You get ready to help an ally with a task they are about to attempt. Tell the GM exactly how you are trying to help; they decide whether you can Aid, and what you roll.\n\nYour Aid reaction is open until your next turn.',
+        level: 0, source: 'Basic action (Aid)', core: true, group: 'utility', skill: null, trainedOnly: false });
+    }
 
     // What each trait used on a card means, for the chips' tooltips.
     const traitInfo = {};
@@ -356,7 +363,7 @@
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 5;
+  const BUILD = 6;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };
@@ -446,6 +453,52 @@
     return out;
   }
 
+  /* ---------- Saves that change a result: Evasion, Juggernaut, Bravery, Resolve... ----------
+   * The sentence "When you roll a success on a Reflex save, you get a critical success instead", in its few wordings
+   * ("roll a success at", "critically fail", "succeed at"). Sentences about an eidolon ("they get") are not the PC's. */
+  const DEGREE_WORDS = [['critical success', 'criticalSuccess'], ['critical failure', 'criticalFailure'], ['success', 'success'], ['failure', 'failure']];
+  const degreeOf = (s) => { const w = DEGREE_WORDS.find(([k]) => s.toLowerCase().startsWith(k)); return w ? w[1] : null; };
+  const SAVE_STATS = ['fortitude', 'reflex', 'will'];
+  /** One save sentence read: { stats, from, to, against } or null. stats: the saves it is about (all three for "a
+   * saving throw" or "the chosen save"). against: what it is limited to ("a fear effect"), or null. */
+  function readSaveUpgrade(sentence) {
+    const s = String(sentence || '');
+    if (!/\bsav(?:e|es|ing throws?)\b/i.test(s) || !/\byou (?:instead )?get an? (?:critical )?(?:success|failure)\b/i.test(s)) return null;
+    let from = null;
+    const rolled = /\brolls? an? (critical success|critical failure|successful|success|failure)\b/i.exec(s);
+    if (rolled) from = degreeOf(rolled[1]);
+    else if (/\bcritically fail\b/i.test(s)) from = 'criticalFailure';
+    else if (/\bsucceed\b/i.test(s)) from = 'success';
+    const got = /\byou (?:instead )?get an? (critical success|critical failure|success|failure)\b/i.exec(s);
+    const to = got && degreeOf(got[1]);
+    if (!from || !to || from === to) return null;
+    const named = SAVE_STATS.filter((k) => new RegExp('\\b' + k + '\\b', 'i').test(s));
+    const against = /\bsav(?:e|ing throw)s? against (an? [^,.;]+?|[^,.;]+? effects?)(?=,|\.|;| you\b|$)/i.exec(s);
+    return { stats: named.length ? named : SAVE_STATS.slice(), from, to, against: against ? against[1].trim() : null, chosen: !named.length && /\bchosen\b/i.test(s) };
+  }
+  /**
+   * { fortitude: [...], reflex: [...], will: [...] }, each [{ from: the feature's name, fromDegree, toDegree, against,
+   * chosen (the save picked when the feature was taken, which the sheet doesn't say: listed under all three), text }], from the character's features and feats. Worked out when asked, not stored, so a saved character has it.
+   */
+  function saveUpgrades(ch) {
+    const out = { fortitude: [], reflex: [], will: [] };
+    if (!ch) return out;
+    const seen = new Set();
+    for (const o of (ch.passives || []).concat((ch.options || []).filter((x) => !x.core && !x.strike && !x.spell))) {
+      for (const sentence of String(o.text || '').split(/(?<=[.!?])\s+|\n+/)) {
+        const u = readSaveUpgrade(sentence);
+        if (!u) continue;
+        for (const stat of u.stats) {
+          const k = stat + '|' + o.name + '|' + u.from + '|' + u.against;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          out[stat].push({ from: o.name, fromDegree: u.from, toDegree: u.to, against: u.against, chosen: u.chosen, text: sentence.trim() });
+        }
+      }
+    }
+    return out;
+  }
+
   /** The character's bonus for a skill (or Perception) before conditions: the sheet's number when trained, else the ability modifier. */
   function skillBonus(ch, skill) {
     if (!ch || !skill) return null;
@@ -463,5 +516,5 @@
     return best;
   }
 
-  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, saveUpgrades, readSaveUpgrade, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

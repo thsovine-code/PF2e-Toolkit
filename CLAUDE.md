@@ -34,7 +34,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - `player/src/character.js` (`BLCharacter`): a Pathbuilder export to the player's character, with every option as a
   card object: `{ id, name, cost: 1|2|3|'reaction'|'free'|null, costs?, traits, trigger, requirements, frequency, text,
   source, group, skill, trainedOnly, strike?, spell? }`. Groups: strike, offense, feat, spell, defense, move, reaction,
-  skill, utility, exploration, passive.
+  skill, utility, exploration, passive. The app's `GROUPS` are its sections: a section's `has` lists the card groups it
+  shows, in order (Offense is strike then offense; `sectionOf(group)`). `liveEncounter` (Owlbear turn order or a live
+  target) hides the exploration section and tab (a search still finds them).
+- Skill picks: `O.skillChoices(o, ch)` (core-actions skill 'trained' = every trained skill, as Aid; `alt` = more
+  skills, as Escape), best first. `ctx.skillPick` ({ option id: skill }, the app's `skillPick`, in ROOT_DATA) goes to
+  rollFor through contextOf and planTurn's opts. Aid: character.js adds a `core:prepare-to-aid` card (1 action) when
+  Aid is there; ON_USE sets/clears `states.aidReady`; the "prepared to help" requirement rule unlocks Aid; newTurn and
+  endEncounter end it. BUILD 6.
 - `player/src/options.js` (`BLOptions`): the engine. `assess(option, ctx)` gives `{ status: ready|unlocked|check|blocked,
   reasons, checks, unlockedBy, roll, frequency }`. `use`, `newTurn`, `endTurn`, `endEncounter`, `newDay` return new
   trackers and never change the one passed in (the screen keeps old ones for Undo). Tracker: `{ conditions, states,
@@ -206,6 +213,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `ch.assurance` (`{ skill: value | null }`) is stored at import, from feats `["Assurance", "Athletics", ...]` and
   specials "Assurance (X)". The value is 10 + level + `build.proficiencies[skill]`. The app's Assurance button calls
   `use(card, undefined, { fixed })`, and `rollCheck` takes `fixed` in place of a d20.
+- Save upgrades: `C.saveUpgrades(ch)` gives `{ fortitude, reflex, will }` of `{ from, fromDegree, toDegree, against,
+  chosen, text }`, read by `C.readSaveUpgrade(sentence)` from passives and feats (worked out at runtime, like
+  reminders). The app's `saveUps`, `saveUpTip` (the chips' ▲ and tooltip) and `applySaveUps(e)` in rollStat and
+  heroReroll (`e.saveStat`): an unconditional one changes `e.degree`; the rest go in `e.saveNotes`.
 - Critical specialization: a Strike option's `strike` carries `weaponGroup` (gear record's group; unarmed is
   'brawling'), `potency` and `grievous` (`weaponFacts` in character.js); the character carries `classDc` (JSON only,
   else null). `options.js CRIT_SPEC` holds one short text per group. `critSpecSources(ch)` finds sentences matching
