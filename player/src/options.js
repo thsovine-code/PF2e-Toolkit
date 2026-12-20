@@ -312,6 +312,62 @@
     // "the target" opens some sentences: "The target is frightened 1."
     return { degree, text: out.text.replace(/(^|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase()), self, damage: out.damage };
   }
+  /* ---------- Healing checks: Treat Wounds and Battle Medicine ----------
+   * Rolled against a DC the healer picks by their Medicine rank (15; 20 for +10 HP as an expert; 30 for +30 as a
+   * master; 40 for +50 as legendary), not against a target. Battle Medicine uses Treat Wounds' DCs and healing but
+   * leaves the wounded condition. Medic Dedication adds 5, 10 or 15 HP at DC 20, 30 or 40. */
+  const HEAL_TIERS = [{ rank: 'T', dc: 15, add: 0 }, { rank: 'E', dc: 20, add: 10 }, { rank: 'M', dc: 30, add: 30 }, { rank: 'L', dc: 40, add: 50 }];
+  const MEDIC_ADD = { 20: 5, 30: 10, 40: 15 };
+  const HEALING_CHECKS = {
+    'treat wounds': { wounded: true, immune: 'The patient can\'t be treated with Treat Wounds again for 1 hour. Treated for a full hour instead, it regains double.' },
+    'battle medicine': { wounded: false, immune: 'The patient is immune to your Battle Medicine for 1 day.' }
+  };
+  const RANK_ORDER = ['U', 'T', 'E', 'M', 'L'];
+  const has1 = (ch, name) => !!ch && ch.options.concat(ch.passives || []).some((x) => C.key(x.name) === name);
+  /** A healing check's average healing at a DC with a check bonus: crits and successes heal, a critical failure hurts. */
+  function healAverage(bonus, tier) {
+    let sum = 0;
+    for (let nat = 1; nat <= 20; nat++) {
+      const d = R.degreeOfSuccess(nat + bonus, tier.dc, nat);
+      sum += d === 'criticalSuccess' ? 18 + tier.add + tier.medic : d === 'success' ? 9 + tier.add + tier.medic : d === 'criticalFailure' ? -4.5 : 0;
+    }
+    return sum / 20;
+  }
+  /**
+   * An option that is a healing check (Treat Wounds, Battle Medicine), or null. bonus: the check's bonus as it stands,
+   * for picking the DC that heals the most on average. Returns { name, wounded, immune, tiers: [{ dc, add, medic, avg }],
+   * best (that DC) }. The tiers go up to the healer's Medicine rank (all of them when the rank isn't known).
+   */
+  function healingCheck(o, ch, bonus) {
+    const info = o && !o.strike && !o.spell ? HEALING_CHECKS[C.key(o.name)] : null;
+    if (!info) return null;
+    const rank = C.skillRank(ch, 'medicine');
+    const top = rank ? RANK_ORDER.indexOf(rank) : RANK_ORDER.length - 1;
+    const medic = has1(ch, 'medic dedication');
+    const tiers = HEAL_TIERS.filter((t) => RANK_ORDER.indexOf(t.rank) <= Math.max(1, top))
+      .map((t) => Object.assign({}, t, { medic: medic ? MEDIC_ADD[t.dc] || 0 : 0 }));
+    let best = tiers[0];
+    for (const t of tiers) {
+      t.avg = Number.isFinite(bonus) ? Math.round(healAverage(bonus, t) * 10) / 10 : null;
+      if (t.avg !== null && t.avg > best.avg) best = t;
+    }
+    return { name: o.name, wounded: info.wounded, immune: info.immune, tiers, best: best.dc };
+  }
+  /** The tier for a DC picked on the card, else the one that heals the most on average. */
+  function healTier(hc, dc) { return hc.tiers.find((t) => t.dc === Number(dc)) || hc.tiers.find((t) => t.dc === hc.best) || hc.tiers[0]; }
+  /** The healing dice for a tier: "2d8+10", "4d8" on a critical success. */
+  function healFormula(tier, crit) { const add = tier.add + tier.medic; return (crit ? '4d8' : '2d8') + (add ? '+' + add : ''); }
+  /** What a healing check's result does: { label, text, heal: { formula } | null, damage: { formula, type } | null }. */
+  function healOutcome(hc, tier, degree) {
+    const label = { criticalSuccess: 'Critical success', success: 'Success', failure: 'Failure', criticalFailure: 'Critical failure' }[degree];
+    if (degree === 'criticalSuccess' || degree === 'success') {
+      const f = healFormula(tier, degree === 'criticalSuccess');
+      return { label, text: 'The patient regains ' + f + ' HP' + (hc.wounded ? ' and loses the wounded condition.' : ' (the wounded condition stays).') + ' ' + hc.immune, heal: { formula: f }, damage: null };
+    }
+    if (degree === 'criticalFailure') return { label, text: 'The patient takes 1d8 damage. ' + hc.immune, heal: null, damage: { formula: '1d8', type: 'untyped' } };
+    return { label, text: 'No healing. ' + hc.immune, heal: null, damage: null };
+  }
+
   /** The tracker with what a result does to the player put on. Returns { tracker, applied: ['Prone', 'No longer grabbed'] }.
    * A timed effect (a failed Feint's off-guard) gets its timer, counted from now: the outcome of an action is on your turn
    * unless you pressed End turn. */
@@ -1647,7 +1703,7 @@
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
     CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
-    DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds,
+    DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage };
 });

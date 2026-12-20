@@ -357,6 +357,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `entryId` is src's (`check.damage`), else `hl.damage`. `hlDamageLand` sets `brk` (`O.damageBreakdown`) and
   `_hlDmgFor`; addLog then links the damage entry (`logId`) when its `src` matches. `hlView.rows` (check, its damage,
   then the rest) and `hlDamageRow` (act: send, apply, tell; done: the thin line). Turn total adds `O.sentDamage`.
+- Healing checks: `O.healingCheck(o, ch, bonus)` (HEALING_CHECKS by name: Treat Wounds, Battle Medicine) gives the DC
+  tiers by Medicine rank with Medic Dedication's bonus and `avg`, and `best`; `healTier`, `healFormula`, `healOutcome`.
+  App: `healPick` (ROOT_DATA), `healNow(o)` (with `.tier`), `dcFor` returns the tier's DC (never the target's or the
+  typed one), rollCheck stores `e.heal` and calls `healResult`; `rollHealing(e)` (rollWith `heal: true`, entry
+  `healing: true`, `e.healed`); a crit fail's 1d8 goes through rollOutcomeDamage with `ally` (no `dealt`, no Send).
+  hlView's check `out` (`hlOut`) is the roll under a non-attack check (healing, or `outcome.damage`). `targetLine` is
+  empty for a card with no `vsOf`.
 - Crits with Dice+ (prefs.critDoubleDice): `critDice(ok)`; R.rollDamage / rollWeaponDamage / O.rollSpellDamage take
   `doubleDice` (roll `doubledFormula`, flat ×2; pieces say `doubled` or `doubledDice`).
 - Layout Top's bar has no backdrop-filter: a filter makes it the containing block of the fixed conditions palette.

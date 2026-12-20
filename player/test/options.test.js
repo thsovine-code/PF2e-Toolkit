@@ -1038,3 +1038,36 @@ test('damage sent: a damage roll sent, or a save spell sent for its picked resul
   const row = (e) => (e === save ? { after: { total: 9 } } : null);
   assert.strictEqual(O.sentDamage([{ damage: true, total: 14, sentTo: 'Ogre' }, { damage: true, total: 5 }, save, null], row), 23);
 });
+
+test('healing checks: Treat Wounds and Battle Medicine pick a DC by Medicine rank and heal by it', () => {
+  const ch = character('rogue');                       // trained in Medicine, with Battle Medicine
+  const bm = O.healingCheck(opt(ch, 'Battle Medicine'), ch, 9);
+  assert.deepStrictEqual(bm.tiers.map((t) => t.dc), [15], 'trained: DC 15 only');
+  assert.strictEqual(bm.wounded, false, 'Battle Medicine leaves the wounded condition');
+  assert.strictEqual(O.healingCheck(opt(ch, 'Treat Wounds'), ch, 9).wounded, true);
+  assert.strictEqual(O.healingCheck(opt(ch, 'Trip'), ch, 9), null, 'not a healing check');
+  // a master: up to DC 30, and the default is the DC that heals the most on average for the bonus
+  const master = Object.assign({}, ch, { skillRanks: Object.assign({}, ch.skillRanks, { medicine: 'M' }) });
+  const low = O.healingCheck(opt(master, 'Treat Wounds'), master, 8), high = O.healingCheck(opt(master, 'Treat Wounds'), master, 26);
+  assert.deepStrictEqual(low.tiers.map((t) => t.dc), [15, 20, 30]);
+  assert.strictEqual(low.best, 20, '+8: DC 30 mostly fails, and DC 20\'s extra 10 HP outweighs its misses');
+  assert.strictEqual(high.best, 30, '+26 makes DC 30 worth it');
+  assert.strictEqual(O.healTier(high, 20).dc, 20, 'a DC picked on the card wins');
+  assert.strictEqual(O.healFormula(O.healTier(high, 20), false), '2d8+10');
+  assert.strictEqual(O.healFormula(O.healTier(high, 30), true), '4d8+30');
+  const s = O.healOutcome(high, O.healTier(high, 20), 'success');
+  assert.deepStrictEqual(s.heal, { formula: '2d8+10' });
+  assert.match(s.text, /loses the wounded condition/);
+  const cf = O.healOutcome(high, O.healTier(high, 20), 'criticalFailure');
+  assert.strictEqual(cf.heal, null);
+  assert.deepStrictEqual(cf.damage, { formula: '1d8', type: 'untyped' });
+  assert.strictEqual(O.healOutcome(high, O.healTier(high, 20), 'failure').heal, null);
+});
+
+test('healing checks: Medic Dedication adds 5, 10 or 15 HP at DC 20, 30 or 40', () => {
+  const ch = character('rogue');
+  const medic = Object.assign({}, ch, { skillRanks: Object.assign({}, ch.skillRanks, { medicine: 'L' }), passives: ch.passives.concat([{ id: 'feat:medic-dedication', name: 'Medic Dedication' }]) });
+  const hc = O.healingCheck(opt(medic, 'Treat Wounds'), medic, 30);
+  assert.deepStrictEqual(hc.tiers.map((t) => t.medic), [0, 5, 10, 15]);
+  assert.strictEqual(O.healFormula(O.healTier(hc, 40), false), '2d8+65');
+});

@@ -149,6 +149,17 @@ Seek, Recall Knowledge and the other skill actions aimed at someone know what ea
 - What happens to the target is told, not tracked. A critical Trip has a button to roll its 1d6.
 - **Roll only** shows the outcome but puts nothing on you.
 
+**Healing checks: Treat Wounds and Battle Medicine.** Their cards roll Medicine against a DC you pick, not a target's:
+- **Against** on the card lists the DCs your Medicine rank allows: DC 15; DC 20 (+10 HP) as an expert; DC 30 (+30) as a
+  master; DC 40 (+50) as legendary. Medic Dedication adds its 5, 10 or 15 HP. Each shows the healing it gives on
+  average with your bonus as it stands, and the best of them (★) is picked until you choose another.
+- The roll goes to Dice+ as "Battle Medicine (Medicine, DC 20)". The log and the roll highlight show the result, and
+  **Roll healing 2d8+10** rolls the healing (with Dice+ when it is on, as "Battle Medicine healing"). It tumbles green
+  under the check, "HP healed". Nobody is targeted: give the HP to whoever you treated (your own: type +20 in Hit points).
+- A critical failure has a button for the 1d8 the patient takes. Neither counts as damage you dealt this turn.
+- Battle Medicine leaves the wounded condition; Treat Wounds removes it. Feats that change them (Risky Surgery, Mortal
+  Healing) show as reminders on the card.
+
 **This turn: planning a turn.** A bar at the top of the cards column holds the turn you're planning, step by step.
 The Rolls column stays where it is beside it.
 - With it on, a card's action button (Plan, or a spell's ◆ buttons) adds the card to the bar instead of using it.
@@ -412,6 +423,8 @@ as wide as the Targets and Rolls column, with your latest attack or check, big:
   It flashes green for a hit or success, gold for a critical, red for a miss; then the result shows, and **needs 9+**
   once the target's numbers are known. The reel's window is the dark of your colours (a dark sepia with Parchment).
 - **Damage | Crit** under an attack rolls its damage, the result's button lit; after a miss both stay, dimmed.
+- A skill check's own roll goes under it: **Roll healing** after Treat Wounds or Battle Medicine (it lands green), or a
+  result's damage (a critical Trip's 1d6).
 - The Strikes of one activity (Double Slice, Flurry of Blows) land side by side. An attack's damage tumbles right
   under it (each Strike of a Double Slice its own) and lands with a white flash; damage from elsewhere (a save spell)
   goes at the foot.

@@ -390,6 +390,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .log li.failure { border-left-color: var(--garnet-dim); }
 .log li.criticalFailure { border-left-color: var(--garnet); }
 .log li.damage { border-left-color: var(--garnet); }
+.log li.healing { border-left-color: var(--verdigris); }
 .log li.divider { background: transparent; border: 0; border-top: 1px dashed var(--surface-line); border-radius: 0; color: var(--bone-faint); }
 .log li.none { color: var(--bone-faint); font-size: 12px; background: none; border: 0; }
 .lt { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; }
@@ -1069,6 +1070,12 @@ svg.d20 { width: 1.15em; height: 1.15em; flex: 0 0 auto; fill: none; stroke: cur
 
 /* ---------- The highlight's damage: under its own Strike, its breakdown, Send; a thin line once sent ---------- */
 .hl-check.under { margin: -3px 0 0 14px; border-left: 2px solid var(--garnet-dim); border-top-left-radius: 0; }
+/* healing (Treat Wounds, Battle Medicine): green where damage is red */
+.hl-check.heal { border-color: var(--verdigris-dim); }
+.hl-check.heal.under { border-left-color: var(--verdigris); }
+.hl-check.heal .reel { color: var(--reel-hit); }
+.hl-check.heal .hl-res b, .hl-thin.heal b { color: var(--verdigris); }
+.hl-dmg-btns.heal button.lit { color: var(--bone); background: color-mix(in srgb, var(--verdigris) 30%, var(--surface-raised)); }
 .hl-brk { font: 11px/1.35 var(--font-mono); color: var(--bone-faint); overflow-wrap: anywhere; }
 .hl-send { margin-top: 5px; }
 .hl-send button { width: 100%; padding: 3px 8px; border: 1px solid var(--gold-dim); border-radius: 6px; background: color-mix(in srgb, var(--gold) 16%, var(--surface-raised)); color: var(--bone); font-size: 12px; font-weight: 600; cursor: pointer; }

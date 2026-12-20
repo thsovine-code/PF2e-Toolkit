@@ -256,6 +256,7 @@
         condPick: '',
         castRank: {},          // { spell option id: the slot rank picked on its card }
         skillPick: {},         // { option id: the skill picked on its card (Aid, Escape) }
+        healPick: {},          // { healing check's option id: the DC picked on its card (Treat Wounds, Battle Medicine) }
         activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
         targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
         targetHp: '',
@@ -394,7 +395,9 @@
           return { slot: s, key: s.key, label: s.label, lo: s.lo, hi: s.hi, n: s.n, entry: e, total: e ? e.total : null, mod,
             tone: e ? this.hlTone(e.degree) : 'plain', result: e ? ((e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '') : '', note: bits.join(' · '),
             // an attack with damage: Damage | Crit under it (dimmed once it missed)
-            dmg: e && e.attack && e.damage && e.damage.length ? { hit: !!(e.outcome && e.outcome.hit && !e.outcome.crit), crit: !!(e.outcome && e.outcome.crit), missed: !!(e.outcome && !e.outcome.hit) } : null };
+            dmg: e && e.attack && e.damage && e.damage.length ? { hit: !!(e.outcome && e.outcome.hit && !e.outcome.crit), crit: !!(e.outcome && e.outcome.crit), missed: !!(e.outcome && !e.outcome.hit) } : null,
+            // a check that isn't an attack: what its result rolls (a healing check's healing, a critical Trip's damage)
+            out: e && !e.attack && e.outcome ? (e.outcome.heal ? (e.healed !== undefined ? null : { heal: true, text: 'Roll healing ' + e.outcome.heal.formula }) : e.outcome.damage ? { heal: false, text: 'Roll ' + e.outcome.damage.formula + ' ' + e.outcome.damage.type + (e.heal ? ' (to the patient)' : '') } : null) : null };
         });
         // what shows, in order: each check with its own damage under it, then damage from elsewhere, then the turn's total
         const rows = [];
@@ -848,6 +851,17 @@
       skillChoices(o) { return O.skillChoices(o, this.character); },
       skillBonusOf(skill) { const b = C.skillBonus(this.character, skill); return Number.isFinite(b) ? b : 0; },
       setSkillPick(o, skill) { this.skillPick = Object.assign({}, this.skillPick, { [o.id]: skill }); },
+      /** A healing check (Treat Wounds, Battle Medicine) as it stands: O.healingCheck with the bonus now, and the tier
+       * rolled for (the DC picked on the card, else the one that heals the most on average). null for other cards. */
+      healNow(o) {
+        if (!this.character || !O.healingCheck(o, this.character)) return null;
+        const r = this.tracker ? O.rollFor(o, this.ctxNow) : null;
+        const hc = O.healingCheck(o, this.character, r ? r.bonus : null);
+        return Object.assign(hc, { tier: O.healTier(hc, this.healPick[o.id]) });
+      },
+      healFormula(t, crit) { return O.healFormula(t, crit); },
+      setHealPick(o, dc) { this.healPick = Object.assign({}, this.healPick, { [o.id]: Number(dc) }); },
+      healTierText(t, best) { return 'DC ' + t.dc + (t.add + t.medic ? ' (+' + (t.add + t.medic) + ' HP)' : '') + (t.avg !== null ? ' · avg ' + t.avg : '') + (t.dc === best ? ' ★' : ''); },
       setCastRank(o, r) { this.castRank = Object.assign({}, this.castRank, { [o.id]: Number(r) === Number(o.spell.rank) ? undefined : Number(r) }); },
 
       /* ---------- Saving ---------- */
@@ -1446,10 +1460,29 @@
         const tr = this.resolve(e, a, degree, this.tracker);
         if (tr !== this.tracker) this.setTracker(tr);
       },
+      /** A healing check's result on its log entry (from its DC, which is always known): the healing to roll, or a
+       * critical failure's damage to the patient. */
+      healResult(e, degree) {
+        if (!e.heal || !degree) return;
+        const out = O.healOutcome(e.heal, e.heal.tier, degree);
+        e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), heal: out.heal, damage: out.damage };
+      },
+      /** A healing check's healing, rolled (with Dice+ when it is on, so the table sees it) and landing in the roll
+       * highlight under its check. Nobody is targeted: the player says who it went to. */
+      rollHealing(e) {
+        const h = e.outcome && e.outcome.heal;
+        if (!h) return Promise.resolve(null);
+        return this.rollWith(e.title + ' healing', (rng) => Dice.roll(h.formula, rng), undefined, { ok: e.offTurnOk, src: e, heal: true }).then((r) => {
+          e.healed = r.total;
+          this.addLog({ title: e.title + ' healing', sub: h.formula + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, healing: true, src: e.id });
+          return r;
+        });
+      },
       rollOutcomeDamage(e) {
         const d = e.outcome.damage;
-        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng), undefined, { ok: e.offTurnOk, src: e }).then((r) => {
-          e.dealt = r.total;
+        // a healing check's critical failure hurts the patient: not damage dealt this turn, and not for the target
+        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng), undefined, { ok: e.offTurnOk, src: e, ally: !!e.heal }).then((r) => {
+          if (!e.heal) e.dealt = r.total;
           this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }], src: e.id });
         });
       },
@@ -1747,6 +1780,7 @@
             const hitNow = ['success', 'criticalSuccess'].includes(degree), hitBefore = ['success', 'criticalSuccess'].includes(was.degree);
             if (hitNow && !hitBefore && o.strike && !e.rollOnly) { const tr = O.afterHit(this.tracker, this.character, o, this.loadoutNow); if (tr !== this.tracker) this.setTracker(tr); }
           }
+          if (e.heal) this.healResult(e, degree);
           const act = e.skillAction && window.PF2ESkillActions.ACTIONS.find((x) => x.id === e.skillAction);
           if (act) {
             const firstPut = was.outcome && ((was.outcome.applied || []).length || (was.outcome.onTarget || []).length);
@@ -1932,7 +1966,8 @@
         const how = fixed ? 'Assurance: ' + fixed + ', no roll and no other bonuses or penalties'
           : (pair ? 'd20 ' + pair[0] + ' and ' + pair[1] + ', the higher ' + natural : 'd20 ' + natural) + ' ' + this.signed(roll.bonus) + (mods ? ' (' + mods + ')' : '');
         // A live creature whose GM hasn't revealed its numbers: the result shows, its AC or DC doesn't (nor what was needed).
-        const hidden = !!degree && !this.manualDc() && O.numbersHidden(this.target);
+        const heal = against && against.heal;
+        const hidden = !!degree && !heal && !this.manualDc() && O.numbersHidden(this.target);
         const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (pre && pre.dicePlus && !fixed ? ' · Dice+' : '') + (rollOnly ? ' · not spent' : ''),
           total, natural, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '', dc: degree ? dc : null, strikeId: o && o.strike ? o.id : null,
           vsText: degree && against.label ? (against.name + ' ' + against.label) : '', dcHidden: hidden,
@@ -1941,8 +1976,11 @@
           offTurnOk: !o || o.cost === 'reaction',
           check: fixed ? null : { bonus: roll.bonus, label: o ? this.checkLabel(o, roll) : title } };
         // Rolled with a target picked: what the result does is put on that target.
-        if (this.target && !this.manualDc() && (!rollOnly || hidden)) Object.assign(entry, { targetId: rollOnly ? null : this.target.id, targetName: this.target.name });
+        // (A healing check is on an ally: no target.)
+        if (this.target && !heal && !this.manualDc() && (!rollOnly || hidden)) Object.assign(entry, { targetId: rollOnly ? null : this.target.id, targetName: this.target.name });
+        if (heal) entry.heal = { name: heal.name, wounded: heal.wounded, immune: heal.immune, tier: heal.tier };
         const e = this.addLog(entry);
+        if (heal) this.healResult(e, degree);
         this.hlLand(e);
         return e;
       },
@@ -1952,6 +1990,8 @@
       /** The DC a roll with option o is made against: the DC typed at the top, else the picked target's for it (its AC
        * for an attack, its Reflex DC for a Trip...). { dc, name, label } or null. */
       dcFor(o) {
+        const heal = this.healNow(o);
+        if (heal) return { dc: heal.tier.dc, name: '', label: '', heal };
         const typed = this.manualDc();
         if (typed) return { dc: typed, name: '', label: '' };
         const d = O.targetDc(this.target, O.vsOf(o));
@@ -1963,6 +2003,7 @@
         const av = this.actView(c);
         const o = av && av.strikes.length ? av.strikes[0].weapon : c.o;
         const bonus = av && av.strikes.length ? av.strikes[0].bonus : c.view.roll ? c.view.roll.bonus : null;
+        if (!O.vsOf(o)) return '';        // not rolled against the target (Treat Wounds, Recall Knowledge, Aid)
         if (O.numbersHidden(this.target)) return bonus === null ? '' : 'vs ' + this.target.name + ': its numbers aren\'t revealed yet';
         const d = O.targetDc(this.target, O.vsOf(o));
         if (!d || bonus === null) return '';
@@ -2096,7 +2137,7 @@
       /* opts.ok: a roll that goes to the table even on someone else's turn (rollsToTable). A damage roll (no flat given)
        * also tumbles in the roll highlight, landing when its dice are known. */
       rollWith(label, run, flat, opts) {
-        const dmg = flat === undefined ? this.hlDamageBegin(label, run, opts && opts.src) : null;
+        const dmg = flat === undefined ? this.hlDamageBegin(label, run, opts && opts.src, opts) : null;
         const land = (r) => { if (dmg) this.hlDamageLand(dmg, r); return r; };
         if (!this.diceOn) return Promise.resolve(run()).then(land);
         if (!this.toTable(opts)) { this.keptHere(); return Promise.resolve(run()).then(land); }
@@ -2202,11 +2243,12 @@
       /** A damage roll begins: its reel spins between the least and the most the dice can give. Returns the slot. src:
        * the entry it was rolled from: an attack up in the highlight gets it right under it (each Strike of a Double
        * Slice its own). */
-      hlDamageBegin(label, run, src) {
+      /* opts.heal: healing (green, nothing to send); opts.ally: damage to an ally (a healing check's critical failure). */
+      hlDamageBegin(label, run, src, opts) {
         if (!this.hlOn) return null;
         let lo = 1, hi = 12;
         try { const a = run(() => 1), b = run((n) => n); if (Number.isFinite(a.total) && Number.isFinite(b.total)) { lo = a.total; hi = b.total; } } catch (e) { /* a roll that can't be dry-run: a plain range */ }
-        const slot = { key: ++hlSeq, label, lo, hi, total: null, n: 0, landed: false, srcId: src ? src.id : null, logId: null, brk: '' };
+        const slot = { key: ++hlSeq, label, lo, hi, total: null, n: 0, landed: false, srcId: src ? src.id : null, logId: null, brk: '', heal: !!(opts && opts.heal), ally: !!(opts && opts.ally) };
         const check = src && this.hl && !this.hl.turn ? this.hl.checks.find((s) => s.entryId === src.id) : null;
         if (check) { check.damage = slot; return check.damage; }
         if (!this.hl || this.hl.turn) this.hl = { key: ++hlSeq, checks: [], damage: slot };
@@ -2226,12 +2268,14 @@
       hlDamageRow(slot, under) {
         const e = slot.logId === null ? null : this.log.find((x) => x.id === slot.logId) || null;
         const t = this.target, n = e ? e.total : 0;
-        const act = !e || !(n > 0) || !t ? '' : t.live ? (t.damage ? 'send' : 'tell') : t.hp !== null ? 'apply' : '';
+        const act = !e || !(n > 0) || !t || slot.heal || slot.ally ? '' : t.live ? (t.damage ? 'send' : 'tell') : t.hp !== null ? 'apply' : '';
         const done = e && e.sentTo ? e.sentTo + ': ' + e.sendNote : e && e.appliedTo ? 'applied to ' + e.appliedTo : '';
-        return { kind: 'dmg', key: slot.key, slot, under, entry: e, label: slot.label, lo: slot.lo, hi: slot.hi, n: slot.n, total: slot.total, brk: slot.brk, act, done, target: t };
+        return { kind: 'dmg', key: slot.key, slot, under, entry: e, label: slot.label, lo: slot.lo, hi: slot.hi, n: slot.n, total: slot.total, brk: slot.brk, act, done, target: t, heal: slot.heal };
       },
       /** Damage or Crit under a check in the highlight: as the log's buttons. */
       hlDamage(e, crit) { if (e.strikeId) this.damageFromLog(e, crit); else this.spellAttackDamage(e, crit); },
+      /** The roll under a check that isn't an attack: a healing check's healing, or what its result deals. */
+      hlOut(e) { if (e.outcome && e.outcome.heal) this.rollHealing(e); else if (e.outcome && e.outcome.damage) this.rollOutcomeDamage(e); },
       /** End turn: the damage rolled this turn, tumbling to its total in the highlight. */
       hlTurnEnd(sum) {
         if (!this.hlOn) return;
@@ -2242,6 +2286,8 @@
       checkLabel(o, roll) {
         const attack = o.strike || O.isSpellAttack(o);
         const skill = roll && roll.skill ? this.cap(roll.skill) : '';
+        const heal = !attack && this.healNow(o);
+        if (heal) return o.name + ' (' + (skill || 'Medicine') + ', DC ' + heal.tier.dc + ')';
         return o.name + (attack ? ' attack' : skill && skill.toLowerCase() !== String(o.name).toLowerCase() ? ' (' + skill + ')' : '');
       },
       /** Damage to a live creature, sent to the GM Aid through Owlbear (when the GM takes it). parts: the damage by type,
@@ -2282,7 +2328,7 @@
         this.log.unshift(Object.assign({ id: Date.now() + Math.random(), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, entry));
         if (this.log.length > 80) this.log.pop();
         // a damage roll that just landed in the roll highlight: this entry is its own (Send there sends it)
-        if (entry.damage === true && this._hlDmgFor && entry.src === this._hlDmgFor.srcId) { this._hlDmgFor.logId = this.log[0].id; this._hlDmgFor = null; }
+        if ((entry.damage === true || entry.healing === true) && this._hlDmgFor && entry.src === this._hlDmgFor.srcId) { this._hlDmgFor.logId = this.log[0].id; this._hlDmgFor = null; }
         return this.log[0];
       },
       toggle(id) { this.open = Object.assign({}, this.open, { [id]: !this.open[id] }); }
@@ -2293,7 +2339,7 @@
   /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
    * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
    * the step. */
-  const ROOT_DATA = ['open', 'castRank', 'skillPick', 'prefs', 'activityPick'];
+  const ROOT_DATA = ['open', 'castRank', 'skillPick', 'healPick', 'prefs', 'activityPick'];
   const forwarded = { computed: {}, methods: {} };
   for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
   for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };

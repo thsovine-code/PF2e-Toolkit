@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=a186333f">
+<link rel="stylesheet" href="src/styles.css?v=57f41517">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -315,7 +315,7 @@
           </select>
           <button class="btn small ghost" v-if="log.length" @click="log = []">Clear</button></div>
         <ul>
-          <li v-for="e in log" :key="e.id" :class="[e.degree, { divider: e.divider, damage: e.damage }]">
+          <li v-for="e in log" :key="e.id" :class="[e.degree, { divider: e.divider, damage: e.damage, healing: e.healing }]">
             <div class="lt"><b>{{ e.title }}</b>
               <button class="hero-btn" v-if="e.check && !e.rerolled && heroPoints > 0 && e.natural" @click="heroReroll(e)" :title="'Spend a hero point (' + heroPoints + ' left) to roll this again: the second result counts'">Hero Point <svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg></button>
               <span class="time">{{ e.time }}</span></div>
@@ -353,7 +353,9 @@
               <div class="applied" v-if="e.outcome.applied.length">On you now: {{ e.outcome.applied.join(', ') }}</div>
               <div class="applied on-target" v-if="e.outcome.onTarget && e.outcome.onTarget.length">On {{ e.targetName }} now: {{ e.outcome.onTarget.join(', ') }}</div>
               <div class="quiet" v-if="e.outcome.notApplied">Roll only: nothing was put on you.</div>
-              <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}</button>
+              <button class="mini-btn primary" v-if="e.outcome.heal && e.healed === undefined" @click="rollHealing(e)">Roll healing {{ e.outcome.heal.formula }}</button>
+              <span class="quiet" v-else-if="e.outcome.heal">Healed {{ e.healed }} HP</span>
+              <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}{{ e.heal ? ' (to the patient)' : '' }}</button>
             </div>
             <div class="lb pick" v-else-if="e.skillAction && !e.degree">
               <span class="quiet">How did it go?</span>
@@ -521,16 +523,20 @@
                   <button type="button" :class="{ lit: s.dmg.hit }" @click="hlDamage(s.entry, false)" :title="s.dmg.missed ? 'It missed: roll its damage anyway' : 'Roll its damage'">Damage</button>
                   <button type="button" :class="{ lit: s.dmg.crit }" @click="hlDamage(s.entry, true)" :title="s.dmg.missed ? 'It missed: roll its critical damage anyway' : 'Roll its critical damage (doubled)'">Crit</button>
                 </div>
+                <!-- a check that isn't an attack: its healing (Treat Wounds, Battle Medicine) or its result's damage -->
+                <div class="hl-dmg-btns" v-if="s.out && s.slot.landed" :class="{ heal: s.out.heal }">
+                  <button type="button" class="lit" @click="hlOut(s.entry)" :title="s.out.heal ? 'Roll the healing (with Dice+ when it is on)' : 'Roll it'">{{ s.out.text }}</button>
+                </div>
               </div>
               <!-- damage: once sent (or applied) it folds to one thin line -->
-              <div class="hl-check hl-dmg hl-thin" v-else-if="s.done" :class="{ under: s.under }" :title="s.brk">
-                <b>{{ s.total }}</b> damage<span class="hl-brk" v-if="s.brk"> {{ s.brk }}</span><span class="hl-done">{{ s.done }}</span>
+              <div class="hl-check hl-dmg hl-thin" v-else-if="s.done" :class="{ under: s.under, heal: s.heal }" :title="s.brk">
+                <b>{{ s.total }}</b> {{ s.heal ? 'HP healed' : 'damage' }}<span class="hl-brk" v-if="s.brk"> {{ s.brk }}</span><span class="hl-done">{{ s.done }}</span>
               </div>
-              <div class="hl-check hl-dmg" v-else :class="{ spinning: !s.slot.landed, under: s.under }">
+              <div class="hl-check hl-dmg" v-else :class="{ spinning: !s.slot.landed, under: s.under, heal: s.heal }">
                 <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
-                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" tone="dmg" @landed="s.slot.landed = true"></roll-reel>
-                  <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">damage<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span></div>
+                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.heal ? 'hit' : 'dmg'" @landed="s.slot.landed = true"></roll-reel>
+                  <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.heal ? 'HP healed' : 'damage' }}<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span></div>
                 </div>
                 <div class="hl-send" v-if="s.slot.landed && s.act">
                   <button type="button" v-if="s.act === 'send'" @click="sendDamage(s.target, s.entry.total, s.entry, s.entry.parts)" :title="'Send ' + s.entry.total + ' damage to ' + s.target.name + ' in the GM Aid' + (s.target.damage === 'ask' ? ' (the GM confirms it)' : '') + ': its resistances and weaknesses are worked out there'">Send {{ s.entry.total }} to {{ s.target.name }}</button>
@@ -926,6 +932,14 @@
       <span class="quiet" v-if="c.o.skill === 'trained'">the GM picks the check; usually DC 15</span>
     </label>
 
+    <!-- a healing check (Treat Wounds, Battle Medicine): the DC to roll against, by Medicine rank; ★ heals the most on average -->
+    <label class="skill-pick heal-pick" v-if="healNow(c.o)">Against
+      <select :value="healNow(c.o).tier.dc" @change="setHealPick(c.o, $event.target.value)" :aria-label="'DC for ' + c.o.name">
+        <option v-for="t in healNow(c.o).tiers" :key="t.dc" :value="t.dc">{{ healTierText(t, healNow(c.o).best) }}</option>
+      </select>
+      <span class="quiet">heals {{ healFormula(healNow(c.o).tier, false) }}, critical {{ healFormula(healNow(c.o).tier, true) }}</span>
+    </label>
+
     <div class="actions" v-if="c.o.group !== 'passive'">
       <template v-if="c.o.costs">
         <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
@@ -969,11 +983,11 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="src/character.js?v=035230f1"></script>
-<script src="src/options.js?v=bd8f8c43"></script>
+<script src="src/options.js?v=e07ded1c"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=57ec3d7e"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=ea0c4679"></script>
+<script src="src/app.js?v=5b25a7fd"></script>
 </body>
 </html>
