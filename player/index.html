@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=331bba24">
+<link rel="stylesheet" href="src/styles.css?v=9ad2f097">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -46,62 +46,80 @@
       <button class="link-chip" v-if="linkCode" :class="linkStatus.level" @click.stop="settingsOpen = true" :title="linkStatus.text">&#9679; Owlbear</button>
       <div class="settings-wrap">
         <button class="btn" :class="{ on: settingsOpen }" @click.stop="settingsOpen = !settingsOpen" title="Layout and how the app works" aria-haspopup="true" :aria-expanded="settingsOpen">&#9881; Settings</button>
+        <!-- Settings: pages down the left, the chosen page's switches on the right (as the GM Aid's). -->
         <div class="settings" v-if="settingsOpen" @click.stop role="dialog" aria-label="Settings">
-          <h4>Your turn</h4>
-          <label class="check"><input type="checkbox" v-model="prefs.planTurn"> Plan the turn in a <b>This turn</b> bar</label>
-          <p class="hint">The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.</p>
-          <label class="check"><input type="checkbox" v-model="prefs.turnWide"> This turn across the whole page, a little taller</label>
-          <label class="check" :class="{ off: !prefs.planTurn }"><input type="checkbox" v-model="prefs.reactCol" :disabled="!prefs.planTurn"> Reactions column beside This turn</label>
-          <p class="hint">{{ prefs.planTurn ? 'Your reactions, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn).' : 'Only with the This turn bar: without it, your reactions are with the other cards.' }}</p>
-          <label class="check"><input type="checkbox" v-model="prefs.freeHands"> Changing what's in your hands costs no actions</label>
-          <h4>Cards</h4>
-          <label class="check"><input type="checkbox" v-model="prefs.hideBlocked"> Hide what I can't use</label>
-          <label class="check"><input type="checkbox" v-model="prefs.hideUntrained"> Hide skill actions I'm untrained in</label>
-          <label class="check"><input type="checkbox" v-model="prefs.spellRows"> Spells as rows, not cards</label>
-          <label class="check"><input type="checkbox" v-model="prefs.reminders"> Reminders from my feats</label>
-          <label class="check"><input type="checkbox" v-model="prefs.traits"> Traits</label>
-          <label class="check"><input type="checkbox" v-model="prefs.showText"> Rules text open on every card</label>
-          <label class="check"><input type="checkbox" v-model="prefs.compact"> Compact cards</label>
-          <h4>Layout</h4>
-          <label class="check"><input type="checkbox" v-model="prefs.side"> Side panel (hit points and conditions, hands, spells)</label>
-          <label class="check"><input type="checkbox" v-model="prefs.log"> Rolls column</label>
-          <h4>Colours</h4>
-          <div class="swatch-grid" role="group" aria-label="Colour scheme">
-            <button type="button" v-for="t in themes" :key="t.id" class="swatch-btn" :class="{ active: prefs.theme === t.id }" :aria-pressed="prefs.theme === t.id" @click="prefs.theme = t.id">
-              <span class="swatch" :style="themeSwatch(t)" aria-hidden="true"></span><span>{{ t.label }}</span>
-            </button>
+          <div class="set-head">
+            <h2>Settings</h2>
+            <button class="mini-btn" @click="resetPrefs" title="Every setting back to its default (your colours, favorites and Owlbear token are kept)">Back to the defaults</button>
+            <button class="set-close" @click="settingsOpen = false" title="Close (Esc)" aria-label="Close settings">&times;</button>
           </div>
-          <h4>Owlbear Rodeo</h4>
-          <template v-if="linkCode">
-            <p class="link-status" :class="linkStatus.level">{{ linkStatus.text }}</p>
-            <label class="pick-token" v-if="character && pcTokens.length">Your token
-              <select :value="(prefs.owlbearTokens || {})[activeId] || ''" @change="setMyToken($event.target.value)">
-                <option value="">The one named {{ character.name }}</option>
-                <option v-for="t in pcTokens" :key="t.id" :value="t.id">{{ t.name }}</option>
-              </select>
-            </label>
-            <p class="hint">The GM Aid's enemies on the map are your targets, and your HP and your token's stay the same both ways. Owlbear's turn order shows at the top: your reactions come first while it isn't your turn.</p>
-            <label class="check"><input type="checkbox" v-model="prefs.turnBorder"> Border round the page: yellow when you're up next, white on your turn</label>
-            <label class="check"><input type="checkbox" v-model="prefs.enemyBorder"> A thin red border while an enemy takes its turn</label>
-            <label class="check"><input type="checkbox" v-model="prefs.dicePlus"> Roll with Dice+ in Owlbear</label>
-            <p class="hint" v-if="diceDown">Off for a few minutes: {{ diceDown }} <button class="mini-btn" @click="diceDown = ''">Try again</button></p>
-            <p class="hint" v-else>Your attacks, checks and damage are rolled with Dice+ in your Owlbear tab (damage titled with the spell's save and DC), and this page uses those dice.</p>
-            <label class="pick-token" v-if="prefs.dicePlus">Who sees your rolls in Owlbear
-              <select v-model="prefs.diceShow"><option v-for="d in diceShowChoices" :key="d.value" :value="d.value">{{ d.label }}</option></select>
-            </label>
-            <label class="check"><input type="checkbox" v-model="prefs.targetSaves"> Let me roll the GM's creatures' saves</label>
-            <p class="hint">Off: the GM rolls them, and you click the result they say.</p>
-            <button class="btn small ghost" @click="unlink">Unlink</button>
-          </template>
-          <template v-else>
-            <p class="hint">In Owlbear, click the Bone Ledger extension's button, then <b>Open Bone Ledger</b>. Or paste the link it shows:</p>
-            <div class="link-paste">
-              <input v-model="linkPaste" placeholder="Bone Ledger link" @keydown.enter="linkFromPaste" aria-label="Bone Ledger link from Owlbear">
-              <button class="btn small" @click="linkFromPaste">Link</button>
+          <div class="set-body">
+            <nav class="set-nav" role="tablist" aria-label="Settings pages">
+              <button v-for="p in settingsPages" :key="p.key" type="button" role="tab" :class="{ on: settingsTab === p.key }" :aria-selected="settingsTab === p.key" @click="settingsTab = p.key">
+                <span class="set-icon" aria-hidden="true">{{ p.icon }}</span><span>{{ p.label }}</span><i class="set-dot" v-if="pageChanged(p)" title="Changed from the default"></i>
+              </button>
+            </nav>
+            <div class="set-page" role="tabpanel">
+              <template v-for="p in settingsPages" :key="p.key">
+                <template v-if="settingsTab === p.key">
+                  <h3>{{ p.label }}</h3>
+                  <div class="opt opt-choice" v-if="p.key === 'cards'" role="group" aria-label="Card style">
+                    <span class="opt-text"><span class="opt-label">Card style</span>
+                      <span class="opt-hint">Line: one line a card, with its cost, name, numbers and traits; click the name for the whole card.</span></span>
+                    <span class="seg"><button type="button" v-for="cs in cardStyles" :key="cs.value" :class="{ on: prefs.cardStyle === cs.value }" :aria-pressed="prefs.cardStyle === cs.value" @click="prefs.cardStyle = cs.value">{{ cs.label }}</button></span>
+                  </div>
+                  <label class="opt" v-for="o in p.options" :key="o.key" :class="{ off: o.needs && !prefs[o.needs] }">
+                    <span class="opt-text"><span class="opt-label">{{ o.label }}</span>
+                      <span class="opt-hint" v-if="o.needs && !prefs[o.needs] ? o.off : o.hint">{{ o.needs && !prefs[o.needs] ? o.off : o.hint }}</span></span>
+                    <input type="checkbox" class="switch" role="switch" v-model="prefs[o.key]" :disabled="!!o.needs && !prefs[o.needs]">
+                  </label>
+                  <div class="opt opt-block" v-if="p.key === 'colours'">
+                    <div class="swatch-grid" role="group" aria-label="Colour scheme">
+                      <button type="button" v-for="t in themes" :key="t.id" class="swatch-btn" :class="{ active: prefs.theme === t.id }" :aria-pressed="prefs.theme === t.id" @click="prefs.theme = t.id">
+                        <span class="swatch" :style="themeSwatch(t)" aria-hidden="true"></span><span>{{ t.label }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <template v-if="p.key === 'owlbear'">
+                    <template v-if="linkCode">
+                      <p class="link-status" :class="linkStatus.level">{{ linkStatus.text }}</p>
+                      <div class="opt" v-if="character && pcTokens.length">
+                        <span class="opt-text"><span class="opt-label">Your token</span></span>
+                        <select :value="(prefs.owlbearTokens || {})[activeId] || ''" @change="setMyToken($event.target.value)" aria-label="Your token">
+                          <option value="">The one named {{ character.name }}</option>
+                          <option v-for="t in pcTokens" :key="t.id" :value="t.id">{{ t.name }}</option>
+                        </select>
+                      </div>
+                      <p class="opt-hint set-note">The GM Aid's enemies on the map are your targets, and your HP and your token's stay the same both ways. Owlbear's turn order shows at the top: your reactions come first while it isn't your turn.</p>
+                      <label class="opt"><span class="opt-text"><span class="opt-label">Turn border</span><span class="opt-hint">Round the page: yellow when you're up next, white on your turn.</span></span>
+                        <input type="checkbox" class="switch" role="switch" v-model="prefs.turnBorder"></label>
+                      <label class="opt"><span class="opt-text"><span class="opt-label">Enemy turn border</span><span class="opt-hint">A thin red border while an enemy takes its turn.</span></span>
+                        <input type="checkbox" class="switch" role="switch" v-model="prefs.enemyBorder"></label>
+                      <label class="opt"><span class="opt-text"><span class="opt-label">Roll with Dice+ in Owlbear</span>
+                          <span class="opt-hint" v-if="diceDown">Off for a few minutes: {{ diceDown }} <button class="mini-btn" @click.prevent="diceDown = ''">Try again</button></span>
+                          <span class="opt-hint" v-else>Your attacks, checks and damage are rolled with Dice+ in your Owlbear tab (damage titled with the spell's save and DC), and this page uses those dice.</span></span>
+                        <input type="checkbox" class="switch" role="switch" v-model="prefs.dicePlus"></label>
+                      <div class="opt" v-if="prefs.dicePlus">
+                        <span class="opt-text"><span class="opt-label">Who sees your rolls in Owlbear</span></span>
+                        <select v-model="prefs.diceShow" aria-label="Who sees your rolls in Owlbear"><option v-for="d in diceShowChoices" :key="d.value" :value="d.value">{{ d.label }}</option></select>
+                      </div>
+                      <label class="opt"><span class="opt-text"><span class="opt-label">Let me roll the GM's creatures' saves</span><span class="opt-hint">Off: the GM rolls them, and you click the result they say.</span></span>
+                        <input type="checkbox" class="switch" role="switch" v-model="prefs.targetSaves"></label>
+                      <button class="btn small ghost" @click="unlink">Unlink</button>
+                    </template>
+                    <template v-else>
+                      <p class="opt-hint set-note">In Owlbear, click the Bone Ledger extension's button, then <b>Open Bone Ledger</b>. Or paste the link it shows:</p>
+                      <div class="link-paste">
+                        <input v-model="linkPaste" placeholder="Bone Ledger link" @keydown.enter="linkFromPaste" aria-label="Bone Ledger link from Owlbear">
+                        <button class="btn small" @click="linkFromPaste">Link</button>
+                      </div>
+                    </template>
+                    <p class="link-error" v-if="linkError">{{ linkError }}</p>
+                  </template>
+                </template>
+              </template>
             </div>
-          </template>
-          <p class="link-error" v-if="linkError">{{ linkError }}</p>
-          <button class="btn small ghost" @click="resetPrefs">Back to the defaults</button>
+          </div>
         </div>
       </div>
     </div>
@@ -290,6 +308,7 @@
         <nav class="views">
           <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" title="What you can do in an encounter, best first">Now</button>
           <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
+          <button class="fav-tab" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
           <button v-for="g in groups" :key="g.key" v-show="counts[g.key] && counts[g.key].all" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
             {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
           </button>
@@ -307,7 +326,7 @@
           <label class="check"><input type="checkbox" v-model="prefs.hideBlocked"> Hide what I can't use</label>
           <label class="check" title="Skill actions of skills you are untrained in"><input type="checkbox" v-model="prefs.hideUntrained"> Hide untrained skills</label>
           <span class="dim-note" v-if="dimmedCount" title="Right-click (or long-press) a card to dim it for this encounter, or to bring it back. End encounter brings them all back.">{{ dimmedCount }} dimmed <button class="mini-btn" @click="undimAll">Bring back</button></span>
-          <span class="quiet dim-hint" v-else>Right-click or long-press a card to dim it for this encounter</span>
+          <span class="quiet dim-hint" v-else>Right-click or long-press a card to pin it to your favorites or dim it</span>
         </div>
 
         <section class="unlocked-strip" v-if="unlocked.length && prefs.view === 'now'">
@@ -325,16 +344,17 @@
           <template v-if="s.subs">
             <div v-for="sub in s.subs" :key="sub.key" class="rank-group">
               <h3 class="rank-head">{{ sub.label }} <span class="n">{{ sub.cards.length }}</span></h3>
-              <div :class="prefs.spellRows ? 'rows' : 'grid'">
+              <div :class="prefs.spellRows ? 'rows' : ['grid', { lines: prefs.cardStyle === 'line' }]">
                 <option-card v-for="c in sub.cards" :key="c.o.id" :c="c" :row="prefs.spellRows"></option-card>
               </div>
             </div>
           </template>
-          <div class="grid" v-else>
+          <div class="grid" :class="{ lines: prefs.cardStyle === 'line' }" v-else>
             <option-card v-for="c in s.cards" :key="c.o.id" :c="c"></option-card>
           </div>
         </section>
-        <p class="quiet empty-search" v-if="!sections.length">Nothing matches.</p>
+        <p class="quiet empty-search" v-if="!sections.length && prefs.view === 'fav' && !favCount">No favorites yet. Right-click (or long-press) a card and pick <b>Pin to favorites</b>.</p>
+        <p class="quiet empty-search" v-else-if="!sections.length">Nothing matches.</p>
       </main>
       <div class="vsplit" v-if="prefs.log" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the targets and rolls column" title="Drag to resize. Double-click for the default."
         @pointerdown="startResize('logW', $event)" @dblclick="resetWidth('logW')" @keydown.left.prevent="nudgeWidth('logW', -1)" @keydown.right.prevent="nudgeWidth('logW', 1)"></div>
@@ -560,6 +580,15 @@
     </div>
   </template>
 
+  <!-- A card's right-click (or long-press) menu -->
+  <div class="card-menu" v-if="cardMenu" :style="{ left: cardMenu.x + 'px', top: cardMenu.y + 'px' }" role="menu" :aria-label="cardMenu.o.name" @click.stop @contextmenu.prevent.stop>
+    <div class="cm-head">{{ cardMenu.o.name }}</div>
+    <button role="menuitem" @click="toggleFav(cardMenu.o)"><span class="cm-ico">{{ isFav(cardMenu.o.id) ? '&#9734;' : '&#9733;' }}</span>{{ isFav(cardMenu.o.id) ? 'Unpin from favorites' : 'Pin to favorites' }}</button>
+    <button role="menuitem" @click="toggleDim(cardMenu.o)" :disabled="!tracker"><span class="cm-ico">&#9680;</span>{{ isDimmed(cardMenu.o.id) ? 'Bring it back' : 'Dim for this encounter' }}</button>
+    <button role="menuitem" v-if="prefs.cardStyle === 'line'" @click="expand(cardMenu.o.id)"><span class="cm-ico">&#8597;</span>{{ isExpanded(cardMenu.o.id) ? 'Back to one line' : 'Show the whole card' }}</button>
+    <button role="menuitem" v-else-if="cardMenu.o.text" @click="toggle(cardMenu.o.id); cardMenu = null"><span class="cm-ico">&para;</span>{{ isOpen(cardMenu.o.id) ? 'Hide the rules text' : 'Show the rules text' }}</button>
+  </div>
+
   <div class="toast" v-if="message" @click="message = ''">{{ message }}</div>
 </div>
 
@@ -569,11 +598,12 @@
 <template id="option-card">
   <!-- A spell as a row (Settings or the Spells heading's Rows button): name, save, range, damage, slots and the cast
        buttons on one line; the rules text opens under it. -->
-  <div v-if="row" class="spell-row" :class="['st-' + c.view.status, { open: isOpen(c.o.id), dimmed: isDimmed(c.o.id) }]" v-hold="(e) => dimMenu(e, c.o)">
+  <div v-if="row" class="spell-row" :class="['st-' + c.view.status, { open: isOpen(c.o.id), dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)">
     <div class="sr-line">
       <span class="cost sr-cost" v-if="c.o.costs">{{ glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost sr-cost" v-else>{{ glyph(c.o.cost) }}</span>
       <button class="sr-name" @click="toggle(c.o.id)" :title="isOpen(c.o.id) ? 'Hide the rules text' : 'Show the rules text'">{{ c.o.name }}</button>
+      <span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span>
       <span class="save-badge" v-if="saveBadge(c.o)" :class="'sv-' + saveBadge(c.o).stat" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</span>
       <span class="sr-meta">{{ spellLine(c.o) }}</span>
       <b class="sr-dmg" v-if="spellDamage(c.o)">{{ spellDamage(c.o) }}</b>
@@ -595,15 +625,45 @@
       <p v-for="(p, i) in paragraphs(c.o.text)" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
     </div>
   </div>
-  <article v-else class="card" :class="['st-' + c.view.status, { open: isOpen(c.o.id), planned: !!step, compact: prefs.compact, dimmed: !step && isDimmed(c.o.id) }]"
-    v-hold="(e) => step || dimMenu(e, c.o)" :title="!step && isDimmed(c.o.id) ? 'Dimmed for this encounter: right-click or long-press to bring it back' : null">
+  <!-- The Line card style: cost, name | the numbers that matter (traits), and the button; reminders under it. The name
+       opens the whole card (and its header's ⌃ closes it again). -->
+  <div v-else-if="asLine" class="card-line" :class="['st-' + c.view.status, { dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
+    <div class="cl-main">
+      <span class="cost cl-cost" v-if="c.o.costs">{{ glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
+      <span class="cost cl-cost" v-else>{{ glyph(c.o.cost) }}</span>
+      <span class="cl-body">
+        <button class="cl-name" @click="expand(c.o.id)">{{ c.o.name }}</button><span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span><template v-if="cardSummary(c)"><span class="cl-sep" aria-hidden="true">|</span><span class="cl-sum">{{ cardSummary(c) }}</span></template>
+        <span class="cl-traits" v-if="prefs.traits && c.o.traits.length">({{ c.o.traits.map(t => t.replace(/-/g, ' ')).join(', ') }})</span>
+      </span>
+      <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
+      <span class="cl-actions" v-if="c.o.group !== 'passive'">
+        <template v-if="c.o.costs">
+          <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
+        </template>
+        <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll')">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
+        <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">{{ planning ? 'Plan' : c.o.spell ? 'Cast' : 'Use' }}</button>
+      </span>
+    </div>
+    <ul class="reminders cl-rem" v-if="prefs.reminders && cardReminders(c).length">
+      <li v-for="r in cardReminders(c)" :key="r.kind + r.from" :class="r.kind">
+        <template v-if="r.kind === 'related'">
+          <button class="rlink" @click="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">See also {{ r.from }}<span v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
+          <span class="rtext" v-if="open['rem:' + c.o.id + ':' + r.from]"> {{ r.text }}</span>
+        </template>
+        <template v-else><b class="rfrom">{{ r.from }}:</b> {{ r.text }}</template>
+      </li>
+    </ul>
+  </div>
+  <article v-else class="card" :class="['st-' + c.view.status, { open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
+    v-hold="(e) => step || cardMenuAt(e, c.o)" :title="!step && isDimmed(c.o.id) ? 'Dimmed for this encounter: right-click or long-press to bring it back' : null">
     <header @click="toggle(c.o.id)">
       <span class="cost" v-if="c.o.costs">{{ step && step.actions ? glyph(step.actions) : glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost" v-else-if="c.o.cost">{{ glyph(c.o.cost) }}</span>
-      <h3>{{ c.o.name }}<span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
+      <h3>{{ c.o.name }}<span class="fav-star" v-if="!step && isFav(c.o.id)" title="One of your favorites">&#9733;</span><span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
       <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
+      <button class="collapse" v-if="lined" @click.stop="expand(c.o.id)" title="Back to one line" aria-label="Back to one line">&#8963;</button>
     </header>
-    <div class="src" v-if="!prefs.compact">{{ c.o.source }}<span v-if="c.view.roll && c.view.roll.skill"> &middot; {{ cap(c.view.roll.skill) }}</span><span v-if="versus(c.o)">&nbsp;{{ versus(c.o) }}</span></div>
+    <div class="src" v-if="!prefs.cardStyle === 'compact'">{{ c.o.source }}<span v-if="c.view.roll && c.view.roll.skill"> &middot; {{ cap(c.view.roll.skill) }}</span><span v-if="versus(c.o)">&nbsp;{{ versus(c.o) }}</span></div>
     <p class="save-badge" v-if="saveBadge(c.o)" :class="'sv-' + saveBadge(c.o).stat" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</p>
     <ul class="traits" v-if="c.o.traits.length && prefs.traits">
       <li v-for="t in c.o.traits" :key="t" :title="traitTip(t)">{{ t.replace(/-/g, ' ') }}</li>
@@ -612,7 +672,7 @@
     <p class="why unlocked" v-if="c.view.unlockedBy">{{ c.view.unlockedBy }}</p>
     <p class="why check" v-for="k in c.view.checks" :key="k">{{ k }}</p>
     <p class="meta" v-if="c.o.trigger"><b>Trigger</b> {{ c.o.trigger }}</p>
-    <p class="meta" v-if="c.o.requirements && !prefs.compact && !c.view.checks.includes(c.o.requirements) && c.view.unlockedBy !== c.o.requirements"><b>Requirements</b> {{ c.o.requirements }}</p>
+    <p class="meta" v-if="c.o.requirements && !prefs.cardStyle === 'compact' && !c.view.checks.includes(c.o.requirements) && c.view.unlockedBy !== c.o.requirements"><b>Requirements</b> {{ c.o.requirements }}</p>
     <p class="meta" v-if="c.o.frequency"><b>Frequency</b> {{ c.o.frequency }}<span v-if="c.view.frequency && tracker.uses[c.o.id]"> &middot; used {{ tracker.uses[c.o.id] }}/{{ c.view.frequency.limit }}</span></p>
     <p class="meta" v-if="c.o.strike"><b>Damage</b> {{ damageText(c.o, c.view) }}<span class="grip" v-if="gripNote(c.o, c.view)"> · {{ gripNote(c.o, c.view) }}</span></p>
     <div class="extras" v-if="c.o.strike && svOf(c.o, c.view) && svOf(c.o, c.view).extras.length">
@@ -700,6 +760,6 @@
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=2a20cf52"></script>
+<script src="src/app.js?v=f9274490"></script>
 </body>
 </html>

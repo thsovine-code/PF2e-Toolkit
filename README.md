@@ -264,9 +264,18 @@ Below HP are your conditions, as the GM Aid's bars show them:
   lays them out as one line each, with the same buttons; **Cards** goes back.
 - **Class / Standard / Gear**, beside the search, narrow the cards down. Class is your class features, feats and spells.
   Standard is the basic actions everyone has (Stride, Trip, Demoralize). Gear is your weapons' Strikes and items.
-- **Dimming:** right-click a card you won't use this encounter. It fades and moves to the end of its section.
-  Right-click it again to bring it back, or use "Bring back" beside the filters. End encounter brings them all back.
-  Shift+right-click still opens the browser's own menu. On a touch screen, a long press does it.
+- **Right-click a card** (a long press on a touch screen) for its menu: **Pin to favorites** (or Unpin), **Dim for
+  this encounter** (or Bring it back), and the rules text (or, with Line cards, the whole card).
+  Shift+right-click still opens the browser's own menu.
+- **★ Favorites**, after All, shows the cards you pinned, in their sections. Nothing is hidden there, blocked or not,
+  so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
+- **Dimming:** a card dimmed from its menu fades and moves to the end of its section. Bring it back from its menu,
+  or use "Bring back" beside the filters. End encounter brings them all back.
+- **Line cards** (Settings, Cards, Card style: **Line**): one line a card: its cost, name, the numbers that matter
+  and its traits, with the button that uses (or plans) it. A Strike reads **◆ Fist | +11 2d4+4b (attack, agile...)**,
+  Stride **◆ Stride | 35 ft (move)**, a skill action its bonus and what it goes against, a spell its save, range,
+  damage and slots left. Reminders from your feats still show under it. Click the name for the whole card; its ⌃
+  goes back to the line. The This turn bar keeps whole cards.
 
 **Reactions column.** Reactions sit in a column one card wide to the right of This turn, so they're there while
 others act (Settings, Layout: on by default). It lights up when it isn't your turn. It comes with the This turn bar:
@@ -282,11 +291,12 @@ with the bar off, your reactions are back among the other cards.
   double-click either for the default. Both are saved. Its scroll bar, like the side panel's and the rolls', is thin
   and in the theme's colours.
 
-**Settings** (⚙ in the top right):
+**Settings** (⚙ in the top right): the pages down the left, the page's switches on the right (as the GM Aid's). A dot
+beside a page means something on it is changed from the default.
 - **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
   columns, across the page); the Reactions column; hand changes without spending actions.
 - **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders; traits; rules text open on
-  every card; compact cards. Switches like these are drawn as toggles.
+  every card; and the **card style**: Full, Compact or Line (above).
 - **Layout:** the side panel; the Rolls column (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
   The widths are saved.
@@ -294,7 +304,8 @@ with the bar off, your reactions are back among the other cards.
   rolling the GM's creatures' saves (below).
 - **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
   (light).
-- **Back to the defaults** resets them all except the colours. Settings are saved in this browser.
+- **Back to the defaults** resets them all except the colours, favorites and your Owlbear token. Settings are saved
+  in this browser.
 
 **Reminders from your feats.** A card shows what your other feats and features say about it:
 - A feat or feature that names the action changes how it works for you. The card shows the sentence that says how.

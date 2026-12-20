@@ -79,8 +79,10 @@
    * dicePlus: attacks, checks and damage rolled with Dice+ in Owlbear when linked. diceShow: who sees those rolls there
    * (Dice+'s rollTarget: 'everyone', 'dm' the GM and you, 'self' you alone). reactW, reactH: the Reactions column's
    * width and least height (its dividers). targetSaves: roll the GM's creatures' saves here (off:
-   * the GM rolls them, and you pick the result they say). */
-  const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, compact: false, side: true, log: true, theme: 'bone', owlbearTokens: {},
+   * the GM rolls them, and you pick the result they say). cardStyle: 'full', 'compact' or 'line' (one line each:
+   * cost, name, the numbers that matter, traits; the name opens the whole card). favorites: { characterId: [option
+   * ids] }, the cards pinned from the right-click menu, shown in the Favorites view. */
+  const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', side: true, log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250 };
   /* Who sees a Dice+ roll in Owlbear, as Dice+ names it. Not 'gm_only': that rolls on the GM's screen, not the player's. */
@@ -91,6 +93,36 @@
   /* Column widths the dividers may set (px): the side panel and the rolls column. */
   const WIDTHS = { sideW: [180, 440], logW: [220, 560], reactW: [200, 640] };
   const REACT_H = [150, 900];
+  /* Settings: the pages down the left of the panel, and each page's switches (prefs keys). needs: only works with that
+   * other switch on (off: the hint shown while it isn't). The Cards page also has the card style, Colours the schemes
+   * and Owlbear Rodeo its link (in index.html). */
+  const CARD_STYLES = [{ value: 'full', label: 'Full' }, { value: 'compact', label: 'Compact' }, { value: 'line', label: 'Line' }];
+  const SETTINGS_PAGES = [
+    { key: 'turn', icon: '⚔', label: 'Your turn', options: [
+      { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
+      { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.' },
+      { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your reactions, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn).', needs: 'planTurn', off: 'Only with the This turn bar: without it, your reactions are with the other cards.' },
+      { key: 'freeHands', label: 'Changing what\'s in your hands costs no actions' }
+    ] },
+    { key: 'cards', icon: '▤', label: 'Cards', extra: ['cardStyle'], options: [
+      { key: 'hideBlocked', label: 'Hide what I can\'t use' },
+      { key: 'hideUntrained', label: 'Hide skill actions I\'m untrained in' },
+      { key: 'spellRows', label: 'Spells as rows, not cards' },
+      { key: 'reminders', label: 'Reminders from my feats', hint: 'What your other feats say about a card, under it.' },
+      { key: 'traits', label: 'Traits' },
+      { key: 'showText', label: 'Rules text open on every card' }
+    ] },
+    { key: 'layout', icon: '◫', label: 'Layout', options: [
+      { key: 'side', label: 'Side panel', hint: 'Hit points and conditions, hands, spells.' },
+      { key: 'log', label: 'Rolls column', hint: 'Targets and the log of your rolls.' }
+    ] },
+    { key: 'colours', icon: '◐', label: 'Colours', extra: ['theme'], options: [] },
+    { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'targetSaves'], options: [] }
+  ];
+  /* Damage types as a Strike's line card writes them: "2d8+7s". */
+  const DMG_SHORT = { slashing: 's', piercing: 'p', bludgeoning: 'b' };
+  /* Move actions whose line card shows a speed: the action's name and the speed it uses. */
+  const MOVE_SPEED = { stride: 'land', fly: 'fly', swim: 'swim', climb: 'climb', burrow: 'burrow' };
 
   /* Colour schemes: Bone Ledger's own, and the GM Aid's six. The colours are in styles.css (:root[data-theme="..."]).
    * swatch: [background, panel, accent], for the buttons in Settings. */
@@ -115,8 +147,12 @@
         characters: saved.characters || {},
         trackers: saved.trackers || {},
         activeId: saved.activeId || null,
-        prefs: Object.assign({}, DEFAULT_PREFS, saved.prefs || {}),
+        prefs: Object.assign({}, DEFAULT_PREFS, saved.prefs && saved.prefs.compact && !saved.prefs.cardStyle ? { cardStyle: 'compact' } : {}, saved.prefs || {}),
         settingsOpen: false,
+        settingsTab: 'turn',   // the Settings page shown
+        settingsPages: SETTINGS_PAGES,
+        cardStyles: CARD_STYLES,
+        cardMenu: null,        // a card's right-click menu: { o, x, y } while it is open
         condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
@@ -334,6 +370,9 @@
       /** The cards dimmed for this encounter (right-click): a Set of option ids. */
       dimmed() { return new Set((this.tracker && this.tracker.dimmed) || []); },
       dimmedCount() { return this.character ? this.character.options.concat(this.character.passives).filter((o) => this.dimmed.has(o.id)).length : 0; },
+      /** This character's favorites (pinned from a card's right-click menu): a Set of option ids. */
+      favSet() { return new Set((this.prefs.favorites && this.prefs.favorites[this.activeId]) || []); },
+      favCount() { return this.character ? this.character.options.concat(this.character.passives).filter((o) => this.favSet.has(o.id)).length : 0; },
       hpNow() { return this.tracker && this.tracker.hp ? this.tracker.hp.current : this.hpMax; },
       dying() { return this.tracker ? R.condValue(this.tracker.conditions, 'dying') : 0; },
       /** The road to death, for the Hit points panel: "Dying 2 of 4 · Wounded 1", or '' when none of it is on. */
@@ -356,6 +395,16 @@
         const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
         const view = this.prefs.view;
         const out = [];
+        // Favorites: the pinned cards, in their sections, blocked or not (they were picked, so none is hidden).
+        if (view === 'fav') {
+          const fav = (c) => this.favSet.has(c.o.id) && match(c.o);
+          const passives = this.character ? this.character.passives.map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
+          for (const g of GROUPS) {
+            const list = (g.key === 'passive' ? passives : this.cards.filter((c) => c.o.group === g.key)).filter(fav);
+            if (list.length) out.push({ group: g, cards: dimLast(O.sortCards(list, this.prefs.sortBy, false)), hidden: 0 });
+          }
+          return out;
+        }
         for (const g of GROUPS) {
           if (view === 'now' && !g.encounter) continue;
           if (view !== 'now' && view !== 'all' && view !== g.key) continue;
@@ -474,13 +523,16 @@
     mounted() {
       this.rebuildOld();
       this.startLink();
-      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; });
-      // the palette floats where it was opened: a scroll elsewhere (or a resize) closes it
-      const shut = (e) => { if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null; };
+      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; });
+      // the palette and a card's menu float where they were opened: a scroll elsewhere (or a resize) closes them
+      const shut = (e) => {
+        if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null;
+        this.cardMenu = null;
+      };
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; }
+        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -715,7 +767,9 @@
         if (key) this.moveStep({ key }, i);
       },
       isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
-      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens }); },
+      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites }); },
+      /** A Settings page with a setting changed from its default (a dot beside it). */
+      pageChanged(p) { return p.options.concat((p.extra || []).map((key) => ({ key }))).some((o) => this.prefs[o.key] !== DEFAULT_PREFS[o.key]); },
       /* ---------- Column dividers (as in the GM Aid): drag, arrow keys, double-click for the default ---------- */
       setWidth(key, px) {
         const [lo, hi] = WIDTHS[key];
@@ -763,14 +817,75 @@
         return { background: 'linear-gradient(135deg, ' + bg + ' 0 40%, ' + panel + ' 40% 68%, ' + accent + ' 68%)' };
       },
 
-      /* ---------- Dimmed cards: the ones not wanted this encounter ---------- */
+      /* ---------- A card's right-click menu: favorites, and dimming the ones not wanted this encounter ---------- */
       isDimmed(id) { return this.dimmed.has(id); },
-      /** A card's right-click: dims it, or brings it back. Shift+right-click keeps the browser's own menu. */
-      dimMenu(ev, o) {
-        if (ev.shiftKey || !this.tracker) return;
+      isFav(id) { return this.favSet.has(id); },
+      /** A card's right-click (or long-press): its menu, where it was clicked. Shift+right-click keeps the browser's own. */
+      cardMenuAt(ev, o) {
+        if (ev.shiftKey) return;
         ev.preventDefault();
+        const W = 230, H = 150;
+        const x = Math.max(4, Math.min(ev.clientX, window.innerWidth - W - 8)), y = Math.max(4, Math.min(ev.clientY, window.innerHeight - H - 8));
+        this.condPalette = null;
+        this.cardMenu = { o, x, y };
+      },
+      toggleFav(o) {
+        const all = Object.assign({}, this.prefs.favorites || {});
+        const mine = (all[this.activeId] || []).slice();
+        const i = mine.indexOf(o.id);
+        if (i >= 0) mine.splice(i, 1); else mine.push(o.id);
+        all[this.activeId] = mine;
+        this.prefs.favorites = all;
+        this.cardMenu = null;
+      },
+      toggleDim(o) {
+        this.cardMenu = null;
+        if (!this.tracker) return;
         this.setTracker(O.toggleDim(this.tracker, o.id));
-        this.flash(this.dimmed.has(o.id) ? o.name + ' dimmed for this encounter (right-click it again to bring it back).' : o.name + ' is back.');
+        this.flash(this.dimmed.has(o.id) ? o.name + ' dimmed for this encounter (End encounter, or its menu, brings it back).' : o.name + ' is back.');
+      },
+      /** A line card opened to the whole card (or back to its line). */
+      isExpanded(id) { return !!this.open['x:' + id]; },
+      expand(id) { this.toggle('x:' + id); this.cardMenu = null; },
+      /** The numbers on a line card: "+13 2d8+7s" for a Strike, "30 ft" for Stride, a spell's save, range, damage and
+       * slots, a skill action's bonus and what it goes against. */
+      cardSummary(c) {
+        const o = c.o, v = c.view, bits = [];
+        if (o.strike) {
+          const sv = this.svOf(o, v);
+          const dmg = sv && sv.damage.length ? sv.damage.map((d) => d.formula + (d.precision ? ' precision' : DMG_SHORT[d.type] || ' ' + d.type)).join(' + ') : '';
+          const line = [v.roll ? this.signed(v.roll.bonus) : '', dmg].filter(Boolean).join(' ');
+          if (line) bits.push(line);
+        } else if (o.spell) {
+          const b = this.saveBadge(o), d = this.spellDamage(o);
+          if (v.roll) bits.push(this.signed(v.roll.bonus));
+          if (b) bits.push(b.text);
+          if (o.spell.range) bits.push(o.spell.range); else if (o.spell.area) bits.push(o.spell.area);
+          if (d) bits.push(d);
+          if (v.spell) bits.push(v.spell.left + '/' + v.spell.max);
+        } else {
+          const speed = this.moveSpeed(o), av = this.actView(c), a = O.skillAction(o);
+          if (speed) bits.push(speed);
+          if (av && av.strikes.length) bits.push(this.signed(av.strikes[0].bonus) + (av.strikes.length > 1 ? ' ×' + av.strikes.length : '') + ' ' + this.damageLine(av.strikes[0].damage));
+          else if (v.roll) bits.push(this.signed(v.roll.bonus) + (v.roll.skill ? ' ' + this.cap(v.roll.skill) : ''));
+          if (a) bits.push(a.vs === 'recall' ? 'vs the GM\'s DC' : 'vs ' + O.versusText(a).replace(/^the target's /, '').replace(/ DC$/, ''));
+        }
+        if (v.frequency && this.tracker && this.tracker.uses[o.id]) bits.push('used ' + this.tracker.uses[o.id] + '/' + v.frequency.limit);
+        return bits.join(' · ');
+      },
+      /** "30 ft" for Stride (the speed it uses), "5 ft" for Step; '' for anything else. */
+      moveSpeed(o) {
+        const name = o.name.toLowerCase();
+        if (name === 'step') return '5 ft';
+        const type = MOVE_SPEED[name], speeds = this.character && this.character.sheet && this.character.sheet.speeds;
+        const s = type && speeds && speeds.find((x) => x.type === type);
+        return s ? s.value + ' ft' : '';
+      },
+      /** A line card's tooltip: why it is blocked or what to check, else how to open it. */
+      lineTip(c) {
+        const why = c.view.reasons.concat(c.view.checks);
+        if (c.view.unlockedBy) why.push(c.view.unlockedBy);
+        return (why.length ? why.join(' ') + ' ' : '') + 'Click the name for the whole card; right-click for its menu.';
       },
       undimAll() { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.dimmed = []; this.setTracker(tr); },
 
@@ -1678,7 +1793,10 @@
     props: { c: { type: Object, required: true }, step: { type: Object, default: null }, row: { type: Boolean, default: false } },
     computed: Object.assign({}, forwarded.computed, {
       /** The grid's action button plans the step (only off the bar). */
-      planning() { return !this.step && this.$root.plansIt(this.c.o); }
+      planning() { return !this.step && this.$root.plansIt(this.c.o); },
+      /** One line (the Line card style), until its name is clicked: the grid's and Reactions column's cards, not This turn's. */
+      lined() { return !this.step && this.prefs.cardStyle === 'line'; },
+      asLine() { return this.lined && !this.$root.isExpanded(this.c.o.id); }
     }),
     methods: Object.assign({}, forwarded.methods, {
       act(actions, opts) { this.$root.act(this.c, actions, opts, this.step); },

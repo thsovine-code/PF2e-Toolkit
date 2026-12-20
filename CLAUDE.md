@@ -106,9 +106,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - MAP: `O.attackCount(o)`: 1 for the attack trait, the Strikes an activity makes ("Make two Strikes" → 2), 0 for
   reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes back the last used option's count. The app's
   `adjustAttacks(±1)` drives the − and + by the count.
-- Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, compact, side, log, showText, hideBlocked,
+- Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, cardStyle, side, log, showText, hideBlocked,
   freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
-  reactW, reactH, enemyBorder). reactColOn needs planTurn too.
+  reactW, reactH, enemyBorder, favorites). reactColOn needs planTurn too. The panel is the GM Aid's shape: pages
+  (`SETTINGS_PAGES`: key, icon, label, options [{ key, label, hint, needs, off }], extra = prefs the page's own
+  markup sets, for `pageChanged`) down the left (`settingsTab`), switches on the right. Cards, Colours and Owlbear
+  Rodeo add their own markup in index.html. `cardStyle` is 'full' | 'compact' | 'line' (an old saved `compact: true`
+  becomes 'compact').
 - Dying: `O.afterHp(conds, before, after, { hurt, crit })`, `O.recover(conds, degree)`, `O.heroicRecovery` (pure, on
   R.dyingOnDown / deathAt / recoveryDc / afterRecovery). app.js runs afterHp in `applyHp` and `syncFromRoom` (logLife
   logs it, with a downCrit button: critDown), `recoveryCheck()` after newTurn (withD20s), and up from 0 in newDay.
@@ -139,8 +143,17 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   a Draw-then-Stow with no free hand (Stow first). planTurn marks both steps' `o.swap` and source; the app's
   `changeHands` does both steps on "Do it" for that case.
 - Kind filter and dimming: `O.KINDS` / `O.kindOf(o)` (core → standard, Strike or Item → gear, else class); the app's
-  `kindFilter` (not saved). `tracker.dimmed` = [option ids], toggled by `O.toggleDim` from the card's right-click
-  (`dimMenu`), cleared by endEncounter; `sections` puts dimmed cards last.
+  `kindFilter` (not saved). `tracker.dimmed` = [option ids], toggled by `O.toggleDim` (app `toggleDim`), cleared by
+  endEncounter; `sections` puts dimmed cards last.
+- A card's right-click (v-hold) calls `cardMenuAt(ev, o)`, which opens `cardMenu` ({ o, x, y }, position: fixed, in
+  the root template; a click elsewhere, a scroll or Esc closes it): Pin to favorites (`toggleFav`), Dim
+  (`toggleDim`), and the rules text, or with Line cards the whole card (`expand`).
+- Favorites: `prefs.favorites` = { characterId: [option ids] } (in prefs, so not undone and kept by resetPrefs);
+  `favSet`, `favCount`, `isFav`. View 'fav' in `sections` lists them by group with no hiding.
+- Line cards (cardStyle 'line'): the card component's `asLine` draws `.card-line` (grid and Reactions column, never a
+  This turn step). `cardSummary(c)` gives the numbers ("+11 2d4+4b", "35 ft" by `moveSpeed` from `sheet.speeds`,
+  a skill's bonus and vs, a spell's save, range, damage, slots); `open['x:' + id]` (`isExpanded`/`expand`) shows the
+  whole card, with a ⌃ in its header to go back. `.grid.lines` is the narrower grid; an expanded card spans it.
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
   Hit points box shows them; the header's HP stat only shows with the side panel off.
 - Reminders: `character.js reminders(ch)` gives `{ optionId: [{ from, fromId, kind: feat|related|assurance, cost,
