@@ -47,6 +47,8 @@
   /* The Favorites view: every pinned card in one section, whatever its group (each keeps its group's colour). */
   const FAV_GROUP = { key: 'fav', label: 'Favorites', encounter: true };
   /* The Third action view: what to do with an action once your next Strike would take a big penalty (O.thirdAction). */
+  /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
+  const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
   const THIRD_GROUP = { key: 'third', label: 'Good third actions', encounter: true };
   const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked' };
   const GLYPH = { 1: '◆', 2: '◆◆', 3: '◆◆◆', reaction: '⟲', free: '◇' };
@@ -89,13 +91,15 @@
    * Reactions column). cardWidth (px), cardFont and cardPad (%): the cards' least width, text size and padding (the
    * sliders on the Cards page; their defaults sit mid-slider). panels: where Hit points, Hands, States and Spells go:
    * 'side' (the side panel), 'bottom' (a bar along the bottom of the window) or 'none'. hiddenGear: { characterId:
-   * [item ids] } hidden from the Hands panel's list (right-click).
+   * [item ids] } hidden from the Hands panel's list (right-click). footMin: the bottom bar minimized to what is in each hand.
+   * quickMoves: Strike | Stride | Step, one joined chip at the bottom right of This turn. hideNiche: the actions few
+   * characters need in a fight (NICHE_ACTIONS) left off the cards.
    * targetNumbers: the Targets panel shows each one's AC and saves. portraitOpacity (%): how strong the background
    * portrait is (the picture itself is kept apart, under PORTRAIT_STORE). */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
-    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {} };
+    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
   /** Saved settings brought up to date: the side panel and bottom bar switches became one choice (panels), and the card
@@ -141,16 +145,17 @@
   /* Column widths the dividers may set (px): the side panel and the rolls column. */
   const WIDTHS = { sideW: [180, 440], logW: [220, 560], reactW: [200, 640] };
   const REACT_H = [150, 900];
-  /* Settings: the pages down the left of the panel, and each page's switches (prefs keys). needs: only works with that
-   * other switch on (off: the hint shown while it isn't). The Cards page also has the card style, Colours the schemes
+  /* Settings: the pages down the left of the panel, and each page's switches (prefs keys). needs: shown only while that
+   * other switch is on ('portrait': while there is a portrait, 'spells': for a character with spells; optShown). The Cards page also has the card style, Colours the schemes
    * and Owlbear Rodeo its link (in index.html). */
   const CARD_STYLES = [{ value: 'full', label: 'Full' }, { value: 'compact', label: 'Compact' }, { value: 'line', label: 'Line' }];
   /* An option with type 'range' is a slider (min, max, step, unit); the rest are switches. */
   const SETTINGS_PAGES = [
     { key: 'turn', icon: '⚔', label: 'Your turn', options: [
       { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
-      { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.' },
-      { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn', off: 'Only with the This turn bar: without it, your reactions are with the other cards.' },
+      { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.', needs: 'planTurn' },
+      { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), as one-line cards, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn' },
+      { key: 'quickMoves', label: 'Strike | Stride | Step under This turn', hint: 'One joined chip in its bottom right corner, to add the three commonest actions without finding their cards. Strike uses the weapon in your hand (it asks which when you hold two).', needs: 'planTurn' },
       { key: 'freeHands', label: 'Changing what\'s in your hands costs no actions' },
       { key: 'targetNumbers', label: 'Targets\' AC and saves', hint: 'Under each one in the Targets panel. Off: its AC button shows them.' }
     ] },
@@ -160,7 +165,8 @@
       { key: 'cardPad', type: 'range', min: 40, max: 240, step: 10, unit: '%', label: 'Card padding', hint: 'The space inside each card, round its text.' },
       { key: 'hideBlocked', label: 'Hide what I can\'t use' },
       { key: 'hideUntrained', label: 'Hide skill actions I\'m untrained in' },
-      { key: 'spellRows', label: 'Spells as rows, not cards' },
+      { key: 'hideNiche', label: 'Hide niche actions', hint: 'Avert Gaze, Maneuver in Flight, Treat Poison, Conceal an Object, Point Out, Mount, Dismiss, High Jump and Drop Prone. A search still finds them, and a favorite stays.' },
+      { key: 'spellRows', label: 'Spells as rows, not cards', needs: 'spells' },
       { key: 'reminders', label: 'Reminders from my feats', hint: 'What your other feats say about a card, under it.' },
       { key: 'traits', label: 'Traits' },
       { key: 'showText', label: 'Rules text open on every card' }
@@ -170,14 +176,12 @@
     ] },
     { key: 'colours', icon: '◐', label: 'Colours', extra: ['theme'], options: [] },
     { key: 'portrait', icon: '▣', label: 'Portrait', options: [
-      { key: 'portraitOpacity', type: 'range', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
+      { key: 'portraitOpacity', type: 'range', needs: 'portrait', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
     ] },
     { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'targetSaves'], options: [] }
   ];
   /* Damage types as a Strike's line card writes them: "2d8+7s". */
   const DMG_SHORT = { slashing: 's', piercing: 'p', bludgeoning: 'b' };
-  /* Move actions whose line card shows a speed: the action's name and the speed it uses. */
-  const MOVE_SPEED = { stride: 'land', fly: 'fly', swim: 'swim', climb: 'climb', burrow: 'burrow' };
 
   /* Colour schemes: Bone Ledger's own, and the GM Aid's six. The colours are in styles.css (:root[data-theme="..."]).
    * swatch: [background, panel, accent], for the buttons in Settings. */
@@ -211,6 +215,7 @@
         cardMenu: null,        // a card's right-click menu: { o, x, y } while it is open
         portraits: readPortraits(),   // { character id: data: URL }: the background portraits (Settings, Portrait)
         condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
+        quickPick: false,      // the Strike | Stride | Step chip's list of Strikes, while open
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
         search: '',
@@ -466,12 +471,14 @@
         const match = (o) => (kind === 'all' || O.kindOf(o) === kind)
           && (!q || o.name.toLowerCase().includes(q) || o.traits.some((t) => t.includes(q)) || (o.source || '').toLowerCase().includes(q));
         const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
+        // Hide niche actions (Settings, Cards): off the cards unless searched for or pinned to the favorites
+        const niche = (c) => this.prefs.hideNiche && !q && NICHE_ACTIONS.has(c.o.name.toLowerCase()) && !this.favSet.has(c.o.id);
         const view = this.prefs.view;
         const out = [];
         // Good third actions: a list of its own, beside the others (nothing leaves them for it).
         if (view === 'third') {
           const list = O.sortCards(this.cards.filter((c) => O.thirdAction(c.o) && match(c.o)), this.prefs.sortBy, true);
-          const keep = this.prefs.hideBlocked && !q ? list.filter((c) => c.view.status !== 'blocked') : list;
+          const keep = list.filter((c) => !(this.prefs.hideBlocked && !q && c.view.status === 'blocked') && !niche(c));
           if (list.length) out.push({ group: THIRD_GROUP, cards: dimLast(keep), hidden: list.length - keep.length });
           return out;
         }
@@ -494,7 +501,7 @@
           const list = O.sortCards(this.cards.filter((c) => c.o.group === g.key && match(c.o)), this.prefs.sortBy, view === 'now');
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
-          const keep = list.filter((c) => !(hideBlocked && c.view.status === 'blocked') && !untrained(c));
+          const keep = list.filter((c) => !(hideBlocked && c.view.status === 'blocked') && !untrained(c) && !niche(c));
           const hidden = list.length - keep.length;
           if (!keep.length && !hidden) continue;
           const sec = { group: g, cards: dimLast(keep), hidden };
@@ -511,6 +518,15 @@
           out.push(sec);
         }
         return out;
+      },
+      /** The Strike | Stride | Step chip under This turn: { strikes, stride, step } as cards. strikes: the Strikes of
+       * the weapons in hand (after the plan), or the unarmed ones when the hands hold no weapon. */
+      quickMoves() {
+        if (!this.character) return null;
+        const by = (n) => this.cards.find((c) => !c.o.strike && c.o.name.toLowerCase() === n) || null;
+        const held = new Set(this.loadout ? this.loadout.held.map((h) => h.id) : []), strikes = this.cards.filter((c) => c.o.strike);
+        const inHand = strikes.filter((c) => held.has(c.o.id));
+        return { strikes: inHand.length ? inHand : strikes.filter((c) => c.o.traits.includes('unarmed')), stride: by('stride'), step: by('step') };
       },
       /** Every condition with how it stands on you: [{ key, label, valued, tip, value, on, auto, until, cond }], the
        * common ones first (in their order), then the rest by name. The + palette in the Hit points panel. */
@@ -612,7 +628,7 @@
       this.rebuildOld();
       this.startLink();
       this.watchFoot();
-      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; });
+      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; });
       // the palette and a card's menu float where they were opened: a scroll elsewhere (or a resize) closes them
       const shut = (e) => {
         if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null;
@@ -621,7 +637,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; }
+        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -840,6 +856,19 @@
         this.planWith((p) => p.concat(s));
         this.flash(name + ' added to This turn.');
       },
+      /** The chip's Strike: the one weapon in hand straight away, else the list of them to pick from. */
+      quickStrike() {
+        const list = this.quickMoves ? this.quickMoves.strikes : [];
+        if (list.length === 1) this.act(list[0]); else this.quickPick = !this.quickPick;
+      },
+      quickTitle(c, what) { return c ? (this.plansIt(c.o) ? 'Add ' + what + ' to This turn' : what + ' now') + (this.moveSpeed(c.o) ? ' (' + this.moveSpeed(c.o) + ')' : '') : ''; },
+      /** Whether a Settings switch matters now: one that needs another on (needs), a portrait or spells. */
+      optShown(o) {
+        if (!o.needs) return true;
+        if (o.needs === 'portrait') return !!this.portraitUrl;
+        if (o.needs === 'spells') return !!(this.character && this.character.options.some((x) => x.spell));
+        return !!this.prefs[o.needs];
+      },
       /** A planned hand change, done from its step in the bar. */
       runHandStep(entry) {
         const row = this.gearRowsNow.find((r) => r.id === entry.hand.id);
@@ -1009,13 +1038,26 @@
         if (v.frequency && this.tracker && this.tracker.uses[o.id]) bits.push('used ' + this.tracker.uses[o.id] + '/' + v.frequency.limit);
         return bits.join(' · ');
       },
-      /** "30 ft" for Stride (the speed it uses), "5 ft" for Step; '' for anything else. */
+      /** How far a move action takes you, as the rules (actions.json) say, with this character's Speeds: "30 ft" for
+       * Stride, "5 ft" for Step and Crawl, half your Speed for Sneak, a Climb or Swim at its own Speed or the check's
+       * 5 or 10 feet (more at a land Speed of 40 or more); '' for anything else. */
       moveSpeed(o) {
-        const name = o.name.toLowerCase();
-        if (name === 'step') return '5 ft';
-        const type = MOVE_SPEED[name], speeds = this.character && this.character.sheet && this.character.sheet.speeds;
-        const s = type && speeds && speeds.find((x) => x.type === type);
-        return s ? s.value + ' ft' : '';
+        const speeds = (this.character && this.character.sheet && this.character.sheet.speeds) || [];
+        const sp = (type) => { const s = speeds.find((x) => x.type === type); return s ? Number(s.value) || 0 : 0; };
+        const land = sp('land'), ft = (n) => (n ? n + ' ft' : ''), more = land >= 40 ? Math.floor((land - 20) / 20) * 5 : 0;
+        switch (o.name.toLowerCase()) {
+          case 'step': case 'crawl': return '5 ft';
+          case 'stride': case 'tumble through': case 'balance': return ft(land);
+          case 'sneak': return ft(land && Math.max(5, Math.floor(land / 10) * 5));
+          case 'leap': return land >= 30 ? '15 ft (or 3 ft up)' : land >= 15 ? '10 ft (or 3 ft up)' : '3 ft up';
+          case 'high jump': return '5 ft up';
+          case 'long jump': return land ? 'up to ' + land + ' ft' : '';
+          case 'climb': return sp('climb') ? ft(sp('climb')) : ft(5 + more);
+          case 'swim': return sp('swim') ? ft(sp('swim')) : ft(10 + more);
+          case 'fly': case 'maneuver in flight': return ft(sp('fly'));
+          case 'burrow': return ft(sp('burrow'));
+          default: return '';
+        }
       },
       /** A line card's tooltip: why it is blocked or what to check, else how to open it. */
       lineTip(c) {
@@ -1937,12 +1979,12 @@
   });
   app.component('option-card', {
     template: '#option-card',
-    props: { c: { type: Object, required: true }, step: { type: Object, default: null }, row: { type: Boolean, default: false } },
+    props: { c: { type: Object, required: true }, step: { type: Object, default: null }, row: { type: Boolean, default: false }, line: { type: Boolean, default: false } },
     computed: Object.assign({}, forwarded.computed, {
       /** The grid's action button plans the step (only off the bar). */
       planning() { return !this.step && this.$root.plansIt(this.c.o); },
-      /** One line (the Line card style), until its name is clicked: the grid's and Reactions column's cards, not This turn's. */
-      lined() { return !this.step && this.prefs.cardStyle === 'line'; },
+      /** One line (the Line card style, and always in the Reactions column: line), until its name is clicked; never This turn's. */
+      lined() { return !this.step && (this.line || this.prefs.cardStyle === 'line'); },
       asLine() { return this.lined && !this.$root.isExpanded(this.c.o.id); }
     }),
     methods: Object.assign({}, forwarded.methods, {

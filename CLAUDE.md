@@ -173,7 +173,18 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   palette (position: fixed), which opens upwards from the bar. AC, saves and Perception are the `stat-chips`
   component (forwarded like option-card): in the header, or in the bar's Hit points panel when footOn.
 - Hands panel: `shownGear` drops what `prefs.hiddenGear[activeId]` hides (`hideGear` on right-click, `unhideGear`),
-  unless it is in hand. `.hands-head` holds the title and hand slots (one line in the bar).
+  unless it is in hand. `.hands-head` holds the title and hand slots (one line in the bar). `prefs.footMin`
+  (`.foot-bar.min`, the ▾ `.foot-min` button) hides all but `.hands-head`.
+- option-card's `line` prop: one line whatever the card style (the Reactions column's cards).
+- `moveSpeed(o)`: how far a move action goes (actions.json's distances, the sheet's Speeds), on line cards and in the
+  card header (`.dist`).
+- Quick chip (prefs.quickMoves, `.quick-moves` in the planbar): `quickMoves` (cards for the held weapons' Strikes,
+  Stride, Step), `quickStrike` (`quickPick` lists the Strikes when there are two). Settings switches with `needs` show
+  only when `optShown(o)` ('portrait', 'spells' or another pref on). prefs.hideNiche: NICHE_ACTIONS left out of
+  sections() unless searched or a favorite.
+- Strike names go through the shared `combat.js` `shortWeaponName` (character.js; index.html loads combat.js before
+  it). BUILD 5. `O.strikeView` adds `traitDamage`: backstabber (precision, on by itself against an off-guard
+  `currentTarget`, else an extras switch 'backstabber') and forceful (`turn.attacks`, on your turn).
 - 3rd action view ('third'): `O.thirdAction(o)` (options.js: THIRD_ACTIONS by name, then bravado / stance / 1-action
   defense; never the attack trait) picks the cards and gives the `.why.third` line; `thirdHot` (2+ attacks) lights
   the tab. Trait tooltips: character.js looks a trait up without its die ("deadly-d10" → Deadly); BUILD 4.

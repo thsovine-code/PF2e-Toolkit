@@ -280,8 +280,13 @@ Below HP are your conditions, as the GM Aid's bars show them:
   high roll: Raise a Shield, Take Cover, Hide, Step or Stride into flanking, Demoralize, Feint, Recall Knowledge,
   getting ready to Aid, Interact for a potion, your bravado and stance actions... Each card says what it does for
   you or the party. The tab lights up once you've made two attacks. Nothing leaves the other tabs for it.
-- On a card, 🎲 rolls it without spending anything (Roll only), and **Damage | Crit** are one joined chip. At the top,
-  the three saves are one joined chip, as in the GM Aid.
+- On a card, the d20 button rolls it without spending anything (Roll only), and **Damage | Crit** are one joined chip.
+  At the top, the three saves are one joined chip, as in the GM Aid.
+- Move actions show how far they take you beside their name, from your Speeds: Stride 35 ft, Step and Crawl 5 ft,
+  Sneak half your Speed, Leap 10 or 15 ft, Climb and Swim at their own Speed if you have one (else the check's 5 or
+  10 ft), Fly and Burrow at theirs.
+- Weapons are named as the GM Aid's roller names them: "+1 Striking Cold Iron Flail" is the **Flail** (a PDF's names
+  carry the runes; a Pathbuilder JSON's already don't).
 - Feats and features the rules data doesn't have are listed in a bar under the cards.
 - **Line cards** (Settings, Cards, Card style: **Line**): one line a card: its cost, name, the numbers that matter
   and its traits, with the button that uses (or plans) it. A Strike reads **◆ Fist | +11 2d4+4b (attack, agile...)**,
@@ -290,8 +295,8 @@ Below HP are your conditions, as the GM Aid's bars show them:
   goes back to the line (it opens in its own column, not across the row). The This turn bar keeps whole cards.
 - In the **This turn** bar every card is as tall as the tallest one, with its buttons along the bottom.
 
-**Reactions column.** Your **favorite** reactions (right-click one, Pin to favorites) sit in a column one card wide to
-the right of This turn, so they're there while
+**Reactions column.** Your **favorite** reactions (right-click one, Pin to favorites) sit as one-line cards (click a
+name for the whole card) in a column to the right of This turn, so they're there while
 others act (Settings, Layout: on by default). It lights up when it isn't your turn. It comes with the This turn bar:
 with the bar off, your reactions are back among the other cards.
 - Its head shows whether your reaction is **Ready** or **Used**; click it to put that right by hand.
@@ -309,13 +314,20 @@ with the bar off, your reactions are back among the other cards.
 **Settings** (⚙ in the top right): the pages down the left, the page's switches on the right (as the GM Aid's). A dot
 beside a page means something on it is changed from the default.
 - **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
-  columns, across the page); the Reactions column; hand changes without spending actions.
+  columns, across the page); the Reactions column; **Strike | Stride | Step**, a quiet joined chip in This turn's
+  bottom right corner that adds those three without finding their cards (Strike uses the weapon in your hand, and
+  asks which when you hold two); hand changes without spending actions. Switches that only matter with another one on
+  (the ones that need the This turn bar, the portrait's strength, spells as rows) show only then.
+- **Hide niche actions** (Cards): Avert Gaze, Maneuver in Flight, Treat Poison, Conceal an Object, Point Out, Mount,
+  Dismiss, High Jump and Drop Prone leave the cards. A search still finds them, and a favorite stays.
 - **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders; traits; rules text open on
   every card; the **card style**: Full, Compact or Line (above); and sliders for the cards' **width**, **text size**
   and **padding** (↻ puts one back; the defaults, 360 px, 110% and 140%, are mid-slider).
 - **Layout:** where Hit points, Hands, States and Spells go: the **Side panel**, a **Bottom bar** fixed along the
   bottom of the window (more width for the cards; your AC and saves move there too, beside your HP, and the
-  conditions palette opens upwards over the cards), or **None** (your HP shows at the top). And the Rolls column
+  conditions palette opens upwards over the cards; each hand is as wide as what it holds; ▾ in its top right
+  corner minimizes it to one slim line of what is in each hand, handy on a narrow screen), or **None** (your HP shows
+  at the top). And the Rolls column
   (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
   The widths are saved.
@@ -383,6 +395,9 @@ ones a character has comes from their class, level and feats:
 - An attack in the log has its own **Damage** and **Crit** buttons. They roll the damage the Strike had when it was
   made, so a Finisher's dice are still there after its switch goes off. Crit is highlighted on a critical hit.
 - If Pathbuilder has Sneak Attack typed into a weapon's extra damage, the switch replaces it, so it isn't counted twice.
+- Weapon traits: **Backstabber** adds 1 precision damage (2 with a +3 weapon) by itself when your picked target is
+  off-guard, and is a switch on the card otherwise. **Forceful** adds 1 damage per weapon die on your second attack of
+  the turn and 2 per die after. **Deadly** and **fatal** dice are added on a critical hit.
 
 Vicious Swing, Double Slice, Flurry of Blows and Spellstrike aren't switches: they're action cards of their own.
 

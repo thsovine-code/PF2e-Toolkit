@@ -29,9 +29,11 @@ test('a fighter from a PDF: numbers, Strikes with their traits and hands, feats 
   const ch = fromPdf('stannis');
   assert.ok(!ch.error, ch.error);
   assert.deepStrictEqual([ch.name, ch.className, ch.level, ch.sheet.ac, ch.sheet.hp, ch.fromPdf], ['Stannis Bearathian', 'Fighter', 6, 25, 88, true]);
-  const sword = opt(ch, '+1 Striking Bastard Sword');
+  const sword = opt(ch, 'Bastard Sword');
+  assert.ok(sword, 'named as the GM Aid\'s roller names it, without "+1 Striking"');
   assert.deepStrictEqual(sword.strike.hands, { hold: 1, strike: 1, twoHand: 12 }, 'found in the gear list under its runes');
-  assert.ok(opt(ch, '+1 Striking Light Hammer').traits.includes('thrown-20-ft'), 'the PDF\'s own traits are kept');
+  assert.strictEqual(sword.strike.potency, 1, 'its potency rune still read from the full name');
+  assert.ok(opt(ch, 'Light Hammer').traits.includes('thrown-20-ft'), 'the PDF\'s own traits are kept');
   assert.deepStrictEqual([opt(ch, 'Double Slice').cost, opt(ch, 'Double Slice').source], [2, 'Class feat']);
   assert.strictEqual(opt(ch, 'Shield Block').source, 'General feat');
   assert.ok(opt(ch, 'Titan Wrestler'), 'a feat the PDF only names is looked up');
@@ -57,7 +59,7 @@ test('a PDF: an ability the lists lack keeps its own text, items are Items, and 
 
   const sp = fromPdf('sprocket');
   assert.deepStrictEqual(sp.shields.map((s) => [s.name, s.ac, s.buckler]), [['Buckler', 1, true]], 'a shield from the items, without its stats in the name');
-  assert.deepStrictEqual(opt(sp, '+1 Striking Fist').strike.hands, { hold: 0, strike: 0, twoHand: null });
+  assert.deepStrictEqual(opt(sp, 'Fist').strike.hands, { hold: 0, strike: 0, twoHand: null });
 });
 
 test('a pet\'s PDF and what is not a stat block are refused in plain words', () => {

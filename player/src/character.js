@@ -3,9 +3,9 @@
  * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
  * Works in Node (require) and in the browser (window.BLCharacter). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'));
-  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells);
-})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB) {
   const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -238,7 +238,8 @@
     // runes for critical specialization.
     for (const st of sheet.strikes) {
       const traits = Array.from(new Set(['attack'].concat((st.traits || []).map(key))));
-      add({ id: 'strike:' + st.id, name: st.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', source: st.attackType === 'ranged' ? 'Ranged Strike' : 'Melee Strike',
+      // the weapon's name as the GM Aid's roller writes it: "+1 Striking Cold Iron Flail" is the Flail
+      add({ id: 'strike:' + st.id, name: CB.shortWeaponName(st.name), cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', source: st.attackType === 'ranged' ? 'Ranged Strike' : 'Melee Strike',
         group: 'strike', skill: null, trainedOnly: false, strike: Object.assign({ id: st.id, bonus: st.bonus, damage: st.damage || [], attackType: st.attackType || 'melee', agile: traits.includes('agile'), hands: handsFor(st, traits, gear) },
           weaponFacts(st, traits, gear, build)) });
     }
@@ -355,7 +356,7 @@
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 4;
+  const BUILD = 5;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };

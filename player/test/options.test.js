@@ -150,6 +150,28 @@ test('good third actions: by name and by trait, never an attack', () => {
   assert.strictEqual(O.thirdAction({ name: 'Reactive Strike', cost: 'reaction', traits: [] }), '');
 });
 
+test('weapon traits in the damage: backstabber against an off-guard target, forceful from the second attack', () => {
+  const sw = character('swashbuckler'), flail = opt(sw, 'Flail');
+  const o = Object.assign({}, flail, { traits: flail.traits.concat(['backstabber', 'forceful']), strike: Object.assign({}, flail.strike, { potency: 1 }) });
+  const tr = O.freshTracker(sw), lo = O.loadout(sw, tr.held);
+  const labels = (t) => O.strikeView(o, sw, t, lo).damage.map((d) => (d.label || 'weapon') + ':' + d.formula + (d.precision ? 'p' : ''));
+  assert.deepStrictEqual(labels(tr).filter((l) => /Backstabber|Forceful/.test(l)), [], 'first attack, no target: nothing');
+  const bs = O.strikeView(o, sw, tr, lo).extras.find((x) => x.id === 'backstabber');
+  assert.deepStrictEqual([bs.on, bs.auto], [false, undefined], 'a switch while no off-guard target is picked');
+  const og = Object.assign({}, tr, { targets: [{ id: 't1', name: 'Orc', conditions: [{ key: 'off-guard', value: 1 }] }], targetId: 't1' });
+  assert.ok(labels(og).includes('Backstabber:1p'), '1 precision damage against an off-guard target');
+  assert.ok(O.strikeView(o, sw, og, lo).extras.find((x) => x.id === 'backstabber').auto, 'on by itself');
+  const plus3 = Object.assign({}, o, { strike: Object.assign({}, o.strike, { potency: 3 }) });
+  assert.ok(O.strikeView(plus3, sw, og, lo).damage.some((d) => d.label === 'Backstabber' && d.formula === '2'), '2 with a +3 weapon');
+  const byHand = O.toggleExtra(tr, sw, 'backstabber');
+  assert.ok(labels(byHand).includes('Backstabber:1p'), 'switched on by hand (flanking the app does not know about)');
+  const dice = Number(/^(\d+)d/.exec(flail.strike.damage[0].formula)[1]);
+  const after = (n) => Object.assign({}, tr, { turn: Object.assign({}, tr.turn, { attacks: n }) });
+  assert.ok(labels(after(1)).includes('Forceful:' + dice), 'second attack: 1 per weapon die');
+  assert.ok(labels(after(2)).includes('Forceful:' + 2 * dice), 'third attack: 2 per weapon die');
+  assert.ok(!labels(Object.assign(after(2), { turn: Object.assign({}, tr.turn, { attacks: 2, ended: true }) })).some((l) => /Forceful/.test(l)), 'not off your turn');
+});
+
 test('hands: a Strike needs its weapon in hand, and a bow both hands to fire', () => {
   const y = character('yaratza');
   let tr = O.freshTracker(y);

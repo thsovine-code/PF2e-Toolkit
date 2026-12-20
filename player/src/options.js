@@ -765,15 +765,35 @@
    */
   function strikeView(o, ch, tracker, lo) {
     const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, damage: strikeDamage(o, lo) };
-    const list = extrasOf(ch);
-    if (!list.length) return { damage: base.damage, extras: [], spent: [] };
+    const list = extrasOf(ch), byTrait = traitDamage(o, tracker, base.damage);
+    if (!list.length) return { damage: base.damage.concat(byTrait.damage), extras: byTrait.extras, spent: [] };
     // Players often type Sneak Attack into a weapon's extra damage in Pathbuilder ("2d6 precision"). With a switch for
     // precision damage, that always-on copy goes, or it would be counted twice.
     if (list.some((x) => x.precision)) base.damage = base.damage.filter((d, i) => i === 0 || !(d.precision || /^precision$/i.test(d.type || '')));
     const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker) })[0];
     const mine = new Set(list.map((x) => x.id));
     const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : null));
-    return { damage: st.damage, extras, spent: st.spent || [] };
+    return { damage: st.damage.concat(byTrait.damage), extras: extras.concat(byTrait.extras), spent: st.spent || [] };
+  }
+  /** Damage a weapon's traits add that the app can tell for itself: { damage, extras }.
+   *  - Backstabber: 1 precision damage against an off-guard creature (2 with a +3 weapon). On by itself when the picked
+   *    target is off-guard; a switch on the card otherwise (no target picked, or flanking the app doesn't know about).
+   *  - Forceful: 1 more damage per weapon die on your second attack of the turn, 2 per die on the third and later. */
+  function traitDamage(o, tracker, damage) {
+    const out = { damage: [], extras: [] }, traits = o.traits || [], first = damage[0];
+    if (!first) return out;
+    if (traits.includes('backstabber')) {
+      const t = currentTarget(tracker);
+      const og = !!t && ((t.conditions || []).some((c) => c.key === 'off-guard') || !!(t.live && (t.gmConditions || []).some((c) => c.key === 'off-guard')));
+      const byHand = SE.state(tracker.extras).on.includes('backstabber'), n = (o.strike.potency || 0) >= 3 ? 2 : 1;
+      out.extras.push(Object.assign({ id: 'backstabber', label: 'Backstabber +' + n, on: og || byHand, tip: 'Backstabber: ' + n + ' precision damage against an off-guard creature. On by itself when your target is off-guard.' }, og ? { auto: 'against an off-guard target' } : null));
+      if (og || byHand) out.damage.push({ formula: String(n), type: first.type, precision: true, label: 'Backstabber' });
+    }
+    const attacks = (tracker.turn && tracker.turn.attacks) || 0, dice = Number((/^(\d+)d/.exec(first.formula || '') || [])[1]) || 1;
+    if (traits.includes('forceful') && attacks >= 1 && isMyTurn(tracker)) {
+      out.damage.push({ formula: String(dice * (attacks >= 2 ? 2 : 1)), type: first.type, label: 'Forceful' });
+    }
+    return out;
   }
   /** Switches an extra on or off by hand (one of a group switches off the rest: Finisher and Precise Strike). */
   function toggleExtra(tracker, ch, id) {

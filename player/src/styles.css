@@ -815,15 +815,27 @@ html.has-portrait body { background: transparent; }
 .foot-bar .hands { display: flex; flex-direction: column; gap: 6px; }
 .foot-bar .hands-head { display: flex; align-items: center; gap: 12px; }
 .foot-bar .hands-head h4 { margin: 0; flex: 0 0 auto; }
-.foot-bar .hand-slots { flex: 1 1 auto; }
-.foot-bar .hand { flex-direction: row; align-items: baseline; gap: 6px; padding: 3px 9px; }
+/* each hand as wide as what it holds */
+.foot-bar .hand-slots { display: flex; flex: 0 1 auto; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.foot-bar .hand { flex: 0 0 auto; width: max-content; max-width: 100%; flex-direction: row; align-items: baseline; gap: 6px; padding: 3px 9px; }
 .foot-bar .hands .plan-note { display: none; }
 .foot-bar .strap { margin: 0; }
 .foot-bar .gear { margin: 0; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 4px; }
 .foot-bar .gear li { flex: 1 1 200px; max-width: 290px; }
 .foot-bar .spells-panel, .foot-bar .states-panel { overflow-y: auto; }
+/* The minimize button, top right; minimized, the bar is one slim line of what is in each hand, at the right. */
+.foot-min { flex: 0 0 auto; align-self: flex-start; width: 22px; height: 22px; margin: 0 -10px 0 -4px; padding: 0; border: 1px solid var(--surface-line); border-radius: 5px; background: var(--surface);
+  color: var(--bone-faint); font-size: 12px; line-height: 1; cursor: pointer; }
+.foot-min:hover, .foot-min:focus-visible { color: var(--gold); border-color: var(--gold-dim); }
+.foot-bar.min { flex-direction: row; justify-content: flex-end; align-items: center; padding-top: 4px; padding-bottom: 4px; }
+.foot-bar.min #foot-hp, .foot-bar.min #foot-states, .foot-bar.min #foot-spells { display: none; }
+.foot-bar.min #foot-hands { flex: 0 1 auto; }
+.foot-bar.min .hands { padding: 0; border: 0; background: none; box-shadow: none; }
+.foot-bar.min .hands > :not(.hands-head) { display: none; }
+.foot-bar.min .foot-min { align-self: center; }
 @media (max-width: 760px) {
-  .foot-bar { flex-direction: column; max-height: 55vh; padding: 6px 10px; }
+  .foot-bar:not(.min) { flex-direction: column; max-height: 55vh; padding: 6px 10px; }
+  .foot-bar:not(.min) .foot-min { position: absolute; top: 6px; right: 6px; margin: 0; }
   .foot-slot { flex: none !important; }
   .foot-bar .hands-head { flex-wrap: wrap; }
 }
@@ -844,7 +856,26 @@ html.has-portrait body { background: transparent; }
 .btn-pair .btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 .btn-pair .btn:last-child { border-radius: 0 6px 6px 0; }
 .btn-pair .btn:hover { position: relative; z-index: 1; }
-.dice-btn { padding: 1px 7px; font-size: 14px; line-height: 1.2; }
+/* Roll only: a d20 drawn in the line colour of the other buttons, gold on hover */
+.dice-btn { padding: 3px 7px; color: var(--bone-dim); }
+.dice-btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.dice-btn svg path:nth-child(2) { fill: color-mix(in srgb, currentColor 18%, transparent); }
+.dice-btn:hover { color: var(--gold); border-color: var(--gold-dim); }
+/* How far a move action takes you, after its name */
+.card h3 .dist { margin-left: 8px; font: 500 12px/1 var(--font-mono); color: var(--slate); vertical-align: 1px; }
+/* Strike | Stride | Step: one joined chip flush in This turn's bottom right corner, quiet until hovered */
+.planbar.quick { position: relative; padding-bottom: 26px; }
+.quick-moves { position: absolute; right: -1px; bottom: -1px; display: flex; border: 1px solid var(--surface-line); border-radius: 7px 0 var(--radius) 0; background: var(--surface); }
+.quick-moves > button { padding: 3px 11px; border: 0; border-left: 1px solid var(--surface-line); background: none; font: 600 11px/1.4 var(--font-body); letter-spacing: .4px; color: var(--bone-faint); cursor: pointer; }
+.quick-moves > button:first-child { border-left: 0; border-top-left-radius: 6px; }
+.quick-moves > button:last-of-type { border-bottom-right-radius: calc(var(--radius) - 1px); }
+.quick-moves > button:hover, .quick-moves > button:focus-visible, .quick-moves > button[aria-expanded="true"] { color: var(--gold); background: var(--surface-raised); }
+.qm-pick { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; min-width: 180px; padding: 4px; border: 1px solid var(--surface-line); border-radius: 6px; background: var(--surface-raised); box-shadow: 0 8px 22px rgba(0, 0, 0, .4); }
+.qm-pick button { display: flex; justify-content: space-between; gap: 12px; padding: 5px 8px; border: 0; border-radius: 4px; background: none; color: var(--bone); font-size: 12.5px; text-align: left; cursor: pointer; }
+.qm-pick button:hover { background: var(--surface); color: var(--gold); }
+.qm-pick b { font-family: var(--font-mono); font-weight: 500; color: var(--bone-dim); }
+/* a Settings switch that belongs to the one above it */
+.opt.sub { margin-left: 14px; padding-left: 10px; border-left: 2px solid var(--surface-line); }
 
 /* ---------- The 3rd action view: why each one is worth an action ---------- */
 .why.third { color: var(--sky); border-color: var(--sky-dim); }
