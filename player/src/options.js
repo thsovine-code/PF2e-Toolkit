@@ -366,6 +366,16 @@
     return t;
   }
   const targetsOf = (tr) => (tr && tr.targets) || [];
+  /** Whether a target's numbers are kept from the player: a live creature whose GM hasn't revealed them yet (the GM
+   * Aid's reveal). Rolls are still judged against them; the screen shows only the result. */
+  const numbersHidden = (t) => !!(t && t.live && t.known === false);
+  /** The favorites as chips under This turn: the pinned cards that take an action or are free (not reactions, which
+   * have their own column, nor cards with no cost), in the order they were pinned. */
+  function favoriteChips(cards, ids) {
+    const at = new Map((ids || []).map((id, i) => [id, i]));
+    return (cards || []).filter((c) => at.has(c.o.id) && c.o.cost !== 'reaction' && ((c.o.costs && c.o.costs.length) || c.o.cost))
+      .sort((a, b) => at.get(a.o.id) - at.get(b.o.id));
+  }
   function currentTarget(tr) { return targetsOf(tr).find((t) => t.id === (tr && tr.targetId)) || null; }
   function withTargets(tracker, fn) {
     const tr = JSON.parse(JSON.stringify(tracker));
@@ -1578,5 +1588,5 @@
     CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
-    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget };
+    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips };
 });

@@ -61,6 +61,8 @@
         stance: ['enemy', 'neutral', 'ally'].includes(tg.stance) ? tg.stance : 'enemy',
         ac, fortitude: num(tg.fortitude), reflex: num(tg.reflex), will: num(tg.will), perception: num(tg.perception),
         hp: hidden ? null : num(b.health), maxHp: hidden ? null : num(b['max health']),
+        // known: whether the GM has revealed its numbers (a GM Aid from before reveals sends none: known)
+        known: tg.known !== false,
         damage: ['ask', 'auto'].includes(tg.damage) ? tg.damage : null,
         condSend: ['ask', 'auto'].includes(tg.condSend) ? tg.condSend : null,
         gmConditions: (Array.isArray(tg.conditions) ? tg.conditions : []).filter((c) => c && COND_KEY_RE.test(String(c.key))).slice(0, 20)
@@ -208,8 +210,13 @@
     return { state, current: order[at], next, order, enemy: !!order[at].enemy };
   }
 
+  /** Whether a roll goes to Dice+ in Owlbear, with "rolls on my turn only" (turnOnly) on: always outside Owlbear's turn
+   * order (state null), on your own turn, and for what happens on the others' turns anyway (offTurnOk: reactions, saves,
+   * Perception, flat checks). The rest is rolled in the Bone Ledger, off the table. */
+  function rollsToTable(state, turnOnly, offTurnOk) { return !turnOnly || !state || state === 'mine' || !!offTurnOk; }
+
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable };
+  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
 });

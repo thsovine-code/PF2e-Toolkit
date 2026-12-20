@@ -143,3 +143,23 @@ test('owlbear: a creature whose GM takes conditions from the Bone Ledger says so
   assert.strictEqual(OB.liveTargets([tok({ condSend: 'auto' })])[0].condSend, 'auto');
   assert.strictEqual(OB.liveTargets([tok({ condSend: 'maybe' })])[0].condSend, null);
 });
+
+test('live targets: known follows the GM Aid\'s reveal; an older GM Aid (no word) counts as revealed', () => {
+  const hidden = token('k1', 'Ghoul', { [L]: { key: 'c:k' }, [T]: { v: 1, stance: 'enemy', ac: 16, known: false, conditions: [] } });
+  const [g, o] = OB.liveTargets([hidden, room[0]]);
+  assert.deepStrictEqual([g.name, g.known, g.ac], ['Ghoul', false, 16], 'the numbers still come, to judge rolls by');
+  assert.strictEqual(o.known, true);
+  assert.strictEqual(O.numbersHidden(g), true);
+  assert.strictEqual(O.numbersHidden(o), false);
+  assert.strictEqual(O.numbersHidden({ id: 't1', name: 'Typed in', known: false }), false, 'a target the player typed in is never hidden');
+  assert.strictEqual(O.numbersHidden(null), false);
+});
+
+test('My turn only: rolls go to the table on your turn, outside a turn order, and for reactions, saves and flat checks', () => {
+  assert.strictEqual(OB.rollsToTable('other', true, false), false, 'an attack on someone else\'s turn stays here');
+  assert.strictEqual(OB.rollsToTable('next', true, false), false);
+  assert.strictEqual(OB.rollsToTable('other', true, true), true, 'a reaction or a save goes');
+  assert.strictEqual(OB.rollsToTable('mine', true, false), true);
+  assert.strictEqual(OB.rollsToTable(null, true, false), true, 'no turn order running: every roll goes');
+  assert.strictEqual(OB.rollsToTable('other', false, false), true, 'switched off: every roll goes');
+});

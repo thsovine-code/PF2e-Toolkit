@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=be2b724c">
+<link rel="stylesheet" href="src/styles.css?v=01799f77">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -20,7 +20,7 @@
       <h1>{{ character.name }}</h1>
       <div class="sub">{{ character.className }} {{ character.level }}<span v-if="character.ancestry"> &middot; {{ character.ancestry }}</span><span v-if="character.heritage"> ({{ character.heritage }})</span><span v-if="character.fromPdf"> &middot; from a PDF</span></div>
     </div>
-    <stat-chips v-if="character && defenses && !footOn" :hp="!sideOn"></stat-chips>
+    <stat-chips v-if="character && defenses && !barOn" :hp="!sideOn"></stat-chips>
     <div class="menu">
       <select v-if="characterList.length > 1" :value="activeId" @change="pick($event.target.value)" title="Switch character">
         <option v-for="c in characterList" :key="c.id" :value="c.id">{{ c.name }}</option>
@@ -33,6 +33,9 @@
       <button class="btn" v-if="characterList.length" @click="exportAll" title="Save every character and its state to a file">Export</button>
       <button class="btn ghost" v-if="character" @click="removeCharacter" title="Remove this character from this browser">&times;</button>
       <button class="link-chip" v-if="linkCode" :class="linkStatus.level" @click.stop="settingsOpen = true" :title="linkStatus.text">&#9679; Owlbear</button>
+      <!-- My turn only: in Owlbear's turn order, only your turn's rolls (and reactions, saves, flat checks) go to Dice+ -->
+      <button class="link-chip turn-only" v-if="linkCode && prefs.dicePlus" :class="{ on: prefs.turnRollsOnly, holding: holdDice }" :aria-pressed="prefs.turnRollsOnly" @click.stop="prefs.turnRollsOnly = !prefs.turnRollsOnly"
+        :title="prefs.turnRollsOnly ? 'My turn only: in a fight, only your own turn\'s rolls go to Owlbear, with your reactions, saves, Perception and flat checks. Anything else is rolled here, off the table.' + (holdDice ? ' Holding now: it isn\'t your turn.' : '') + ' Click to send every roll.' : 'Every roll goes to Owlbear. Click to send only your own turn\'s (and reactions, saves and flat checks) while a fight is on.'"><svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg><span>{{ prefs.turnRollsOnly ? 'My turn only' : 'All rolls' }}</span></button>
       <div class="settings-wrap">
         <button class="btn" :class="{ on: settingsOpen }" @click.stop="settingsOpen = !settingsOpen" title="Layout and how the app works" aria-haspopup="true" :aria-expanded="settingsOpen">&#9881; Settings</button>
         <!-- Settings: pages down the left, the chosen page's switches on the right (as the GM Aid's). -->
@@ -59,7 +62,7 @@
                   </div>
                   <div class="opt opt-choice" v-if="p.key === 'layout'" role="group" aria-label="Where the side panels go">
                     <span class="opt-text"><span class="opt-label">Hit points, hands, states and spells</span>
-                      <span class="opt-hint">In the side panel; in a bar along the bottom of the window, which leaves more width for the cards; or not at all (your HP then shows at the top).</span></span>
+                      <span class="opt-hint">In the side panel; in a bar just above This turn (Top), or along the bottom of the window, both leaving more width for the cards; or not at all (your HP then shows at the top).</span></span>
                     <span class="seg"><button type="button" v-for="pc in panelChoices" :key="pc.value" :class="{ on: prefs.panels === pc.value }" :aria-pressed="prefs.panels === pc.value" @click="prefs.panels = pc.value">{{ pc.label }}</button></span>
                   </div>
                   <!-- the background portrait: this character's picture, faint behind the page -->
@@ -114,6 +117,8 @@
                           <span class="opt-hint" v-if="diceDown">Off for a few minutes: {{ diceDown }} <button class="mini-btn" @click.prevent="diceDown = ''">Try again</button></span>
                           <span class="opt-hint" v-else>Your attacks, checks and damage are rolled with Dice+ in your Owlbear tab (damage titled with the spell's save and DC), and this page uses those dice.</span></span>
                         <input type="checkbox" class="switch" role="switch" v-model="prefs.dicePlus"></label>
+                      <label class="opt" v-if="prefs.dicePlus"><span class="opt-text"><span class="opt-label">Only my turn's rolls in a fight</span><span class="opt-hint">While Owlbear's turn order is running, rolls go to Dice+ only on your turn, with your reactions, saves, Perception and flat checks (and their damage). Anything else is rolled here, off the table. Also the dice button beside Owlbear at the top.</span></span>
+                        <input type="checkbox" class="switch" role="switch" v-model="prefs.turnRollsOnly"></label>
                       <div class="opt" v-if="prefs.dicePlus">
                         <span class="opt-text"><span class="opt-label">Who sees your rolls in Owlbear</span></span>
                         <select v-model="prefs.diceShow" aria-label="Who sees your rolls in Owlbear"><option v-for="d in diceShowChoices" :key="d.value" :value="d.value">{{ d.label }}</option></select>
@@ -205,10 +210,13 @@
       </ul>
     </section>
 
+    <div id="bar-top-wide"></div>   <!-- the bar (Layout: Top), above This turn when it spans the page -->
     <div id="turn-wide" class="turn-wide-slot"></div>   <!-- This turn, when it spans the page -->
     <!-- The bar along the bottom (Settings → Layout: Bottom bar): Hit points, States, Hands and Spells, fixed there.
          Always in the page, so the panels can be sent to it; hidden while it isn't picked. -->
-    <footer class="foot-bar" ref="foot" v-show="footOn" :class="{ min: prefs.footMin }" aria-label="Hit points, hands and spells">
+    <!-- With Layout: Top, the same bar sits just above This turn (in the page, not fixed). -->
+    <teleport defer :to="prefs.turnWide && prefs.planTurn ? '#bar-top-wide' : '#bar-top-inline'" :disabled="!topOn">
+    <footer class="foot-bar" ref="foot" v-show="barOn" :class="{ min: prefs.footMin, top: topOn }" aria-label="Hit points, hands and spells">
       <div id="foot-hp" class="foot-slot"></div>
       <div id="foot-states" class="foot-slot"></div>
       <!-- minimized: your HP beside the hands (click for the whole bar, to change it) -->
@@ -218,8 +226,9 @@
       <div id="foot-spells" class="foot-slot"></div>
       <!-- minimized: only what is in each hand, at the right -->
       <button type="button" class="foot-min" @click="prefs.footMin = !prefs.footMin" :aria-pressed="prefs.footMin"
-        :title="prefs.footMin ? 'Show the whole bar: hit points, conditions, hands, states and spells' : 'Minimize the bar to what is in your hands'" :aria-label="prefs.footMin ? 'Show the whole bar' : 'Minimize the bar'">{{ prefs.footMin ? '▴' : '▾' }}</button>
+        :title="prefs.footMin ? 'Show the whole bar: hit points, conditions, hands, states and spells' : 'Minimize the bar to what is in your hands'" :aria-label="prefs.footMin ? 'Show the whole bar' : 'Minimize the bar'">{{ prefs.footMin ? (topOn ? '▾' : '▴') : (topOn ? '▴' : '▾') }}</button>
     </footer>
+    </teleport>
     <div class="layout" :class="{ 'no-side': !sideOn, 'no-log': !prefs.log }" :style="layoutStyle">
       <aside class="side" v-if="sideOn">
         <div id="side-hp"></div>   <!-- Hit points go here, unless they are in the bar along the bottom (#foot-hp) -->
@@ -235,13 +244,14 @@
         @pointerdown="startResize('sideW', $event)" @dblclick="resetWidth('sideW')" @keydown.left.prevent="nudgeWidth('sideW', -1)" @keydown.right.prevent="nudgeWidth('sideW', 1)"></div>
 
       <main class="options">
+        <div id="bar-top-inline"></div>   <!-- the bar (Layout: Top), above This turn -->
         <div id="turn-inline"></div>   <!-- This turn and Reactions go here, unless they span the page (#turn-wide) -->
 
 
         <nav class="views">
           <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" title="What you can do in an encounter, best first">Now</button>
           <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
-          <button class="fav-tab" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
+          <button class="fav-tab" v-if="!favStripOn" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
           <button class="third-tab" :class="{ on: prefs.view === 'third', hot: thirdHot }" @click="prefs.view = 'third'" :title="'Good things to do with an action when your next attack would only hit on a high roll' + (thirdHot ? ': your next Strike takes ' + mapLine.split('next ')[1] : '')">3rd action</button>
           <button v-for="g in groups" :key="g.key" v-show="tabShown(g)" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
             {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
@@ -305,15 +315,16 @@
           <button class="btn small ghost" v-if="log.length" @click="log = []">Clear</button></div>
         <ul>
           <li v-for="e in log" :key="e.id" :class="[e.degree, { divider: e.divider, damage: e.damage }]">
-            <div class="lt"><b>{{ e.title }}</b><span class="time">{{ e.time }}</span></div>
-            <div class="lv" v-if="e.total !== undefined"><span class="total">{{ e.total }}</span><span class="deg" v-if="e.degreeLabel">{{ e.degreeLabel }} vs {{ e.vsText ? e.vsText + ' ' + e.dc : 'DC ' + e.dc }}</span></div>
+            <div class="lt"><b>{{ e.title }}</b>
+              <button class="hero-btn" v-if="e.check && !e.rerolled && heroPoints > 0 && e.natural" @click="heroReroll(e)" :title="'Spend a hero point (' + heroPoints + ' left) to roll this again: the second result counts'">Hero Point <svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg></button>
+              <span class="time">{{ e.time }}</span></div>
+            <div class="lv" v-if="e.total !== undefined"><span class="total">{{ e.total }}</span><span class="deg" v-if="e.degreeLabel">{{ e.degreeLabel }} vs {{ e.vsText ? e.vsText + (e.dcHidden ? '' : ' ' + e.dc) : 'DC ' + e.dc }}</span></div>
             <div class="ls" v-if="e.sub">{{ e.sub }}</div>
             <div class="ls reroll-note" v-if="e.rerollNote">{{ e.rerollNote }}</div>
             <div class="ls save-up" v-for="(n, i) in e.saveNotes || []" :key="'su' + i">{{ n }}</div>
             <div class="ls quiet" v-if="e.turnSend">GM Aid: {{ e.sendNote }}</div>
             <div class="ls quiet dice-note" v-if="e.diceNote">Rolled here, not with Dice+: {{ e.diceNote }}</div>
             <div class="lb" v-if="e.downCrit && dying > 0"><button class="mini-btn" @click="critDown(e)" title="Knocked out by a critical hit (or a critical failure): dying 1 more">It was a critical hit: dying +1</button></div>
-            <div class="lb" v-if="e.check && !e.rerolled && heroPoints > 0 && e.natural"><button class="mini-btn ghost hero-btn" @click="heroReroll(e)" :title="'Spend a hero point (' + heroPoints + ' left) to roll this again: the second result counts'">Reroll (hero point)</button></div>
             <div class="lb" v-if="e.damage === true && e.total > 0 && target && target.hp !== null && !target.live">
               <button class="mini-btn" v-if="!e.appliedTo" @click="hurtTarget(target, e.total, 'damage', e)" :title="'Take ' + e.total + ' off ' + target.name + '\'s HP (resistances and weaknesses are up to the GM)'">Apply {{ e.total }} to {{ target.name }}</button>
               <span class="quiet" v-else>Applied to {{ e.appliedTo }}</span>
@@ -364,7 +375,7 @@
                 @click="gmRollsSave(e) && pickSaveResult(e, r)" :title="gmRollsSave(e) ? 'The GM rolls ' + target.name + '\'s save: click the result they say' : null">
                 <b>{{ r.label }}</b> {{ r.text }}<span class="took" v-if="r.after"> &rarr; {{ afterText(r.after) }}</span>
               </div>
-              <div class="lb" v-if="target && target[e.save.statistic] !== null && e.save.dc && !e.targetRoll && (!target.live || prefs.targetSaves)">
+              <div class="lb" v-if="target && target[e.save.statistic] !== null && e.save.dc && !e.targetRoll && (!target.live || (prefs.targetSaves && !numbersHidden(target)))">
                 <button class="mini-btn" @click="rollTargetSave(e)">Roll {{ target.name }}'s save ({{ targetStat(target, targetStats.find(s => s.key === e.save.statistic)).text }})</button>
               </div>
               <div class="quiet" v-if="gmRollsSave(e)">The GM rolls {{ target.name }}'s save: click the result they say.</div>
@@ -390,10 +401,10 @@
 
       <!-- This turn and the Reactions column, in one row: at the top of the cards, or across the whole page above the
            columns (Settings: This turn across the whole page). -->
-      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="prefs.planTurn || reactColOn">
-        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'no-plan': !prefs.planTurn }" :style="{ '--react-w': prefs.reactW + 'px', '--react-h': prefs.reactH + 'px' }">
+      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="prefs.planTurn || reactColOn || hlOn">
+        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !prefs.planTurn }" :style="{ '--react-w': prefs.reactW + 'px', '--react-h': prefs.reactH + 'px' }">
             <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
-            <section class="planbar" v-if="prefs.planTurn" :class="{ quick: prefs.quickMoves && quickMoves }">
+            <section class="planbar" v-if="prefs.planTurn" :class="{ quick: prefs.quickMoves && quickMoves, favs: favStripOn }">
               <div class="plan-head">
                 <h4>This turn</h4>
                 <span class="plan-sum" :class="{ over: planSummary.over }">{{ planSummary.text }}</span>
@@ -439,6 +450,21 @@
                     {{ c.o.name }}<b v-if="c.view.roll">{{ signed(c.view.roll.bonus) }}</b></button>
                 </div>
               </div>
+              <!-- Favorites as chips, flush in the bottom left corner (Settings: Your turn): the ★ opens their whole cards -->
+              <div class="fav-strip" v-if="favStripOn" role="group" aria-label="Favorites">
+                <button type="button" class="fs-star" :class="{ on: prefs.view === 'fav' }" :aria-pressed="prefs.view === 'fav'" @click="prefs.view = prefs.view === 'fav' ? 'now' : 'fav'"
+                  :title="prefs.view === 'fav' ? 'Back to the Now cards' : 'Your favorites as whole cards, below (' + favCount + ')'">&#9733;</button>
+                <button type="button" class="fs-arrow" v-if="favScroll.l" @click="scrollFavs(-1)" aria-label="More favorites to the left">&lsaquo;</button>
+                <div class="fs-row" ref="favRow" @scroll.passive="favScrollCheck" @wheel="favWheel">
+                  <button type="button" v-for="c in favChips" :key="c.o.id" class="fs-chip" :class="['gc-' + c.o.group, 'st-' + c.view.status, { open: favPick === c.o.id }]" @click.stop="favAct(c, undefined, $event)" :title="favTitle(c)">
+                    <span class="cost">{{ favCost(c.o) }}</span>{{ c.o.name }}</button>
+                  <span class="fs-empty" v-if="!favChips.length">Right-click a card and pick Pin to favorites</span>
+                </div>
+                <button type="button" class="fs-arrow" v-if="favScroll.r" @click="scrollFavs(1)" aria-label="More favorites to the right">&rsaquo;</button>
+                <div class="qm-pick fs-pick" v-if="favPicked" :style="{ left: favPickLeft + 'px' }" role="menu" :aria-label="favPicked.o.name + ': how many actions'" @click.stop>
+                  <button type="button" role="menuitem" v-for="n in favPicked.o.costs" :key="n" @click="favAct(favPicked, n)">{{ favPicked.o.name }}<b>{{ glyph(n) }}</b></button>
+                </div>
+              </div>
             </section>
           <!-- the Reactions column: its left edge sets its width, its bottom edge its least height -->
           <div class="vsplit rsplit" v-if="reactColOn" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the Reactions column" title="Drag to resize. Double-click for the default."
@@ -469,6 +495,29 @@
           <div class="hsplit" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize the Reactions column's height" title="Drag to make the Reactions column taller or shorter. Double-click for the default."
             @pointerdown="startResizeH($event)" @dblclick="prefs.reactH = 250" @keydown.up.prevent="setReactH(prefs.reactH - 24)" @keydown.down.prevent="setReactH(prefs.reactH + 24)"></div>
           </div>
+          <!-- The roll highlight (Settings: Your turn): the latest check, big, tumbling to its total, then the damage -->
+          <aside class="roll-hl" v-if="hlOn" aria-label="Roll highlight">
+            <div class="hl-head"><h4>Roll</h4>
+              <button class="hero-btn" v-if="hlHeroEntry" @click="heroReroll(hlHeroEntry)" :title="'Spend a hero point (' + heroPoints + ' left) to roll this again: the second result counts'">Hero Point <svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg></button></div>
+            <template v-if="hlView">
+              <div class="hl-check" v-for="s in hlView.checks" :key="s.key" :class="s.slot.landed ? 't-' + s.tone : 'spinning'">
+                <div class="hl-label">{{ s.label }}</div>
+                <div class="hl-main">
+                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" @landed="s.slot.landed = true"></roll-reel>
+                  <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.result }}<span class="sr-only"> {{ s.total }}</span></b><span v-if="s.slot.landed && s.note">{{ s.note }}</span></div>
+                </div>
+              </div>
+              <div class="hl-check hl-dmg" v-if="hlView.damage" :key="hlView.damage.key" :class="{ spinning: !hlView.damage.landed }">
+                <div class="hl-label">{{ hlView.damage.label }}</div>
+                <div class="hl-main">
+                  <roll-reel :value="hlView.damage.total" :lo="hlView.damage.lo" :hi="hlView.damage.hi" :run="hlView.damage.n" tone="dmg" @landed="hlView.damage.landed = true"></roll-reel>
+                  <div class="hl-res" aria-live="polite"><b v-if="hlView.damage.landed">damage<span class="sr-only"> {{ hlView.damage.total }}</span></b></div>
+                </div>
+              </div>
+            </template>
+            <p class="hl-idle" v-else>Your attacks and checks land here as you roll them.</p>
+            <p class="hl-next" v-if="hlNext" title="Your next Strike, with the multiple attack penalty as it stands">Next: {{ hlNext }}</p>
+          </aside>
         </div>
       </teleport>
 
@@ -490,7 +539,8 @@
                 </template>
               </div>
               <div class="tstats" v-if="prefs.targetNumbers || open['ts:' + t.id]">
-                <span v-for="s in targetStats" :key="s.key" :class="{ lowered: targetStat(t, s).lowered, unknown: t[s.key] === null }" :title="targetStat(t, s).tip">{{ targetStat(t, s).text }}</span>
+                <span class="unknown" v-if="numbersHidden(t)" title="The GM reveals a creature's numbers in the GM Aid (after Recall Knowledge, say). Your rolls still show hit or miss.">AC and saves not revealed yet</span>
+                <span v-else v-for="s in targetStats" :key="s.key" :class="{ lowered: targetStat(t, s).lowered, unknown: t[s.key] === null }" :title="targetStat(t, s).tip">{{ targetStat(t, s).text }}</span>
               </div>
               <!-- Its conditions, to read: the GM's (dashed, already in its numbers) and the ones your rolls put on (Trip,
                    Demoralize; right-click or long-press one to take it off). Off-guard to you (flanking) is a switch. -->
@@ -528,7 +578,7 @@
 
       <!-- Hit points, Hands, Spells and States: in the side panel, or in the bar along the bottom of the window
            (Settings → Layout), or nowhere. -->
-      <teleport defer :to="footOn ? '#foot-hp' : '#side-hp'" v-if="footOn || sideOn">
+      <teleport defer :to="barOn ? '#foot-hp' : '#side-hp'" v-if="barOn || sideOn">
           <!-- Hit points and conditions in one panel. The big number is a box to type in: -7 damage (temporary HP first),
                +5 heal, 30 sets it. The small box on the right is the temporary HP. -->
           <section class="panel hp-panel">
@@ -543,7 +593,7 @@
                 <input type="text" inputmode="numeric" autocomplete="off" v-model="tempInput" :placeholder="String((tracker.hp && tracker.hp.temp) || 0)" @keydown.enter="applyTemp()" @keydown.esc="tempInput = ''; $event.target.blur()" @blur="tempInput = ''" aria-label="Temporary hit points">
               </label>
             </div>
-            <stat-chips v-if="footOn && defenses" class="hp-stats"></stat-chips>
+            <stat-chips v-if="barOn && defenses" class="hp-stats"></stat-chips>
             <div class="hp-bar" aria-hidden="true"><span :style="{ width: Math.round(100 * Math.min(1, hpNow / hpMax)) + '%' }"></span></div>
             <p class="quiet hp-link" v-if="myToken && linkStatus.level === 'ok'">On your token in Owlbear ({{ myToken.name }}) too.{{ tokenMaxNote ? ' ' + tokenMaxNote + '.' : '' }}</p>
             <!-- dying and wounded, worked out as HP change; the recovery check is rolled when your turn starts -->
@@ -581,7 +631,7 @@
             </div>
           </section>
       </teleport>
-      <teleport defer :to="footOn ? '#foot-hands' : '#side-hands'" v-if="(footOn || sideOn) && loadout && loadout.items.length">
+      <teleport defer :to="barOn ? '#foot-hands' : '#side-hands'" v-if="(barOn || sideOn) && loadout && loadout.items.length">
           <section class="panel hands">
             <!-- what is in each hand; in the bottom bar, one line with the title -->
             <div class="hands-head">
@@ -622,7 +672,7 @@
             </div>
           </section>
       </teleport>
-      <teleport defer :to="footOn ? '#foot-spells' : '#side-spells'" v-if="(footOn || sideOn) && spellPanels.length">
+      <teleport defer :to="barOn ? '#foot-spells' : '#side-spells'" v-if="(barOn || sideOn) && spellPanels.length">
         <section class="panel spells-panel">
           <h4>Spells</h4>
           <div v-for="en in spellPanels" :key="en.name" class="spell-entry">
@@ -644,7 +694,7 @@
           <button class="btn small ghost" v-if="spellPanels.some(en => en.pools.some(p => p.kind === 'focus'))" @click="refocus" title="10 minutes: one Focus Point back">Refocus</button>
         </section>
       </teleport>
-      <teleport defer :to="footOn ? '#foot-states' : '#side-states'" v-if="(footOn || sideOn) && states.length">
+      <teleport defer :to="barOn ? '#foot-states' : '#side-states'" v-if="(barOn || sideOn) && states.length">
         <section class="panel states-panel">
           <h4>States</h4>
           <button v-for="s in states" :key="s.key" class="state" :class="{ on: tracker.states[s.key] }" :title="s.tip" @click="toggleState(s.key)">
@@ -694,6 +744,12 @@
 <!-- One option's card. The grid shows one per option; the This turn bar shows a copy per planned step (step set), assessed
      as the turn would stand by then. Its buttons call act(): in the grid with planning on, that plans the step; in the bar
      it does it. Everything else it reads from the app (see the card component in app.js). -->
+<!-- The roll highlight's reel (the roll-reel component): a number that tumbles while the roll is out, then slows and
+     lands (reel.js has the timing). -->
+<template id="roll-reel">
+  <span class="reel" :class="[phase, flash ? 'flash-' + flash : '']" aria-hidden="true"><span class="reel-num" :key="tick" :style="{ animationDuration: dur + 'ms', filter: blur ? 'blur(' + blur + 'px)' : 'none' }">{{ shown === null ? '–' : shown }}</span></span>
+</template>
+
 <template id="option-card">
   <!-- A spell as a row (Settings or the Spells heading's Rows button): name, save, range, damage, slots and the cast
        buttons on one line; the rules text opens under it. -->
@@ -744,7 +800,12 @@
       </span>
     </div>
     <p class="why third cl-third" v-if="prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
-    <ul class="reminders cl-rem" v-if="prefs.reminders && cardReminders(c).length">
+    <div class="rem-chips cl-rem" v-if="prefs.reminders && prefs.reminderChips && cardReminders(c).length">
+      <button type="button" v-for="r in cardReminders(c)" :key="r.kind + r.from" class="rem-chip" :class="[r.kind, { on: open['rem:' + c.o.id + ':' + r.from] }]" :aria-expanded="!!open['rem:' + c.o.id + ':' + r.from]"
+        @click.stop="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">{{ r.from }}<span class="rc-cost" v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
+      <p class="rem-text" v-for="r in cardReminders(c).filter((x) => open['rem:' + c.o.id + ':' + x.from])" :key="'t' + r.kind + r.from" :class="r.kind"><b>{{ r.from }}:</b> {{ r.text }}</p>
+    </div>
+    <ul class="reminders cl-rem" v-if="prefs.reminders && !prefs.reminderChips && cardReminders(c).length">
       <li v-for="r in cardReminders(c)" :key="r.kind + r.from" :class="r.kind">
         <template v-if="r.kind === 'related'">
           <button class="rlink" @click="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">See also {{ r.from }}<span v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
@@ -781,7 +842,12 @@
         :title="x.tip + (x.auto ? ' On ' + x.auto + '.' : '')" @click="toggleExtra(x)">{{ x.label }}</button>
     </div>
     <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o)"> &middot; <b>{{ spellDamage(c.o) }}</b></span></p>
-    <ul class="reminders" v-if="prefs.reminders && cardReminders(c).length">
+    <div class="rem-chips" v-if="prefs.reminders && prefs.reminderChips && cardReminders(c).length">
+      <button type="button" v-for="r in cardReminders(c)" :key="r.kind + r.from" class="rem-chip" :class="[r.kind, { on: open['rem:' + c.o.id + ':' + r.from] }]" :aria-expanded="!!open['rem:' + c.o.id + ':' + r.from]"
+        @click.stop="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">{{ r.from }}<span class="rc-cost" v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
+      <p class="rem-text" v-for="r in cardReminders(c).filter((x) => open['rem:' + c.o.id + ':' + x.from])" :key="'t' + r.kind + r.from" :class="r.kind"><b>{{ r.from }}:</b> {{ r.text }}</p>
+    </div>
+    <ul class="reminders" v-if="prefs.reminders && !prefs.reminderChips && cardReminders(c).length">
       <li v-for="r in cardReminders(c)" :key="r.kind + r.from" :class="r.kind">
         <template v-if="r.kind === 'related'">
           <button class="rlink" @click="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">See also {{ r.from }}<span v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
@@ -866,10 +932,11 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="src/character.js?v=035230f1"></script>
-<script src="src/options.js?v=0a1a9d64"></script>
+<script src="src/options.js?v=99cc38e5"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
-<script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=49ac3051"></script>
+<script src="src/owlbear.js?v=57ec3d7e"></script>
+<script src="src/reel.js?v=09042f15"></script>
+<script src="src/app.js?v=d40817ab"></script>
 </body>
 </html>

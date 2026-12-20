@@ -257,7 +257,8 @@ the header.
 - The panel shows "Dying 2: dead at 4 · Wounded 1" while any of it is on.
 
 **Hero points:** three pips under HP (you start with 1; click a pip to set how many you have). A check in the rolls has
-**Reroll (hero point)**: it rolls again (with Dice+ when on) and the second result counts. An attack's hit or miss is
+a **Hero Point** button (with a d20) on its title line, and the roll highlight has one for the check it shows: it rolls
+again (with Dice+ when on) and the second result counts. An attack's hit or miss is
 worked out again; a skill action's new result is applied, and the log says if the first result put something on
 that you should take off by hand. While dying, **Heroic Recovery** spends all of them: no longer dying, stable at 0
 HP, and wounded doesn't go up.
@@ -296,6 +297,11 @@ Below HP are your conditions, as the GM Aid's bars show them:
   first: the GM says which check fits, usually against DC 15. Escape has the same list, for Athletics or Acrobatics.
 - **★ Favorites**, after All, shows the cards you pinned, all in one section (each keeps its group's colour). Nothing
   is hidden there, blocked or not, so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
+- **Favorites as chips** (Settings, Your turn): your pinned cards sit along This turn's bottom left corner as names
+  with their action cost, the way Strike | Stride | Step sits in the right. Click one to add it to This turn (a spell
+  cast with 1 to 3 actions asks how many). Reactions stay in their column, and cards with no cost stay off. When there
+  are more than fit, arrows (and the mouse wheel) scroll them. The ★ at the start takes the place of the Favorites
+  tab: it shows their whole cards below, and back.
 - **Dimming:** a card dimmed from its menu fades and moves to the end of its section. Bring it back from its menu,
   or use "Bring back" beside the filters. End encounter brings them all back.
 - **3rd action**, after Favorites, lists good things to do with an action once your next Strike would only hit on a
@@ -346,14 +352,17 @@ beside a page means something on it is changed from the default.
 - **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
   columns, across the page); the Reactions column; **Strike | Stride | Step**, a quiet joined chip in This turn's
   bottom right corner that adds those three without finding their cards (Strike uses the weapon in your hand, and
-  asks which when you hold two); hand changes without spending actions. Switches that only matter with another one on
+  asks which when you hold two); **favorites as chips** (above); the **roll highlight** (below); hand changes without
+  spending actions. Switches that only matter with another one on
   (the ones that need the This turn bar, the portrait's strength, spells as rows) show only then.
 - **Hide niche actions** (Cards): Avert Gaze, Maneuver in Flight, Treat Poison, Conceal an Object, Point Out, Mount,
   Dismiss, High Jump and Drop Prone leave the cards. A search still finds them, and a favorite stays.
-- **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders; traits; rules text open on
+- **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders, and **reminders as chips**
+  (only the feats' names, below); traits; rules text open on
   every card; the **card style**: Full, Compact or Line (above); and sliders for the cards' **width**, **text size**
   and **padding** (↻ puts one back; the defaults, 360 px, 110% and 140%, are mid-slider).
-- **Layout:** where Hit points, Hands, States and Spells go: the **Side panel**, a **Bottom bar** fixed along the
+- **Layout:** where Hit points, Hands, States and Spells go: the **Side panel**; **Top**, the same bar as the bottom
+  one but in the page just above This turn (it scrolls with the page, and ▴ minimizes it the same way); a **Bottom bar** fixed along the
   bottom of the window (more width for the cards; your AC and saves move there too, beside your HP, and the
   conditions palette opens upwards over the cards; each hand is as wide as what it holds; ▾ in its top right
   corner minimizes it to one slim line of your HP (and how many conditions) and what is in each hand, handy on a
@@ -364,7 +373,8 @@ beside a page means something on it is changed from the default.
   The widths are saved.
 - **Portrait:** choose a picture of your character, and it shows faintly behind the page (as the GM Aid's background
   portrait), with a slider for how strongly. It's scaled down and kept in this browser, for that character.
-- **Owlbear Rodeo:** the link, your token, the turn border, rolling with Dice+ and who sees those rolls, and
+- **Owlbear Rodeo:** the link, your token, the turn border, rolling with Dice+ and who sees those rolls, **only my
+  turn's rolls in a fight** (below), and
   rolling the GM's creatures' saves (below).
 - **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
   (light).
@@ -387,6 +397,19 @@ beside a page means something on it is changed from the default.
   button.
 - Reminders are worked out each time from the character, so saved characters have them. Assurance needs the character
   imported again.
+- **Reminders as chips** (Settings, Cards): only the names show, as small chips under the card ("Titan Wrestler",
+  "Assurance (Athletics)", a See also's dashed). Click one for what it says, and again to fold it.
+
+**Roll highlight** (Settings, Your turn). A panel at the right of This turn (the Reactions column moves to its left)
+with your latest attack or check, big:
+- The number tumbles like a slot reel, blurred, while the roll is out (with Dice+, until Owlbear answers), then slows
+  over about a second and lands. It flashes green for a hit or success, gold for a critical, red for a miss; then the
+  result and the d20 show under its name, and **needs 9+** once the target's numbers are known.
+- The Strikes of one activity (Double Slice, Flurry of Blows) land side by side. Damage rolled after it tumbles under it
+  and lands with a white flash.
+- **Hero Point** in its corner rerolls the check it shows, and the reel tumbles again to the new total.
+- **Next:** at its foot, your next Strike with the multiple attack penalty as it stands ("Bladed Scarf +9 · needs 9+").
+- With reduced motion asked for in Windows or the browser, the numbers land at once.
 
 **Critical specialization.** On a critical hit with a Strike, the log adds the weapon group's effect: "Critical
 specialization (flail): The target is knocked prone."
@@ -478,6 +501,11 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   defenses for players' Bone Ledger") are the GM Aid's own numbers, its conditions already counted. Conditions the GM
   put on show dashed. Conditions you put on (a Trip's prone) count until the GM puts the same one on. Their HP shows
   unless the GM hides it. Creatures the GM hides, or hides from players, are not sent at all.
+- **Their numbers once the GM reveals them.** With the GM Aid's "Enemy numbers in players' Bone Ledger" on **Once I
+  reveal them**, a live creature's AC and saves show as "AC and saves not revealed yet" until the GM reveals that kind
+  of creature (after a Recall Knowledge check, say). Your rolls against it still say Hit or Miss, Success or Failure,
+  but not its AC or DC, cards say "its numbers aren't revealed yet" instead of what you need, the roll highlight leaves
+  out **needs**, and the GM rolls its saves. Every creature of that kind is revealed at once.
 - **Your HP is on your token.** Damage, healing and temporary HP typed in the Bone Ledger go onto your token's Stat
   Bubbles, and the GM's changes there come back (the log says "HP changed in Owlbear"). The first time the link sees
   your token, the token's HP is taken. Your token is the one named like your character; pick another in Settings.
@@ -500,6 +528,11 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   without a roll.
 - **Who sees your rolls:** the picker in the Rolls header (and in Settings): **Everyone sees**, **The GM and me**, or
   **Only me**. It's Dice+'s own choice, so Dice+ shows the roll only to them.
+- **My turn only** (on by default; the dice button beside **● Owlbear** at the top, and in Settings). While Owlbear's
+  turn order is running, rolls go to Dice+ only on your own turn, plus your reactions, saves, Perception and flat
+  checks (and the damage that follows them). Anything else, an attack tried out on someone else's turn say, is rolled
+  here, off the table, and its log entry says so. The button is tinted while it is holding rolls back. Outside a turn
+  order every roll goes, as before.
 - **Sending damage to the GM.** When the GM lets the GM Aid take damage from the Bone Ledger, a damage roll against a
   live creature has **Send N to Ogre** (a save spell's, once you pick its result: the damage for that result). The GM
   Aid works out the creature's resistances and weaknesses from the damage types and either applies it at once or asks

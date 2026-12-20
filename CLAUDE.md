@@ -116,7 +116,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, cardStyle, side, log, showText, hideBlocked,
   freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
   reactW, reactH, enemyBorder, favorites, cardWidth, cardFont, cardPad, panels, targetNumbers, portraitOpacity,
-  hiddenGear). `upgradePrefs` brings saved ones up to date (compact → cardStyle, side/footer → panels, the first
+  hiddenGear, favStrip, reminderChips, turnRollsOnly, rollHighlight). `upgradePrefs` brings saved ones up to date (compact → cardStyle, side/footer → panels, the first
   slider defaults → the new ones).
   reactColOn needs planTurn too. Options with `type: 'range'` (min, max, step, unit) are sliders; `defaultOf(key)`.
   The card sliders reach the CSS through `cardVars` (watched onto `<html>`): `--card-w` (grid minmax, plan step
@@ -325,6 +325,29 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - Turn order: `OB.turnInfo(tokens, myTokenId)` from Owlbear's Initiative Tracker metadata
     (`rodeo.owlbear.initiative-tracker/metadata`, which `roomTokens` also sends for unlinked tokens). app.js `turn`,
     `reactionTime` (reactions section first, `react-now`), `.turn-frame` (prefs.turnBorder), the tab title.
+- Favorites strip (prefs.favStrip, needs planTurn: `favStripOn`): `O.favoriteChips(cards, ids)` (pinned order, no
+  reactions or costless cards) in `.fav-strip` at This turn's bottom left; `favAct(c, n, ev)` (a `costs` spell opens
+  `favPick` over the chip, `favPickLeft`), arrows from `favScroll` (`favScrollCheck`, `watchFavRow` ResizeObserver,
+  `favWheel`). The ★ toggles `prefs.view` 'fav'; the Favorites tab hides while the strip is on.
+- Reminder chips (prefs.reminderChips): `.rem-chips` on full and line cards, opening `open['rem:' + id + ':' + from]`.
+- Layout 'top' (`topOn`, `barOn` = top or bottom): the same `footer.foot-bar` is a `<teleport defer :disabled="!topOn">`
+  to `#bar-top-wide` (above #turn-wide, when turnWide and planTurn) or `#bar-top-inline` (above #turn-inline), class
+  `top` (in flow). The panel teleports target `#foot-*` whenever barOn. `watchFoot`'s `_footSet` gives `--foot-h` 0 at
+  the top. The condition palette opens upwards only from `.foot-bar:not(.top)`.
+- My turn only (prefs.turnRollsOnly): `OB.rollsToTable(turn.state, on, ok)`; `withD20s(checks, done, opts)` and
+  `rollWith(label, run, flat, opts)` take `opts.ok` (reactions, rollStat, recovery, reaction Strikes; damage follows its
+  entry's `offTurnOk`, set in rollCheck as `!o || o.cost === 'reaction'`). Held rolls are made here with `keptHere()`'s
+  log note. `holdDice` tints the header's `.turn-only` chip.
+- Roll highlight (prefs.rollHighlight, `hlOn`): `hl` = { key, checks: [{ key, label, lo, hi, entryId, n, landed }],
+  damage: { label, lo, hi, total, n, landed } }. `withD20s` with `opts.hl` calls `hlBegin` (spinning reels while Dice+
+  rolls); `rollCheck` calls `hlLand(entry)` (fills a waiting reel, re-lands the same entry after a hero point, or
+  starts a set; `hlBatch` joins an activity's Strikes); `rollWith` with no flat is damage: `hlDamageBegin` (range from
+  dry runs) and `hlDamageLand`. `hlView` reads the log entries. The `roll-reel` component (`<template id="roll-reel">`)
+  runs `player/src/reel.js` (`BLReel`: landing, blurFor, between). Grid: `.turn-row.with-hl`, the panel in the last
+  column (`grid-column: -2 / -1`).
+- Revealed numbers: a live target carries `known` (OB.liveTargets: `tg.known !== false`; the GM Aid writes
+  `known: false` until the GM reveals that creature kind, bridge 17). `O.numbersHidden(t)`: rollCheck sets `dcHidden`
+  and no `needs`, targetLine/targetStat/tstats hide the numbers, gmRollsSave is true, rollSpecSave hides the bonus.
 - Layout: `.layout` columns come from the `layoutStyle` computed (`--cols`, prefs.sideW / logW, clamped by `WIDTHS`),
   with `.vsplit` dividers (startResize / nudgeWidth / resetWidth, as in the GM Aid). The Reactions column has its own
   `.vsplit.rsplit` (prefs.reactW, `--react-w` on .turn-row) and a bottom `.hsplit` (startResizeH / setReactH,

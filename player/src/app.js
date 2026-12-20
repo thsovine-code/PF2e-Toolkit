@@ -26,6 +26,8 @@
       return 0;
     } catch (e) { return 0; }
   }    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
+  const RL = window.BLReel;
+  let hlSeq = 0;                          // keys for the roll highlight's reels
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
   const STORE = 'bone-ledger.player.v1';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
@@ -100,13 +102,19 @@
    * quickMoves: Strike | Stride | Step, one joined chip at the bottom right of This turn. hideNiche: the actions few
    * characters need in a fight (NICHE_ACTIONS) left off the cards.
    * targetNumbers: the Targets panel shows each one's AC and saves. portraitOpacity (%): how strong the background
-   * portrait is (the picture itself is kept apart, under PORTRAIT_STORE). */
+   * portrait is (the picture itself is kept apart, under PORTRAIT_STORE). favStrip: the favorites as chips along the
+   * bottom left of This turn (instead of the Favorites tab). reminderChips: a card's reminders as the feats' names
+   * only, each opening what it says. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
+   * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
+   * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
+   * panels just above This turn. */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
-    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false };
+    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false,
+    favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false };
   /* Where the side panels go (Settings → Layout). */
-  const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
+  const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
   /** Saved settings brought up to date: the side panel and bottom bar switches became one choice (panels), and the card
    * sliders' first defaults (255 px, 100%, 100%), never moved, give way to the new ones. */
   function upgradePrefs(saved) {
@@ -161,6 +169,8 @@
       { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
       { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.', needs: 'planTurn' },
       { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), as one-line cards, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn' },
+      { key: 'favStrip', label: 'Favorites as chips under This turn', hint: 'Your pinned cards as names with their action cost, along its bottom left: click one to add it (spells with a choice of actions ask how many). Reactions stay in their column. Arrows show when there are more than fit. The ★ at the start opens the whole Favorites cards, in place of the Favorites tab.', needs: 'planTurn' },
+      { key: 'rollHighlight', label: 'Roll highlight', hint: 'Your latest attack or check, big, at the right of This turn (the Reactions column moves left of it): the number tumbles and lands, green for a hit, red for a miss, and the damage under it. What you need to hit shows once the GM has revealed the target\'s numbers.' },
       { key: 'quickMoves', label: 'Strike | Stride | Step under This turn', hint: 'One joined chip in its bottom right corner, to add the three commonest actions without finding their cards. Strike uses the weapon in your hand (it asks which when you hold two).', needs: 'planTurn' },
       { key: 'freeHands', label: 'Changing what\'s in your hands costs no actions' },
       { key: 'targetNumbers', label: 'Targets\' AC and saves', hint: 'Under each one in the Targets panel. Off: its AC button shows them.' }
@@ -174,6 +184,7 @@
       { key: 'hideNiche', label: 'Hide niche actions', hint: 'Avert Gaze, Maneuver in Flight, Treat Poison, Conceal an Object, Point Out, Mount, Dismiss, High Jump and Drop Prone. A search still finds them, and a favorite stays.' },
       { key: 'spellRows', label: 'Spells as rows, not cards', needs: 'spells' },
       { key: 'reminders', label: 'Reminders from my feats', hint: 'What your other feats say about a card, under it.' },
+      { key: 'reminderChips', label: 'Reminders as chips', hint: 'Only the feats\' names under a card ("Titan Wrestler", "Assurance (Athletics)"): click one to read what it says.', needs: 'reminders' },
       { key: 'traits', label: 'Traits' },
       { key: 'showText', label: 'Rules text open on every card' }
     ] },
@@ -184,7 +195,7 @@
     { key: 'portrait', icon: '▣', label: 'Portrait', options: [
       { key: 'portraitOpacity', type: 'range', needs: 'portrait', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
     ] },
-    { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'targetSaves'], options: [] }
+    { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'turnRollsOnly', 'targetSaves'], options: [] }
   ];
   /* Damage types as a Strike's line card writes them: "2d8+7s". */
   const DMG_SHORT = { slashing: 's', piercing: 'p', bludgeoning: 'b' };
@@ -222,6 +233,12 @@
         portraits: readPortraits(),   // { character id: data: URL }: the background portraits (Settings, Portrait)
         condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
         quickPick: false,      // the Strike | Stride | Step chip's list of Strikes, while open
+        favPick: null,         // the favorite chip whose action count is being picked (a spell cast with 1 to 3)
+        favPickLeft: 0,        // ...and where its list opens (px from the strip's left)
+        favScroll: { l: false, r: false },   // whether the favorites strip has more to its left or right
+        // The roll highlight: { key, checks: [slot], damage: slot | null }. A check slot is { key, label, lo, hi, entryId
+        // (its log entry; null while the dice are out), n (raised to land it again), landed }; the damage slot has total.
+        hl: null,
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
         search: '',
@@ -350,6 +367,46 @@
       /** Where Hit points, Hands, States and Spells are: the side panel, or the bar along the bottom (or neither). */
       sideOn() { return this.prefs.panels === 'side'; },
       footOn() { return this.prefs.panels === 'bottom'; },
+      /** The bar's panels just above This turn (Settings → Layout: Top). barOn: in the bar, at the top or the bottom. */
+      topOn() { return this.prefs.panels === 'top'; },
+      barOn() { return this.footOn || this.topOn; },
+      /** Whether rolls are being kept off the table now: "My turn only" on, and someone else's turn in Owlbear. */
+      holdDice() { return !!(this.diceOn && !OB.rollsToTable(this.turn.state, this.prefs.turnRollsOnly, false)); },
+      /** The favorites strip under This turn (Settings: Your turn), and its chips (O.favoriteChips), as the grid shows them. */
+      favStripOn() { return !!(this.prefs.favStrip && this.prefs.planTurn); },
+      favChips() { return this.favStripOn && this.character ? O.favoriteChips(this.cards, (this.prefs.favorites || {})[this.activeId]) : []; },
+      favPicked() { return this.favPick ? this.favChips.find((c) => c.o.id === this.favPick) || null : null; },
+      /* ---------- The roll highlight ---------- */
+      hlOn() { return !!(this.prefs.rollHighlight && this.character); },
+      /** The highlight as it shows: each reel's number (null while it spins), its colour and the line under it. */
+      hlView() {
+        const h = this.hl;
+        if (!h) return null;
+        const entry = (id) => (id === null ? null : this.log.find((x) => x.id === id) || null);
+        const checks = h.checks.map((s) => {
+          const e = entry(s.entryId), bits = [];
+          if (e && e.natural) bits.push('d20 ' + e.natural);
+          if (e && e.needs) bits.push('needs ' + (e.needs >= 21 ? 'a 20' : e.needs + '+'));
+          else if (e && e.dcHidden && e.targetName) bits.push('vs ' + e.targetName);
+          return { slot: s, key: s.key, label: s.label, lo: s.lo, hi: s.hi, n: s.n, entry: e, total: e ? e.total : null,
+            tone: e ? this.hlTone(e.degree) : 'plain', result: e ? ((e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '') : '', note: bits.join(' · ') };
+        });
+        return { key: h.key, checks, damage: h.damage };
+      },
+      /** The check in the highlight a hero point could reroll, once it has landed. */
+      hlHeroEntry() {
+        const c = this.hlView && this.hlView.checks[0], e = c && c.entry;
+        return e && c.slot.landed && e.check && !e.rerolled && e.natural && this.heroPoints > 0 ? e : null;
+      },
+      /** The next Strike, under the highlight: "Longsword +11 · needs 7+" (needs once the target's numbers are known). */
+      hlNext() {
+        const c = this.quickMoves && this.quickMoves.strikes[0];
+        if (!c || !c.view.roll) return '';
+        const b = c.view.roll.bonus, typed = this.manualDc();
+        const d = typed ? { dc: typed } : this.target && !O.numbersHidden(this.target) ? O.targetDc(this.target, 'ac') : null;
+        const n = d ? O.needed(b, d.dc).hit : null;
+        return c.o.name + ' ' + this.signed(b) + (n ? ' · needs ' + (n >= 21 ? 'a 20' : n + '+') : '');
+      },
       /** Several attacks made: the Third action tab stands out. */
       thirdHot() { return !!(this.tracker && this.tracker.turn.attacks >= 2); },
       /** The Hands panel's list, less what was hidden from it (right-click), which still shows while it is in hand. */
@@ -648,7 +705,11 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.linkSynced = {}; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.linkSynced = {}; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
+      'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
+      /* Chips added or taken off: whether the strip's arrows are needed. */
+      favChips() { this.$nextTick(() => this.favScrollCheck()); },
       /* HP changed here (typed, a new day, undo): onto your token, unless it is what the token already holds. */
       hpSignature(sig) {
         if (!sig || !this.linker) return;
@@ -663,7 +724,8 @@
       this.rebuildOld();
       this.startLink();
       this.watchFoot();
-      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; });
+      this.watchFavRow();
+      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; });
       // the palette and a card's menu float where they were opened: a scroll elsewhere (or a resize) closes them
       const shut = (e) => {
         if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null;
@@ -672,13 +734,13 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; }
+        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
     },
     /* The bottom bar comes and goes with the character: its height is watched again when it does. */
-    updated() { this.watchFoot(); },
+    updated() { this.watchFoot(); this.watchFavRow(); },
     methods: {
       sectionOf,
       /** Whether a section's tab shows: it has cards, and Exploration only outside a live encounter. */
@@ -924,6 +986,48 @@
         const list = this.quickMoves ? this.quickMoves.strikes : [];
         if (list.length === 1) this.act(list[0]); else this.quickPick = !this.quickPick;
       },
+      /* ---------- The favorites strip under This turn ---------- */
+      /** A chip: plans the card (or does it, as its card's button would); a spell cast with 1 to 3 actions asks how many. */
+      favAct(c, n, ev) {
+        if (n === undefined && c.o.costs && c.o.costs.length > 1) {
+          // the list opens over the chip clicked
+          const strip = ev && ev.currentTarget.closest('.fav-strip');
+          this.favPickLeft = strip ? Math.max(0, ev.currentTarget.getBoundingClientRect().left - strip.getBoundingClientRect().left) : 0;
+          this.favPick = this.favPick === c.o.id ? null : c.o.id;
+          return;
+        }
+        this.favPick = null;
+        this.act(c, n !== undefined ? n : c.o.costs ? c.o.costs[0] : undefined);
+      },
+      favCost(o) { return o.costs && o.costs.length > 1 ? this.glyph(o.costs[0]) + '–' + this.glyph(o.costs[o.costs.length - 1]) : this.glyph(o.costs ? o.costs[0] : o.cost); },
+      favTitle(c) {
+        const v = c.view;
+        return c.o.name + ': ' + (this.plansIt(c.o) ? 'add it to This turn' : 'use it now') + (v.status === 'blocked' ? '. Blocked: ' + v.reasons.join(' ') : v.status === 'check' ? '. Check: ' + v.checks.join(' ') : '');
+      },
+      scrollFavs(dir) { const el = this.$refs.favRow; if (el) el.scrollBy({ left: dir * Math.max(80, el.clientWidth * 0.7), behavior: 'smooth' }); },
+      /** A mouse wheel over the strip scrolls it sideways. */
+      favWheel(ev) {
+        const el = this.$refs.favRow;
+        if (!el || Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || el.scrollWidth <= el.clientWidth) return;
+        ev.preventDefault();
+        el.scrollLeft += ev.deltaY;
+      },
+      favScrollCheck() {
+        const el = this.$refs.favRow || null;
+        const l = !!el && el.scrollLeft > 2, r = !!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+        if (l !== this.favScroll.l || r !== this.favScroll.r) this.favScroll = { l, r };
+      },
+      /** The strip's size is watched (as the bottom bar's is), so the arrows come and go as the window changes. */
+      watchFavRow() {
+        const el = this.$refs.favRow || null;
+        if (el === this._favEl || typeof ResizeObserver === 'undefined') return;
+        if (this._favRO) this._favRO.disconnect();
+        this._favEl = el;
+        if (!el) { this.favScrollCheck(); return; }
+        this._favRO = new ResizeObserver(() => this.favScrollCheck());
+        this._favRO.observe(el);
+        this.favScrollCheck();
+      },
       quickTitle(c, what) { return c ? (this.plansIt(c.o) ? 'Add ' + what + ' to This turn' : what + ' now') + (this.moveSpeed(c.o) ? ' (' + this.moveSpeed(c.o) + ')' : '') : ''; },
       /** Whether a Settings switch matters now: one that needs another on (needs), a portrait or spells. */
       optShown(o) {
@@ -969,7 +1073,9 @@
         if (el === this._footEl || typeof ResizeObserver === 'undefined') return;
         if (this._footRO) this._footRO.disconnect();
         this._footEl = el;
-        const set = () => document.documentElement.style.setProperty('--foot-h', (el && el.offsetHeight) + 'px');
+        // at the top the bar is part of the page, so nothing needs room left for it
+        const set = () => document.documentElement.style.setProperty('--foot-h', (el && !this.topOn ? el.offsetHeight : 0) + 'px');
+        this._footSet = set;
         if (!el) { document.documentElement.style.setProperty('--foot-h', '0px'); return; }
         this._footRO = new ResizeObserver(set);
         this._footRO.observe(el);
@@ -1186,11 +1292,11 @@
         if (av && av.strikes.length) {
           const n = av.strikes.length;
           const checks = av.strikes.map((s) => ({ label: o.name + ': ' + s.weapon.name + (n > 1 ? ' ' + (s.i + 1) : ''), bonus: s.bonus, twice: av.activity.rollTwice }));
-          this.withD20s(checks, (pre) => this.useActivity(card, av, actions, opts, pre));
+          this.withD20s(checks, (pre) => this.useActivity(card, av, actions, opts, pre), { ok: o.cost === 'reaction', hl: true });
           return;
         }
         const view = card.view.roll, fixed = opts && opts.fixed;
-        this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]));
+        this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
       },
       useNow(card, view, actions, opts, pre) {
         const o = card.o;
@@ -1223,7 +1329,7 @@
           const save = O.saveResults(o);
           if (save) {
             const damage = O.spellEntries(o, castRank);
-            Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null });
+            Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
             // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
             if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
           }
@@ -1258,7 +1364,7 @@
       /** A spell attack's damage from its log entry, doubled on a critical hit. */
       spellAttackDamage(e, crit) {
         const entries = e.damage;
-        return this.rollWith(e.title + (crit ? ' crit ×2' : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng)).then((r) => {
+        return this.rollWith(e.title + (crit ? ' crit ×2' : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng), undefined, { ok: e.offTurnOk }).then((r) => {
           this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType });
         });
       },
@@ -1267,7 +1373,7 @@
       rollSaveDamage(e) {
         const entries = e.damage, sv = e.save;
         const label = e.title + ' · ' + (sv.dc ? 'DC ' + sv.dc + ' ' : '') + this.cap(sv.statistic) + (sv.basic ? ' (basic)' : '');
-        return this.rollWith(label, (rng) => O.rollSpellDamage(entries, false, Dice, rng)).then((r) => {
+        return this.rollWith(label, (rng) => O.rollSpellDamage(entries, false, Dice, rng), undefined, { ok: e.offTurnOk }).then((r) => {
           e.rolled = { total: r.total, text: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), persistent: r.persistent, byType: r.byType };
           e.save.results.forEach((res) => { res.after = O.damageAfterSave(r, res, e.save.onSuccess); });
         });
@@ -1294,7 +1400,7 @@
       rollOnly(card) {
         const view = card.view.roll;
         if (!view) return;
-        this.withD20s([{ label: this.checkLabel(card.o, view), bonus: view.bonus }], (pre) => this.rollOnlyNow(card, view, pre && pre[0]));
+        this.withD20s([{ label: this.checkLabel(card.o, view), bonus: view.bonus }], (pre) => this.rollOnlyNow(card, view, pre && pre[0]), { ok: card.o.cost === 'reaction', hl: true });
       },
       rollOnlyNow(card, view, pre) {
         const e = this.rollCheck(card.o.name, view, card.o, true, null, false, pre);
@@ -1326,7 +1432,7 @@
       },
       rollOutcomeDamage(e) {
         const d = e.outcome.damage;
-        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng)).then((r) => {
+        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng), undefined, { ok: e.offTurnOk }).then((r) => {
           this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }] });
         });
       },
@@ -1399,12 +1505,12 @@
       /** A Strike off your turn, from the Reactions column: spends your reaction and rolls with no multiple attack penalty,
        * or with a readied Strike's. */
       rollOffTurn(s, readied) {
-        this.withD20s([{ label: s.o.name + (readied ? ' readied Strike' : ' reaction Strike'), bonus: s.roll.bonus }], (pre) => this.rollOffTurnNow(s, readied, pre && pre[0]));
+        this.withD20s([{ label: s.o.name + (readied ? ' readied Strike' : ' reaction Strike'), bonus: s.roll.bonus }], (pre) => this.rollOffTurnNow(s, readied, pre && pre[0]), { ok: true, hl: true });
       },
       rollOffTurnNow(s, readied, pre) {
         const o = s.o;
         const e = this.rollCheck(o.name + (readied ? ' (readied Strike)' : ' (reaction)'), s.roll, o, false, null, false, pre);
-        Object.assign(e, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true });
+        Object.assign(e, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true, offTurnOk: true });
         if (e.degree) this.attackResult(e, o, e.degree);
         const tr = JSON.parse(JSON.stringify(this.tracker));
         tr.turn.reactionUsed = true;
@@ -1460,7 +1566,7 @@
         const below = window.innerHeight - btn.bottom - 8, above = btn.top - 12;
         // below if it fits there, else above if it fits there, else the roomier side (it scrolls); from the bottom bar,
         // always above, over the cards
-        const up = !!ev.currentTarget.closest('.foot-bar');
+        const up = !!ev.currentTarget.closest('.foot-bar:not(.top)');
         this.condPalette = !up && (below >= tall || (above < tall && below >= above))
           ? { left: left + 'px', width: width + 'px', top: btn.bottom + 4 + 'px', maxHeight: below - 4 + 'px' }
           : { left: left + 'px', width: width + 'px', bottom: window.innerHeight - btn.top + 4 + 'px', maxHeight: btn.top - 12 + 'px' };
@@ -1555,7 +1661,7 @@
         const d = this.dying;
         if (!(d > 0)) return;
         const dc = R.recoveryDc(d);
-        this.withD20s([{ label: 'Recovery check (DC ' + dc + ')', bonus: 0 }], (pre) => {
+        this.withD20s([{ label: 'Recovery check (DC ' + dc + ')', bonus: 0 }], (pre) => {   // (a flat check: always to the table)
           const natural = pre ? pre[0].dice[0] : Dice.d20();
           const degree = R.degreeOfSuccess(natural, dc, natural);
           const r = O.recover(this.tracker.conditions, degree);
@@ -1565,7 +1671,7 @@
           this.setTracker(tr);
           this.addLog({ title: 'Recovery check', sub: 'Flat check d20 ' + natural + ' vs DC ' + dc + (pre && pre[0].dicePlus ? ' · Dice+' : '') + ' · ' + r.notes.join(' '), total: natural, natural, degree, degreeLabel: DEGREE_LABEL[degree], dc });
           if (r.dead) this.flash(this.character.name + ' has died.');
-        });
+        }, { ok: true });
       },
       /** Hero points: the pips in the Hit points panel (click one to have that many; the lit last one again for one fewer). */
       setHeroPoints(n) {
@@ -1598,6 +1704,7 @@
           Object.assign(e, { rerolled: true, natural, total, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '',
             rerollNote: 'Hero point reroll: d20 ' + natural + ' ' + this.signed(e.check.bonus) + (pre && pre[0].dicePlus ? ' · Dice+' : '') + ' (first roll ' + was.total + ', d20 ' + was.natural + ')' });
           if (e.saveStat) this.applySaveUps(e);     // Evasion and the like on the new result
+          this.hlLand(e);                           // the highlight's reel tumbles again to the new total
           this.setHeroPoints(this.heroPoints - 1);
           if (!degree) { e.outcome = null; return; }                  // no DC: the GM says how it went, as before
           if (was.degree === degree) return;
@@ -1614,7 +1721,7 @@
             if (tr && tr !== this.tracker) this.setTracker(tr);
             if (firstPut) e.rerollNote += '. What the first result put on (' + was.outcome.applied.concat(was.outcome.onTarget).join(', ') + ') stays: take it off by hand if it shouldn\'t.';
           }
-        });
+        }, { ok: e.offTurnOk, hl: true });
       },
       /** The temp box beside the hit points: the number typed becomes your temporary HP (0 clears them). */
       applyTemp() {
@@ -1752,7 +1859,7 @@
         this.withD20s([{ label: title, bonus }], (pre) => {
           const e = this.rollCheck(title, { bonus, mods: [], skill: null }, null, false, null, false, pre && pre[0]);
           if (s !== 'perception') { e.saveStat = s; this.applySaveUps(e); }
-        });
+        }, { ok: true, hl: true });
       },
       /** A save chip's line about the features that change its result, for its tooltip: '' when there are none. */
       saveUpTip(stat) {
@@ -1791,13 +1898,20 @@
         const mods = roll.mods.filter((m) => m.applied).map((m) => m.label + ' ' + this.signed(m.value)).join(', ');
         const how = fixed ? 'Assurance: ' + fixed + ', no roll and no other bonuses or penalties'
           : (pair ? 'd20 ' + pair[0] + ' and ' + pair[1] + ', the higher ' + natural : 'd20 ' + natural) + ' ' + this.signed(roll.bonus) + (mods ? ' (' + mods + ')' : '');
+        // A live creature whose GM hasn't revealed its numbers: the result shows, its AC or DC doesn't (nor what was needed).
+        const hidden = !!degree && !this.manualDc() && O.numbersHidden(this.target);
         const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (pre && pre.dicePlus && !fixed ? ' · Dice+' : '') + (rollOnly ? ' · not spent' : ''),
           total, natural, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '', dc: degree ? dc : null, strikeId: o && o.strike ? o.id : null,
-          vsText: degree && against.label ? (against.name + ' ' + against.label) : '',
+          vsText: degree && against.label ? (against.name + ' ' + against.label) : '', dcHidden: hidden,
+          needs: degree && !fixed && !hidden ? O.needed(roll.bonus, dc).hit : null,
+          // saves, Perception and reactions are rolled on the others' turns anyway: they (and their damage) go to Owlbear then too
+          offTurnOk: !o || o.cost === 'reaction',
           check: fixed ? null : { bonus: roll.bonus, label: o ? this.checkLabel(o, roll) : title } };
         // Rolled with a target picked: what the result does is put on that target.
-        if (this.target && !this.manualDc() && !rollOnly) Object.assign(entry, { targetId: this.target.id, targetName: this.target.name });
-        return this.addLog(entry);
+        if (this.target && !this.manualDc() && (!rollOnly || hidden)) Object.assign(entry, { targetId: rollOnly ? null : this.target.id, targetName: this.target.name });
+        const e = this.addLog(entry);
+        this.hlLand(e);
+        return e;
       },
 
       /* ---------- Targets ---------- */
@@ -1816,6 +1930,7 @@
         const av = this.actView(c);
         const o = av && av.strikes.length ? av.strikes[0].weapon : c.o;
         const bonus = av && av.strikes.length ? av.strikes[0].bonus : c.view.roll ? c.view.roll.bonus : null;
+        if (O.numbersHidden(this.target)) return bonus === null ? '' : 'vs ' + this.target.name + ': its numbers aren\'t revealed yet';
         const d = O.targetDc(this.target, O.vsOf(o));
         if (!d || bonus === null) return '';
         const n = O.needed(bonus, d.dc), at = (x) => (x >= 21 ? 'only a 20' : x + '+');
@@ -1825,11 +1940,13 @@
       },
       /** A target's number in its panel: { text, lowered, tip }. */
       targetStat(t, s) {
+        if (O.numbersHidden(t)) return { text: s.label + ' ?', lowered: false, tip: 'The GM hasn\'t revealed it yet' };
         if (t[s.key] === null || t[s.key] === undefined) return { text: s.label + ' ?', lowered: false, tip: 'Not known yet: edit the target to add it' };
         if (s.key === 'ac') { const d = O.targetDc(t, 'ac'); return { text: 'AC ' + d.dc, lowered: d.dc !== d.base, tip: d.mods.map((m) => m.label + ' ' + this.signed(m.value)).join(', ') || 'AC ' + d.base }; }
         const sv = O.targetSave(t, s.key) || { bonus: t[s.key], mods: [] };
         return { text: s.label + ' ' + this.signed(sv.bonus), lowered: sv.bonus !== t[s.key], tip: (sv.mods.map((m) => m.label + ' ' + this.signed(m.value)).join(', ') || s.label + ' ' + this.signed(t[s.key])) + ' · DC ' + (10 + sv.bonus) };
       },
+      numbersHidden(t) { return O.numbersHidden(t); },
       openTargetForm(t) {
         this.targetForm = t ? Object.assign({}, t) : { name: 'Enemy ' + (this.targets.length + 1), ac: '', fortitude: '', reflex: '', will: '', perception: '', maxHp: '' };
       },
@@ -1907,7 +2024,8 @@
         const t = this.specTarget(e), fx = this.specEffect(e), sv = t && fx && O.targetSave(t, fx.save);
         if (!sv || !fx.dc) return;
         const natural = Dice.d20(), total = natural + sv.bonus, degree = R.degreeOfSuccess(total, fx.dc, natural);
-        const roll = t.name + ' rolled ' + total + ' (d20 ' + natural + ' ' + this.signed(sv.bonus) + ') vs DC ' + fx.dc + ': ' + DEGREE_LABEL[degree];
+        // (its save modifier stays unsaid while the GM hasn't revealed its numbers)
+        const roll = t.name + ' rolled ' + (O.numbersHidden(t) ? 'its save' : total + ' (d20 ' + natural + ' ' + this.signed(sv.bonus) + ')') + ' vs DC ' + fx.dc + ': ' + DEGREE_LABEL[degree];
         this.applySpec(e, degree, roll);
       },
       applySpec(e, saveDegree, roll) {
@@ -1920,16 +2038,16 @@
       /** A save spell's log entry against a live creature whose save the GM rolls (the setting is off), not yet told. */
       gmRollsSave(e) {
         const t = this.targets.find((x) => x.id === e.targetId) || null;
-        return !!(t && t.live && !this.prefs.targetSaves && !e.targetRoll && this.target && this.target.id === t.id);
+        return !!(t && t.live && (!this.prefs.targetSaves || O.numbersHidden(t)) && !e.targetRoll && this.target && this.target.id === t.id);
       },
       saveRowFor(e) { return e.targetRoll ? e.save.results.find((r) => r.degree === e.targetRoll.degree) : null; },
       /** Damage for a Strike: its damage now (from the card), or as it was at the attack (entries, from the log). */
-      rollStrikeDamage(o, crit, entries) {
+      rollStrikeDamage(o, crit, entries, ok) {
         const target = R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType });
         const res = R.resolveModifiers(R.conditionModifiers(this.conditionMods, target));
         const list = entries || this.strikeViews[o.id].damage;
         const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, rng, dice: Dice });
-        return this.rollWith(o.name + (crit ? ' crit ×2' : ' damage'), run).then((out) => {
+        return this.rollWith(o.name + (crit ? ' crit ×2' : ' damage'), run, undefined, { ok }).then((out) => {
           const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
           this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType });
         });
@@ -1938,11 +2056,16 @@
        * needs, the companion has Dice+ roll them in Owlbear (titled label, for the table), and run is played again with
        * those dice (checked first). Whatever goes wrong, the roll still happens here, and says why. Returns a promise of
        * run's result, marked dicePlus when the dice came from Dice+. */
-      rollWith(label, run, flat) {
-        if (!this.diceOn) return Promise.resolve(run());
+      /* opts.ok: a roll that goes to the table even on someone else's turn (rollsToTable). A damage roll (no flat given)
+       * also tumbles in the roll highlight, landing when its dice are known. */
+      rollWith(label, run, flat, opts) {
+        const dmg = flat === undefined ? this.hlDamageBegin(label, run) : null;
+        const land = (r) => { if (dmg) this.hlDamageLand(dmg, r); return r; };
+        if (!this.diceOn) return Promise.resolve(run()).then(land);
+        if (!this.toTable(opts)) { this.keptHere(); return Promise.resolve(run()).then(land); }
         const sides = RD.sidesOf(run);
         const notation = RD.notation(sides, flat === undefined ? flatOfRun(run, sides) : flat || 0);
-        if (!notation) return Promise.resolve(run());
+        if (!notation) return Promise.resolve(run()).then(land);
         const id = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         return new Promise((resolve) => {
           let timer = null;
@@ -1968,16 +2091,24 @@
           this.rolling = rollWaits.size;
           restart();
           if (!this.linker.send({ type: 'roll', id, notation, rollAs: RD.label('', label), target: this.prefs.diceShow })) finish({ error: 'The link to Owlbear is down.' });
-        });
+        }).then(land);
       },
+      /** Whether a roll goes to Dice+ now, with "My turn only" (OB.rollsToTable). */
+      toTable(opts) { return OB.rollsToTable(this.turn.state, this.prefs.turnRollsOnly, opts && opts.ok); },
+      /** A roll kept off the table: its log entry says so (as a Dice+ fallback's does). */
+      keptHere() { this.diceMiss = { text: 'not your turn in Owlbear, so it stayed off the table (My turn only)', at: Date.now() }; },
       /* The d20s for checks [{ label, bonus, twice }], rolled one after another by Dice+ (shown as "1d20+7", titled
        * label), then done(pre): pre[i] = { dice: [d20] (two with twice), dicePlus }. With Dice+ off, done(null) at once
        * and rollCheck rolls them itself. One check at a time while Dice+ rolls, so a second click doesn't spend twice. */
-      withD20s(checks, done) {
+      /* opts.ok: to the table off your turn too (reactions, saves, flat checks); opts.hl: the roll highlight spins for
+       * them while Dice+ rolls (the log entries land them). */
+      withD20s(checks, done, opts) {
         if (!checks.length || !this.diceOn) { done(null); return; }
+        if (!this.toTable(opts)) { this.keptHere(); done(null); return; }
         if (this.checkWait) { this.flash('Still waiting for your last roll in Owlbear.'); return; }
         this.checkWait = true;
-        const one = (c, label) => this.rollWith(label, (rng) => [Dice.d20(rng)], c.bonus);
+        if (opts && opts.hl) this.hlBegin(checks);
+        const one = (c, label) => this.rollWith(label, (rng) => [Dice.d20(rng)], c.bonus, { ok: true });
         (async () => {
           const pre = [];
           for (const c of checks) {
@@ -1988,8 +2119,59 @@
             pre.push({ dice, dicePlus });
           }
           return pre;
-        })().then((pre) => { this.checkWait = false; done(pre); }, (err) => { this.checkWait = false; console.error(err); this.flash('The roll went wrong: ' + err.message); });
+        })().then((pre) => { this.checkWait = false; done(pre); this.hlCancel(); }, (err) => { this.checkWait = false; this.hlCancel(); console.error(err); this.flash('The roll went wrong: ' + err.message); });
       },
+
+      /* ---------- The roll highlight (Settings: Your turn) ----------
+       * Checks: hlBegin puts spinning reels up while Dice+ rolls; each log entry rollCheck makes lands the next one
+       * (or, rolled here, puts up a new set: the Strikes of one activity land together). Damage: rollWith begins and
+       * lands it. The reel component does the tumbling (reel.js). */
+      hlSlot(label, bonus, entryId, total) {
+        const [lo, hi] = Number.isFinite(bonus) ? RL.checkRange(bonus) : [total, total];
+        return { key: ++hlSeq, label, lo, hi, entryId, n: 0, landed: false };
+      },
+      hlBegin(checks) {
+        if (!this.hlOn) return;
+        this.hl = { key: ++hlSeq, checks: checks.map((c) => this.hlSlot(c.label, c.bonus, null)), damage: null };
+        this.hlBatch();
+      },
+      /** A check's log entry: it lands the reel waiting for it, tumbles again if it is up already (a hero point), or
+       * starts a new set (joined by the others rolled in the same moment). */
+      hlLand(e) {
+        if (!this.hlOn || !e) return;
+        const h = this.hl;
+        const slot = h && (h.checks.find((s) => s.entryId === null) || h.checks.find((s) => s.entryId === e.id));
+        if (slot) { slot.entryId = e.id; slot.n++; slot.landed = false; return; }
+        const s = this.hlSlot(e.check ? e.check.label : e.title, e.check ? e.check.bonus : null, e.id, e.total);
+        s.n = 1;
+        if (h && this._hlBatch) h.checks.push(s);
+        else this.hl = { key: ++hlSeq, checks: [s], damage: null };
+        this.hlBatch();
+      },
+      hlBatch() {
+        this._hlBatch = true;
+        clearTimeout(this._hlBatchT);
+        this._hlBatchT = setTimeout(() => { this._hlBatch = false; }, 0);
+      },
+      /** Reels still spinning once the rolls are done (no log entry came: a roll that went wrong) come down. */
+      hlCancel() {
+        const h = this.hl;
+        if (!h || !h.checks.some((s) => s.entryId === null)) return;
+        h.checks = h.checks.filter((s) => s.entryId !== null);
+        if (!h.checks.length && !h.damage) this.hl = null;
+      },
+      /** A damage roll begins: its reel spins between the least and the most the dice can give. Returns the slot. */
+      hlDamageBegin(label, run) {
+        if (!this.hlOn) return null;
+        let lo = 1, hi = 12;
+        try { const a = run(() => 1), b = run((n) => n); if (Number.isFinite(a.total) && Number.isFinite(b.total)) { lo = a.total; hi = b.total; } } catch (e) { /* a roll that can't be dry-run: a plain range */ }
+        const slot = { key: ++hlSeq, label, lo, hi, total: null, n: 0, landed: false };
+        if (!this.hl) this.hl = { key: ++hlSeq, checks: [], damage: slot };
+        else this.hl.damage = slot;
+        return this.hl.damage;
+      },
+      hlDamageLand(slot, r) { if (slot && r && Number.isFinite(r.total)) { slot.total = r.total; slot.n++; } },
+      hlTone(degree) { return { criticalSuccess: 'crit', success: 'hit', failure: 'miss', criticalFailure: 'fumble' }[degree] || 'plain'; },
       /** What Dice+ shows beside your name for a check: "Longsword attack", "Trip (Athletics)", "Reflex". */
       checkLabel(o, roll) {
         const attack = o.strike || O.isSpellAttack(o);
@@ -2021,7 +2203,7 @@
       /** Damage or Crit on an attack in the log: the damage the Strike had when it was made. */
       damageFromLog(e, crit) {
         const o = this.character && this.character.options.find((x) => x.id === e.strikeId);
-        if (o) this.rollStrikeDamage(o, crit, e.damage);
+        if (o) this.rollStrikeDamage(o, crit, e.damage, e.offTurnOk);
       },
       toggleExtra(x) {
         if (x.auto) { this.flash(x.label.replace(/ \+.*$/, '') + ' is on ' + x.auto + ': it follows the state, not a switch.'); return; }
@@ -2099,6 +2281,51 @@
       act(actions, opts) { this.$root.act(this.c, actions, opts, this.step); },
       actTitle(t) { return this.planning ? 'Add it to This turn' : t; }
     })
+  });
+  /* The roll highlight's reel: while value is null (the dice are out) a blurred number tumbles at full speed; once it is
+   * known the reel slows for about a second (RL.landing) and lands on it, with a flash in its tone (hit, miss, crit,
+   * fumble, dmg). run: raised to land it again (a hero point's reroll). With reduced motion asked for, it lands at once. */
+  const REDUCED = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  app.component('roll-reel', {
+    template: '#roll-reel',
+    props: { value: { type: Number, default: null }, lo: { type: Number, default: 1 }, hi: { type: Number, default: 20 }, tone: { type: String, default: 'plain' }, run: { type: Number, default: 0 } },
+    emits: ['landed'],
+    data() { return { shown: null, tick: 0, dur: RL.SPIN_MS, blur: 0, phase: 'spin', flash: '' }; },
+    watch: { run() { this.go(); } },
+    mounted() { this.go(); },
+    beforeUnmount() { this.stop(); },
+    methods: {
+      stop() { clearTimeout(this.timer); clearTimeout(this.flashTimer); },
+      show(n, d) { this.shown = n; this.dur = d; this.blur = RL.blurFor(d); this.tick++; },
+      go() {
+        this.stop();
+        this.flash = '';
+        if (this.value === null || this.value === undefined) { this.phase = 'spin'; this.spin(); return; }
+        if (REDUCED && REDUCED.matches) { this.land(); return; }
+        this.phase = 'slow';
+        const steps = RL.landing(RL.LAND_MS);
+        let i = 0;
+        const next = () => {
+          if (i >= steps.length - 1) { this.land(); return; }
+          const d = steps[i++];
+          this.show(RL.between(this.lo, this.hi, this.shown), d);
+          this.timer = setTimeout(next, d);
+        };
+        next();
+      },
+      spin() {
+        this.show(RL.between(this.lo, this.hi, this.shown), RL.SPIN_MS);
+        this.timer = setTimeout(() => this.spin(), RL.SPIN_MS);
+      },
+      land() {
+        this.phase = 'done';
+        this.show(this.value, RL.SLOW_MS);
+        this.blur = 0;
+        this.flash = this.tone;
+        this.flashTimer = setTimeout(() => { this.flash = ''; }, 900);
+        this.$emit('landed');
+      }
+    }
   });
   app.mount('#app');
 })();

@@ -992,3 +992,10 @@ test('Escape: Athletics or Acrobatics, the better one first', () => {
   assert.ok(C.skillBonus(ch, choices[0]) >= C.skillBonus(ch, choices[1]));
   assert.deepStrictEqual(O.skillChoices(opt(ch, 'Trip'), ch), [], 'no choice on a plain skill action');
 });
+
+test('favorite chips: the pinned cards with a cost, in the order pinned, reactions and costless cards left out', () => {
+  const card = (id, cost, costs) => ({ o: { id, name: id, cost, costs }, view: { status: 'ready' } });
+  const cards = [card('a', 1), card('b', 'reaction'), card('c', 2), card('d', null), card('e', null, [1, 2, 3]), card('f', 'free'), card('g', 1)];
+  assert.deepStrictEqual(O.favoriteChips(cards, ['g', 'b', 'e', 'd', 'a', 'f']).map((c) => c.o.id), ['g', 'e', 'a', 'f']);
+  assert.deepStrictEqual(O.favoriteChips(cards, undefined), []);
+});
