@@ -655,6 +655,26 @@
     return { total, persistent };
   }
 
+  /** A log divider where a turn begins or ends (New turn, Turn ended, Passing the turn, Encounter over, New day). */
+  const isTurnMark = (e) => !!(e && e.divider && /^(New turn|Turn ended|Passing the turn|Encounter over|New day)\b/.test(e.title || ''));
+
+  /** The damage some log entries dealt: { total, count }. An attack's, a spell attack's or a skill action's damage is
+   * the last one rolled from it (entry.dealt), left out once it missed. A save spell's is what the target's picked
+   * result takes of the rolled damage (saveRow(entry) gives that row, with its after); not counted until picked. */
+  function dealtDamage(entries, saveRow) {
+    let total = 0, count = 0;
+    for (const e of entries || []) {
+      if (!e) continue;
+      const missed = e.attack && e.outcome && !e.outcome.hit;
+      if (Number.isFinite(e.dealt) && !missed) { total += e.dealt; count++; continue; }
+      if (e.save && e.rolled && saveRow) {
+        const row = saveRow(e);
+        if (row && row.after && Number.isFinite(row.after.total)) { total += row.after.total; count++; }
+      }
+    }
+    return { total, count };
+  }
+
   /** The flags that open or close options this turn. */
   /* struck: this turn's Strikes, [{ id: the weapon's Strike, name, target: the picked target's id or null, by: the option
    * used (a Strike, or an activity that made it) }], for sweep and twin. */
@@ -1588,5 +1608,5 @@
     CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
-    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips };
+    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage };
 });

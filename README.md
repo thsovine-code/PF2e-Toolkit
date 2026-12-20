@@ -357,6 +357,10 @@ beside a page means something on it is changed from the default.
   (the ones that need the This turn bar, the portrait's strength, spells as rows) show only then.
 - **Hide niche actions** (Cards): Avert Gaze, Maneuver in Flight, Treat Poison, Conceal an Object, Point Out, Mount,
   Dismiss, High Jump and Drop Prone leave the cards. A search still finds them, and a favorite stays.
+- **This turn's height:** the line under the This turn row (This turn, the Reactions column and the roll highlight) is
+  a divider: drag it for the row's height, double-click for the default. It's there whichever of them are on.
+- **Done steps** in This turn keep what they rolled, dimmed: the d20, the total and result, and the damage once
+  rolled.
 - **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders, and **reminders as chips**
   (only the feats' names, below); traits; rules text open on
   every card; the **card style**: Full, Compact or Line (above); and sliders for the cards' **width**, **text size**
@@ -400,13 +404,17 @@ beside a page means something on it is changed from the default.
 - **Reminders as chips** (Settings, Cards): only the names show, as small chips under the card ("Titan Wrestler",
   "Assurance (Athletics)", a See also's dashed). Click one for what it says, and again to fold it.
 
-**Roll highlight** (Settings, Your turn). A panel at the right of This turn (the Reactions column moves to its left)
-with your latest attack or check, big:
-- The number tumbles like a slot reel, blurred, while the roll is out (with Dice+, until Owlbear answers), then slows
-  over about a second and lands. It flashes green for a hit or success, gold for a critical, red for a miss; then the
-  result and the d20 show under its name, and **needs 9+** once the target's numbers are known.
+**Roll highlight** (Settings, Your turn). A panel at the right of This turn (the Reactions column moves to its left),
+as wide as the Targets and Rolls column, with your latest attack or check, big:
+- The d20 tumbles like a slot reel, blurred, while the roll is out (with Dice+, until Owlbear answers), then slows over
+  about a second and lands on the die. The modifier pops up beside it ("+10"), and the number bounces to the total.
+  It flashes green for a hit or success, gold for a critical, red for a miss; then the result shows, and **needs 9+**
+  once the target's numbers are known. The reel's window is the dark of your colours (a dark sepia with Parchment).
+- **Damage | Crit** under an attack rolls its damage, the result's button lit; after a miss both stay, dimmed.
 - The Strikes of one activity (Double Slice, Flurry of Blows) land side by side. Damage rolled after it tumbles under it
   and lands with a white flash.
+- **End turn** puts the damage you dealt this turn there, added up (each attack's last damage roll, none for a miss,
+  a save spell's for the result you picked).
 - **Hero Point** in its corner rerolls the check it shows, and the reel tumbles again to the new total.
 - **Next:** at its foot, your next Strike with the multiple attack penalty as it stands ("Bladed Scarf +9 · needs 9+").
 - With reduced motion asked for in Windows or the browser, the numbers land at once.

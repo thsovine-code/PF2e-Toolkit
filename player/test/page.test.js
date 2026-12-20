@@ -50,3 +50,22 @@ test('page: favorites strip, reminder chips and the roll highlight are wired', (
   assert.match(html, /<script src="src\/reel\.js[^"]*"><\/script>\s*<script src="src\/app\.js/);
   assert.match(app, /app\.component\('roll-reel'/);
 });
+
+test('page: the highlight\'s reel lands on the d20 and adds the modifier; Damage | Crit under an attack; the turn total', () => {
+  assert.match(html, /<roll-reel :value="s\.total" :mod="s\.mod"/);
+  assert.match(html, /<span class="reel-mod" v-if="modShown"/);
+  assert.match(html, /<div class="hl-dmg-btns" v-if="s\.dmg && s\.slot\.landed" :class="\{ dim: s\.dmg\.missed \}"/);
+  assert.match(html, /@click="hlDamage\(s\.entry, false\)"[^>]*>Damage<\/button>/);
+  assert.match(html, /@click="hlDamage\(s\.entry, true\)"[^>]*>Crit<\/button>/);
+  assert.match(html, /<div class="hl-check hl-dmg hl-turn" v-if="hlView\.turn"/);
+  assert.match(app, /endTurn\(\) \{\s*const state = this\.turn\.state;\s*this\.hlTurnEnd\(this\.turnDamage\(\)\);/);
+});
+
+test('page: done steps show their rolls; the rolls sit on a darker ground; the row\'s divider is under the whole row', () => {
+  assert.match(html, /<div class="done-rolls" v-if="stepRolls\(s\.entry\.key\)\.length">/);
+  assert.match(html, /<section class="log-well">[\s\S]*?<\/ul>\s*<\/section>\s*<\/aside>/);
+  // the divider is the row's own (after the highlight), not the Reactions column's
+  assert.match(html, /<\/aside>\s*<!--[^>]*-->\s*<div class="hsplit turn-hsplit"/);
+  assert.doesNotMatch(html, /<div class="hsplit" role="separator"/);
+  assert.match(app, /'--hl-w': \(this\.prefs\.log \? this\.prefs\.logW : DEFAULT_PREFS\.logW\) \+ 'px'/);
+});

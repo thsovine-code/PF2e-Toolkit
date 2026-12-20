@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=01799f77">
+<link rel="stylesheet" href="src/styles.css?v=1abc07e2">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -306,6 +306,7 @@
 
       <aside class="log" v-if="prefs.log">
         <div id="targets-right"></div>   <!-- Targets, above the rolls -->
+        <section class="log-well">   <!-- the rolls, on a darker ground than the page -->
         <div class="log-head"><h4>Rolls</h4>
           <span class="rolling" v-if="rolling" role="status" title="Dice+ is rolling in your Owlbear tab">Rolling&hellip;</span>
           <button class="rolling off" v-else-if="diceDown && prefs.dicePlus" @click="diceDown = ''" :title="'Dice+ is off for a few minutes: ' + diceDown + ' Click to try it again now.'">Dice+ off</button>
@@ -397,12 +398,13 @@
           </li>
           <li v-if="!log.length" class="none">Rolls and actions show here.</li>
         </ul>
+        </section>
       </aside>
 
       <!-- This turn and the Reactions column, in one row: at the top of the cards, or across the whole page above the
            columns (Settings: This turn across the whole page). -->
       <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="prefs.planTurn || reactColOn || hlOn">
-        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !prefs.planTurn }" :style="{ '--react-w': prefs.reactW + 'px', '--react-h': prefs.reactH + 'px' }">
+        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !prefs.planTurn }" :style="turnRowStyle">
             <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
             <section class="planbar" v-if="prefs.planTurn" :class="{ quick: prefs.quickMoves && quickMoves, favs: favStripOn }">
               <div class="plan-head">
@@ -435,7 +437,15 @@
                       <button class="btn small primary" :class="{ muted: s.view.status === 'blocked' }" @click="runHandStep(s.entry)" title="Do it now"><span class="cost">{{ glyph(s.o.cost) }}</span> Do it</button>
                     </div>
                   </article>
-                  <div class="card done-card" v-else-if="s.o"><h3>{{ s.o.name }}</h3><span class="quiet">Done this turn</span></div>
+                  <!-- done: its rolls, dimmed: the d20, the total and result, and the damage it dealt -->
+                  <div class="card done-card" v-else-if="s.o"><h3>{{ s.o.name }}</h3>
+                    <div class="done-rolls" v-if="stepRolls(s.entry.key).length">
+                      <span class="dr" v-for="r in stepRolls(s.entry.key)" :key="r.id" :class="'t-' + r.tone">
+                        <span class="dr-die" v-if="r.natural !== null" :title="'d20 ' + r.natural"><svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg>{{ r.natural }}</span>
+                        <b v-if="r.total !== null">{{ r.total }}</b><span class="dr-res" v-if="r.result">{{ r.result }}</span>
+                        <span class="dr-dmg" v-if="r.dmg !== null">{{ r.dmg }} damage</span></span>
+                    </div>
+                    <span class="quiet" v-else>Done this turn</span></div>
                   <div class="card done-card" v-else><span class="quiet">No longer on this character</span></div>
                 </div>
               </div>
@@ -492,8 +502,6 @@
             </div>
             <p class="rc-note rc-pin" v-if="!reactionCards.length">Pin your reactions here: right-click (or long-press) one among the cards and pick <b>Pin to favorites</b>.</p>
           </aside>
-          <div class="hsplit" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize the Reactions column's height" title="Drag to make the Reactions column taller or shorter. Double-click for the default."
-            @pointerdown="startResizeH($event)" @dblclick="prefs.reactH = 250" @keydown.up.prevent="setReactH(prefs.reactH - 24)" @keydown.down.prevent="setReactH(prefs.reactH + 24)"></div>
           </div>
           <!-- The roll highlight (Settings: Your turn): the latest check, big, tumbling to its total, then the damage -->
           <aside class="roll-hl" v-if="hlOn" aria-label="Roll highlight">
@@ -503,8 +511,13 @@
               <div class="hl-check" v-for="s in hlView.checks" :key="s.key" :class="s.slot.landed ? 't-' + s.tone : 'spinning'">
                 <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
-                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" @landed="s.slot.landed = true"></roll-reel>
+                  <roll-reel :value="s.total" :mod="s.mod" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" @landed="s.slot.landed = true"></roll-reel>
                   <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.result }}<span class="sr-only"> {{ s.total }}</span></b><span v-if="s.slot.landed && s.note">{{ s.note }}</span></div>
+                </div>
+                <!-- its damage: the result's button lit; dimmed (still there) once it missed -->
+                <div class="hl-dmg-btns" v-if="s.dmg && s.slot.landed" :class="{ dim: s.dmg.missed }" role="group" :aria-label="'Damage for ' + s.label">
+                  <button type="button" :class="{ lit: s.dmg.hit }" @click="hlDamage(s.entry, false)" :title="s.dmg.missed ? 'It missed: roll its damage anyway' : 'Roll its damage'">Damage</button>
+                  <button type="button" :class="{ lit: s.dmg.crit }" @click="hlDamage(s.entry, true)" :title="s.dmg.missed ? 'It missed: roll its critical damage anyway' : 'Roll its critical damage (doubled)'">Crit</button>
                 </div>
               </div>
               <div class="hl-check hl-dmg" v-if="hlView.damage" :key="hlView.damage.key" :class="{ spinning: !hlView.damage.landed }">
@@ -514,10 +527,22 @@
                   <div class="hl-res" aria-live="polite"><b v-if="hlView.damage.landed">damage<span class="sr-only"> {{ hlView.damage.total }}</span></b></div>
                 </div>
               </div>
+              <!-- End turn: the damage rolled this turn, added up -->
+              <div class="hl-check hl-dmg hl-turn" v-if="hlView.turn" :key="hlView.turn.key" :class="{ spinning: hlView.turn.count && !hlView.turn.landed }">
+                <div class="hl-label">Turn ended</div>
+                <div class="hl-main" v-if="hlView.turn.count">
+                  <roll-reel :value="hlView.turn.total" :lo="0" :hi="hlView.turn.hi" :run="hlView.turn.n" tone="dmg" @landed="hlView.turn.landed = true"></roll-reel>
+                  <div class="hl-res" aria-live="polite"><b v-if="hlView.turn.landed">damage this turn<span class="sr-only"> {{ hlView.turn.total }}</span></b><span v-if="hlView.turn.landed">from {{ hlView.turn.count }} {{ hlView.turn.count === 1 ? 'roll' : 'rolls' }}</span></div>
+                </div>
+                <p class="hl-idle" v-else>No damage dealt this turn.</p>
+              </div>
             </template>
             <p class="hl-idle" v-else>Your attacks and checks land here as you roll them.</p>
             <p class="hl-next" v-if="hlNext" title="Your next Strike, with the multiple attack penalty as it stands">Next: {{ hlNext }}</p>
           </aside>
+          <!-- the row's bottom edge, under This turn, the Reactions column and the highlight: drag for the row's least height -->
+          <div class="hsplit turn-hsplit" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize the This turn row's height" title="Drag to make the This turn row taller or shorter. Double-click for the default."
+            @pointerdown="startResizeH($event)" @dblclick="prefs.reactH = 250" @keydown.up.prevent="setReactH(prefs.reactH - 24)" @keydown.down.prevent="setReactH(prefs.reactH + 24)"></div>
         </div>
       </teleport>
 
@@ -745,9 +770,9 @@
      as the turn would stand by then. Its buttons call act(): in the grid with planning on, that plans the step; in the bar
      it does it. Everything else it reads from the app (see the card component in app.js). -->
 <!-- The roll highlight's reel (the roll-reel component): a number that tumbles while the roll is out, then slows and
-     lands (reel.js has the timing). -->
+     lands (reel.js has the timing). A check lands on its d20, then its modifier pops up (.reel-mod) and it bounces to the total. -->
 <template id="roll-reel">
-  <span class="reel" :class="[phase, flash ? 'flash-' + flash : '']" aria-hidden="true"><span class="reel-num" :key="tick" :style="{ animationDuration: dur + 'ms', filter: blur ? 'blur(' + blur + 'px)' : 'none' }">{{ shown === null ? '–' : shown }}</span></span>
+  <span class="reel-wrap" :class="'is-' + phase" aria-hidden="true"><span class="reel" :class="[phase, { summed }, flash ? 'flash-' + flash : '']"><span class="reel-num" :key="tick" :style="{ animationDuration: dur + 'ms', filter: blur ? 'blur(' + blur + 'px)' : 'none' }">{{ shown === null ? '–' : shown }}</span></span><span class="reel-mod" v-if="modShown" :key="'m' + run">{{ modShown }}</span></span>
 </template>
 
 <template id="option-card">
@@ -932,11 +957,11 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="src/character.js?v=035230f1"></script>
-<script src="src/options.js?v=99cc38e5"></script>
+<script src="src/options.js?v=e946e4bd"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=57ec3d7e"></script>
-<script src="src/reel.js?v=09042f15"></script>
-<script src="src/app.js?v=d40817ab"></script>
+<script src="src/reel.js?v=fb291717"></script>
+<script src="src/app.js?v=9c7331b2"></script>
 </body>
 </html>

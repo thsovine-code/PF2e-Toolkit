@@ -999,3 +999,19 @@ test('favorite chips: the pinned cards with a cost, in the order pinned, reactio
   assert.deepStrictEqual(O.favoriteChips(cards, ['g', 'b', 'e', 'd', 'a', 'f']).map((c) => c.o.id), ['g', 'e', 'a', 'f']);
   assert.deepStrictEqual(O.favoriteChips(cards, undefined), []);
 });
+
+test('damage dealt: the last roll from each attack, none once it missed, a save spell\'s by the picked result', () => {
+  const hit = { attack: true, outcome: { hit: true }, dealt: 12 };
+  const miss = { attack: true, outcome: { hit: false }, dealt: 9 };
+  const unjudged = { attack: true, dealt: 7 };                     // no DC: counted
+  const save = { save: { results: [] }, rolled: { total: 20 } };
+  const unpicked = { save: { results: [] }, rolled: { total: 30 } };
+  const row = (e) => (e === save ? { after: { total: 10 } } : null);
+  assert.deepStrictEqual(O.dealtDamage([hit, miss, unjudged, save, unpicked, { title: 'Stride' }, null], row), { total: 29, count: 3 });
+  assert.deepStrictEqual(O.dealtDamage([], row), { total: 0, count: 0 });
+  assert.strictEqual(O.isTurnMark({ divider: true, title: 'New turn' }), true);
+  assert.strictEqual(O.isTurnMark({ divider: true, title: 'Turn ended' }), true);
+  assert.strictEqual(O.isTurnMark({ divider: true, title: 'Encounter over' }), true);
+  assert.strictEqual(O.isTurnMark({ title: 'New turn' }), false, 'only a divider');
+  assert.strictEqual(O.isTurnMark({ divider: true, title: 'HP changed in Owlbear' }), false);
+});

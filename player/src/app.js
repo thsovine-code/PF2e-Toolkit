@@ -158,7 +158,7 @@
   const QUICK_CONDITIONS = ['off-guard', 'frightened', 'sickened', 'prone', 'grabbed', 'clumsy', 'enfeebled', 'stupefied', 'drained', 'fatigued', 'slowed', 'stunned', 'wounded', 'dying', 'doomed'];
   /* Column widths the dividers may set (px): the side panel and the rolls column. */
   const WIDTHS = { sideW: [180, 440], logW: [220, 560], reactW: [200, 640] };
-  const REACT_H = [150, 900];
+  const REACT_H = [100, 900];   // the This turn row's least height (its bottom divider; the pref keeps its old name, reactH)
   /* Settings: the pages down the left of the panel, and each page's switches (prefs keys). needs: shown only while that
    * other switch is on ('portrait': while there is a portrait, 'spells': for a character with spells; optShown). The Cards page also has the card style, Colours the schemes
    * and Owlbear Rodeo its link (in index.html). */
@@ -388,10 +388,19 @@
           if (e && e.natural) bits.push('d20 ' + e.natural);
           if (e && e.needs) bits.push('needs ' + (e.needs >= 21 ? 'a 20' : e.needs + '+'));
           else if (e && e.dcHidden && e.targetName) bits.push('vs ' + e.targetName);
-          return { slot: s, key: s.key, label: s.label, lo: s.lo, hi: s.hi, n: s.n, entry: e, total: e ? e.total : null,
-            tone: e ? this.hlTone(e.degree) : 'plain', result: e ? ((e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '') : '', note: bits.join(' · ') };
+          // mod: the check's modifier, so the reel lands on the d20 first (none for Assurance, which has no die)
+          const mod = e && Number.isFinite(e.natural) && Number.isFinite(e.total) ? e.total - e.natural : null;
+          return { slot: s, key: s.key, label: s.label, lo: s.lo, hi: s.hi, n: s.n, entry: e, total: e ? e.total : null, mod,
+            tone: e ? this.hlTone(e.degree) : 'plain', result: e ? ((e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '') : '', note: bits.join(' · '),
+            // an attack with damage: Damage | Crit under it (dimmed once it missed)
+            dmg: e && e.attack && e.damage && e.damage.length ? { hit: !!(e.outcome && e.outcome.hit && !e.outcome.crit), crit: !!(e.outcome && e.outcome.crit), missed: !!(e.outcome && !e.outcome.hit) } : null };
         });
-        return { key: h.key, checks, damage: h.damage };
+        return { key: h.key, checks, damage: h.damage, turn: h.turn || null };
+      },
+      /** The This turn row's sizes: the Reactions column's width, the row's least height (its bottom divider), and the
+       * roll highlight's width, the same as the Targets and Rolls column's. */
+      turnRowStyle() {
+        return { '--react-w': this.prefs.reactW + 'px', '--react-h': this.prefs.reactH + 'px', '--hl-w': (this.prefs.log ? this.prefs.logW : DEFAULT_PREFS.logW) + 'px' };
       },
       /** The check in the highlight a hero point could reroll, once it has landed. */
       hlHeroEntry() {
@@ -1276,7 +1285,7 @@
         this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
         av.strikes.forEach((s, k) => {
           const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
-          Object.assign(e, { damage: s.damage, attack: true, activityId: o.id, strikeName: s.weapon.name });
+          Object.assign(e, { damage: s.damage, attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
           if (e.degree) this.attackResult(e, s.weapon, e.degree);
           tr = O.afterStrike(tr, ch, s.weapon, this.loadoutNow, e.degree ? ['success', 'criticalSuccess'].includes(e.degree) : null);
         });
@@ -1313,6 +1322,7 @@
         // A spell attack: the damage at the rank it was cast, for the log's buttons.
         if (roll && O.isSpellAttack(o)) Object.assign(roll, { spellId: o.id, damage: O.spellEntries(o, castRank), attack: true });
         if (roll && roll.attack && roll.degree) this.attackResult(roll, o, roll.degree);
+        if (roll && opts && opts.planKey) roll.planKey = opts.planKey;   // its This turn step shows the result once done
         // A skill action: what the result does, and on the player what it does to them.
         const act = O.skillAction(o);
         if (act && roll) {
@@ -1324,7 +1334,7 @@
         const s = card.view.spell;
         const spent = !s ? '' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : ' · cast for the day';
         if (!roll) {
-          const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent });
+          const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent, planKey: (opts && opts.planKey) || null });
           // A save spell: what each of the target's results does, and its damage to roll once for every target.
           const save = O.saveResults(o);
           if (save) {
@@ -1365,7 +1375,8 @@
       spellAttackDamage(e, crit) {
         const entries = e.damage;
         return this.rollWith(e.title + (crit ? ' crit ×2' : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng), undefined, { ok: e.offTurnOk }).then((r) => {
-          this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType });
+          e.dealt = r.total;
+          this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType, src: e.id });
         });
       },
       /** A save spell's damage, rolled once: each of the target's results then shows what it takes. With Dice+, the
@@ -1433,13 +1444,15 @@
       rollOutcomeDamage(e) {
         const d = e.outcome.damage;
         return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng), undefined, { ok: e.offTurnOk }).then((r) => {
-          this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }] });
+          e.dealt = r.total;
+          this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }], src: e.id });
         });
       },
       /* End turn is optional: New turn ends the turn first when it has not been. Pressing it when your turn ends is what
        * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
       endTurn() {
         const state = this.turn.state;
+        this.hlTurnEnd(this.turnDamage());
         let entry;
         if (!this.tracker.turn.ended) {
           const end = O.endTurn(this.tracker);
@@ -1466,6 +1479,20 @@
             }, 8000);
           }
         } else if (state === 'mine' && this.linker && !this.myToken) entry.sub = (entry.sub ? entry.sub + ' ' : '') + 'Your token isn\'t found in Owlbear, so the GM passes the turn.';
+      },
+      /** The damage that rolls' entries since the turn began hold (O.dealtDamage): { total, count }. */
+      turnDamage() {
+        const since = [];
+        for (const e of this.log) { if (O.isTurnMark(e)) break; since.push(e); }
+        return O.dealtDamage(since, (e) => this.saveRowFor(e));
+      },
+      /** A done This turn step's rolls: its d20 and total, the result, and the damage it dealt. */
+      stepRolls(key) {
+        return this.log.filter((e) => e.planKey === key).reverse().map((e) => {
+          const d = O.dealtDamage([e], (x) => this.saveRowFor(x));
+          return { id: e.id, natural: Number.isFinite(e.natural) ? e.natural : null, total: Number.isFinite(e.total) ? e.total : null,
+            tone: this.hlTone(e.degree), result: (e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '', dmg: d.count ? d.total : null };
+        }).filter((r) => r.natural !== null || r.total !== null || r.dmg !== null);
       },
       newTurn() {
         const next = O.newTurn(this.tracker, this.character);
@@ -2042,14 +2069,17 @@
       },
       saveRowFor(e) { return e.targetRoll ? e.save.results.find((r) => r.degree === e.targetRoll.degree) : null; },
       /** Damage for a Strike: its damage now (from the card), or as it was at the attack (entries, from the log). */
-      rollStrikeDamage(o, crit, entries, ok) {
+      /* src: the attack's log entry: the damage is kept on it (dealt; a second roll replaces it), for its This turn step
+       * and the turn's total. */
+      rollStrikeDamage(o, crit, entries, ok, src) {
         const target = R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType });
         const res = R.resolveModifiers(R.conditionModifiers(this.conditionMods, target));
         const list = entries || this.strikeViews[o.id].damage;
         const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, rng, dice: Dice });
         return this.rollWith(o.name + (crit ? ' crit ×2' : ' damage'), run, undefined, { ok }).then((out) => {
           const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
-          this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType });
+          if (src) src.dealt = out.total;
+          this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
         });
       },
       /* A roll that may go to Dice+: run(rng) rolls it with no side effects. With Dice+ on, a dry run finds the dice it
@@ -2127,7 +2157,7 @@
        * (or, rolled here, puts up a new set: the Strikes of one activity land together). Damage: rollWith begins and
        * lands it. The reel component does the tumbling (reel.js). */
       hlSlot(label, bonus, entryId, total) {
-        const [lo, hi] = Number.isFinite(bonus) ? RL.checkRange(bonus) : [total, total];
+        const [lo, hi] = Number.isFinite(bonus) ? [1, 20] : [total, total];   // a check tumbles d20s; Assurance has none
         return { key: ++hlSeq, label, lo, hi, entryId, n: 0, landed: false };
       },
       hlBegin(checks) {
@@ -2166,11 +2196,18 @@
         let lo = 1, hi = 12;
         try { const a = run(() => 1), b = run((n) => n); if (Number.isFinite(a.total) && Number.isFinite(b.total)) { lo = a.total; hi = b.total; } } catch (e) { /* a roll that can't be dry-run: a plain range */ }
         const slot = { key: ++hlSeq, label, lo, hi, total: null, n: 0, landed: false };
-        if (!this.hl) this.hl = { key: ++hlSeq, checks: [], damage: slot };
+        if (!this.hl || this.hl.turn) this.hl = { key: ++hlSeq, checks: [], damage: slot };
         else this.hl.damage = slot;
         return this.hl.damage;
       },
       hlDamageLand(slot, r) { if (slot && r && Number.isFinite(r.total)) { slot.total = r.total; slot.n++; } },
+      /** Damage or Crit under a check in the highlight: as the log's buttons. */
+      hlDamage(e, crit) { if (e.strikeId) this.damageFromLog(e, crit); else this.spellAttackDamage(e, crit); },
+      /** End turn: the damage rolled this turn, tumbling to its total in the highlight. */
+      hlTurnEnd(sum) {
+        if (!this.hlOn) return;
+        this.hl = { key: ++hlSeq, checks: [], damage: null, turn: { key: ++hlSeq, total: sum.total, count: sum.count, hi: Math.max(10, sum.total * 2), n: 1, landed: false } };
+      },
       hlTone(degree) { return { criticalSuccess: 'crit', success: 'hit', failure: 'miss', criticalFailure: 'fumble' }[degree] || 'plain'; },
       /** What Dice+ shows beside your name for a check: "Longsword attack", "Trip (Athletics)", "Reflex". */
       checkLabel(o, roll) {
@@ -2203,7 +2240,7 @@
       /** Damage or Crit on an attack in the log: the damage the Strike had when it was made. */
       damageFromLog(e, crit) {
         const o = this.character && this.character.options.find((x) => x.id === e.strikeId);
-        if (o) this.rollStrikeDamage(o, crit, e.damage, e.offTurnOk);
+        if (o) this.rollStrikeDamage(o, crit, e.damage, e.offTurnOk, e);
       },
       toggleExtra(x) {
         if (x.auto) { this.flash(x.label.replace(/ \+.*$/, '') + ' is on ' + x.auto + ': it follows the state, not a switch.'); return; }
@@ -2284,13 +2321,15 @@
   });
   /* The roll highlight's reel: while value is null (the dice are out) a blurred number tumbles at full speed; once it is
    * known the reel slows for about a second (RL.landing) and lands on it, with a flash in its tone (hit, miss, crit,
-   * fumble, dmg). run: raised to land it again (a hero point's reroll). With reduced motion asked for, it lands at once. */
+   * fumble, dmg). mod: a check's modifier: the reel tumbles d20s and lands on the die (value - mod), the modifier pops
+   * up beside it, then the number bounces to the total and flashes. run: raised to land it again (a hero point's
+   * reroll). With reduced motion asked for, it lands on the total at once. */
   const REDUCED = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   app.component('roll-reel', {
     template: '#roll-reel',
-    props: { value: { type: Number, default: null }, lo: { type: Number, default: 1 }, hi: { type: Number, default: 20 }, tone: { type: String, default: 'plain' }, run: { type: Number, default: 0 } },
+    props: { value: { type: Number, default: null }, mod: { type: Number, default: null }, lo: { type: Number, default: 1 }, hi: { type: Number, default: 20 }, tone: { type: String, default: 'plain' }, run: { type: Number, default: 0 } },
     emits: ['landed'],
-    data() { return { shown: null, tick: 0, dur: RL.SPIN_MS, blur: 0, phase: 'spin', flash: '' }; },
+    data() { return { shown: null, tick: 0, dur: RL.SPIN_MS, blur: 0, phase: 'spin', flash: '', modShown: '', summed: false }; },
     watch: { run() { this.go(); } },
     mounted() { this.go(); },
     beforeUnmount() { this.stop(); },
@@ -2300,13 +2339,16 @@
       go() {
         this.stop();
         this.flash = '';
+        this.modShown = '';
+        this.summed = false;
         if (this.value === null || this.value === undefined) { this.phase = 'spin'; this.spin(); return; }
         if (REDUCED && REDUCED.matches) { this.land(); return; }
         this.phase = 'slow';
         const steps = RL.landing(RL.LAND_MS);
+        const withMod = Number.isFinite(this.mod);
         let i = 0;
         const next = () => {
-          if (i >= steps.length - 1) { this.land(); return; }
+          if (i >= steps.length - 1) { if (withMod) this.landDie(); else this.land(); return; }
           const d = steps[i++];
           this.show(RL.between(this.lo, this.hi, this.shown), d);
           this.timer = setTimeout(next, d);
@@ -2316,6 +2358,17 @@
       spin() {
         this.show(RL.between(this.lo, this.hi, this.shown), RL.SPIN_MS);
         this.timer = setTimeout(() => this.spin(), RL.SPIN_MS);
+      },
+      /** A check: the die lands and rests, its modifier pops up, then the total. */
+      landDie() {
+        this.phase = 'nat';
+        this.show(this.value - this.mod, RL.SLOW_MS);
+        this.blur = 0;
+        this.timer = setTimeout(() => {
+          this.phase = 'mod';
+          this.modShown = RL.modText(this.mod);
+          this.timer = setTimeout(() => { this.summed = true; this.land(); }, RL.MOD_MS);
+        }, RL.NAT_HOLD_MS);
       },
       land() {
         this.phase = 'done';

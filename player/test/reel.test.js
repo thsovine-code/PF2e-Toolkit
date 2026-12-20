@@ -30,3 +30,11 @@ test('reel: stand-in numbers stay in the range and never repeat the last one', (
   assert.strictEqual(RL.between(10, 1, null, () => 0), 1, 'a range given backwards');
   assert.deepStrictEqual(RL.checkRange(11), [12, 31]);
 });
+
+test('reel: a check\'s modifier pops up signed, with a real minus sign', () => {
+  assert.strictEqual(RL.modText(10), '+10');
+  assert.strictEqual(RL.modText(0), '+0');
+  assert.strictEqual(RL.modText(-2), '\u22122');
+  assert.strictEqual(RL.modText(null), '');
+  assert.ok(RL.NAT_HOLD_MS + RL.MOD_MS < 1000, 'the die and the modifier add under a second to the landing');
+});

@@ -345,6 +345,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   dry runs) and `hlDamageLand`. `hlView` reads the log entries. The `roll-reel` component (`<template id="roll-reel">`)
   runs `player/src/reel.js` (`BLReel`: landing, blurFor, between). Grid: `.turn-row.with-hl`, the panel in the last
   column (`grid-column: -2 / -1`).
+- The reel lands a check on its die first: `roll-reel`'s `mod` (hlView: total - natural) gives the phases slow, nat,
+  mod (`.reel-mod`, RL.modText), done (`summed`). Check slots tumble 1 to 20. Under an attack, `.hl-dmg-btns`
+  (`hlDamage`). End turn: `hlTurnEnd(turnDamage())` puts `hl.turn` up: `O.dealtDamage` over the log back to the last
+  `O.isTurnMark` divider. A damage roll keeps its total on its source entry (`dealt`; damage entries carry `src`).
+  Done This turn steps: rollCheck entries (and a save spell's) carry `planKey`; `stepRolls(key)`. `--hl-w` is logW
+  (turnRowStyle). The row's divider `.turn-hsplit` is the row's own (grid-column 1 / -1); prefs.reactH is the row's
+  least height now (REACT_H 100-900), on the planbar, the highlight and the Reactions column. The rolls sit in
+  `.log-well` (`--log-bg`); the reel's colours are `--reel-*` (Parchment has its own dark).
 - Revealed numbers: a live target carries `known` (OB.liveTargets: `tg.known !== false`; the GM Aid writes
   `known: false` until the GM reveals that creature kind, bridge 17). `O.numbersHidden(t)`: rollCheck sets `dcHidden`
   and no `needs`, targetLine/targetStat/tstats hide the numbers, gmRollsSave is true, rollSpecSave hides the bonus.

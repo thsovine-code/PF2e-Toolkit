@@ -1,6 +1,6 @@
 /* The roll highlight's slot reel: how its numbers tumble before they land. A number spins at a steady fast pace while
  * the roll is out (with Dice+, until Owlbear answers), then slows on an ease-out curve for about a second and lands on
- * the result. Only the timing and the stand-in numbers are here, so they can be tested in Node; the reel component in
+ * the result. A check lands on its d20 first; the modifier then pops up beside it, and the number bounces to the total. Only the timing and the stand-in numbers are here, so they can be tested in Node; the reel component in
  * app.js draws them. A UMD module, like the others. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -10,6 +10,8 @@
   const LAND_MS = 1000;     // the slowing down, from the moment the result is known
   const SLOW_MS = 260;      // the last numbers before it lands
   const BLUR_PX = 2.6;      // the blur at full speed
+  const NAT_HOLD_MS = 320;  // a check's d20, at rest, before its modifier shows
+  const MOD_MS = 480;       // the modifier up, before the number bounces to the total
 
   /** How long each number stays up while the reel slows: [ms], growing on an ease-out curve, adding up to about
    * total (the last one is the result). */
@@ -45,8 +47,11 @@
     return n;
   }
 
+  /** A check's modifier as it pops up beside the d20: "+10", "+0", "−2" (a real minus sign). */
+  const modText = (mod) => (Number.isFinite(mod) ? (mod < 0 ? '\u2212' + Math.abs(mod) : '+' + mod) : '');
+
   /** The range a check's total can take: bonus + 1 to bonus + 20. */
   const checkRange = (bonus) => (Number.isFinite(bonus) ? [bonus + 1, bonus + 20] : [1, 20]);
 
-  return { SPIN_MS, LAND_MS, SLOW_MS, BLUR_PX, landing, blurFor, between, checkRange };
+  return { SPIN_MS, LAND_MS, SLOW_MS, BLUR_PX, NAT_HOLD_MS, MOD_MS, landing, blurFor, between, modText, checkRange };
 });
