@@ -95,6 +95,11 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .stat.hp.low .v, .stat.hp.down .v { color: var(--garnet); }
 .menu { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .store-error { margin: 0; padding: 6px 18px; background: var(--garnet-dim); }
+.class-picks { margin: 0; padding: 6px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--bone-dim); background: var(--surface); border-bottom: 1px solid var(--surface-line); }
+.class-picks .cp-lead { color: var(--bone); }
+.class-picks label { display: inline-flex; align-items: center; gap: 6px; }
+.class-picks label.open { color: var(--gold); }
+.class-picks select { font-size: 12.5px; padding: 1px 4px; }
 
 /* ---------- Welcome ---------- */
 .welcome { max-width: 760px; margin: 12vh auto; padding: 0 24px; text-align: center; }

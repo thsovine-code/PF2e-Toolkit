@@ -53,6 +53,22 @@ A PDF works, but a JSON knows more, so use the JSON when you have it:
 - the basic actions everyone has, with the skill that rolls them;
 - passive feats and features, and anything the rules data doesn't have, listed by name.
 
+**Class features the file leaves out.** A Pathbuilder file names only some of a class's features, and a PDF names your
+class choice in brackets ("Hunter's Edge (Precision)"). The app fills in the rest from the class's own list (Foundry's):
+- every class feature up to your level, so a Ranger 15 gets Natural Reflexes, Warden's Endurance and the rest even when
+  the PDF lists five features. One you have under its older name (Evasion, Juggernaut) isn't added a second time;
+- the option you chose for your class's choice (Hybrid Study, Hunter's Edge, Rogue's Racket, Bloodline, Grim
+  Fascination...), as a card with its own rules. It is read from "Hunter's Edge (Precision)", "Hunter's Edge: Flurry",
+  "Thief Racket", "Gymnast Style" or the option's own name;
+- when the file doesn't say which you chose, a line under the header asks ("Your file doesn't say which you chose:
+  Hybrid Study [Pick one...]"). Your pick is kept with the character, through rebuilds and importing the file again;
+- rules Foundry has no feature for, from `player/data/class-extras.json`: a necromancer's **Thralls** (what a thrall
+  is, with what your Grim Fascination and Fatal Method change) and a **Thrall Strike** card, rolled with your spell
+  attack, in Offense.
+
+Choices Pathbuilder keeps to itself (a fighter's weapon group, the save a monk's Path to Perfection improves) aren't
+asked: they stay on the card for you to read. An exemplar picks three ikons; the app asks for one.
+
 Each card's rules text, trigger, requirements and frequency come from the shared reference lists.
 
 **What changes as you play.** Each card is worked out live:
@@ -547,7 +563,7 @@ its own copies; it has not been switched over to this folder yet. Two of its tes
 check that app's own page and installer, not the rules (a note in `combat.test.js` and `reference.test.js` says so).
 
 To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run import-spells`, `import-reference`,
-`import-spell-slots`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
+`import-spell-slots`, `import-classes`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
 (about 290 MB; the GM Aid holds them), so name the folder, for example
 `npm run import-spells -- "..\pf2e-master Data\pf2e-master\packs"`.
 

@@ -7,7 +7,8 @@ const ref = (n) => require(path.join(ROOT, 'shared', 'data', 'reference', n + '.
 let libs = null;
 function getLibs() {
   if (!libs) libs = { actions: C.pcLibrary(ref('actions')), feats: C.pcLibrary(ref('feats')), features: C.pcLibrary(ref('features')), heritages: ref('heritages'), gear: ref('gear'),
-    spells: require(path.join(ROOT, 'shared', 'data', 'spells.json')), core: require(path.join(ROOT, 'player', 'data', 'core-actions.json')) };
+    spells: require(path.join(ROOT, 'shared', 'data', 'spells.json')), core: require(path.join(ROOT, 'player', 'data', 'core-actions.json')),
+    classes: ref('classes'), extras: require(path.join(ROOT, 'player', 'data', 'class-extras.json')) };
   return libs;
 }
 const files = {

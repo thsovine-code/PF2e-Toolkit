@@ -213,6 +213,18 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `ch.assurance` (`{ skill: value | null }`) is stored at import, from feats `["Assurance", "Athletics", ...]` and
   specials "Assurance (X)". The value is 10 + level + `build.proficiencies[skill]`. The app's Assurance button calls
   `use(card, undefined, { fixed })`, and `rollCheck` takes `fixed` in place of a d20.
+- Class fill-in: `shared/data/reference/classes.json` (`npm run import-classes -- <packs/pf2e>`, from Foundry's classes/
+  and class-features/): [{ name, source, features: [{ level, name }], choices: [{ feature, level, options }] }] (choices
+  are ChoiceSets over an item tag; thresholds skipped). `assemble` takes `picks` (buildCharacter / characterFromPdf 3rd
+  argument): `addFeature` (the specials loop's lookup), then `fillClass`: each choice from `choiceNamed(choice,
+  specials, names)` or picks (the file wins), then every feature up to the level not seen and not a rename (all its
+  sentences after the first already in a card). `ch.classChoices` = [{ feature, options, picked, by: sheet|pick|null }];
+  cards carry `choiceOf` / `fromLevel`. App: `classChoicesShown`, `setClassPick` (rebuilds now; picks live in
+  `ch.source.picks`, kept by `buildFrom`, rebuildOld and a re-import). libs.classes and libs.extras (loadLibs, helpers).
+- Class extras: `player/data/class-extras.json` { Class: [{ level, name, text | from }] }; `addExtras` in character.js.
+  from 'thralls' uses `shared/src/thralls.js` (index.html loads it before character.js): the Thralls passive and a
+  `thrall:strike` card (group strike, `strike.thrall`, hold 0). `offTurnStrikes`, `activityWeapons` and `quickMoves`
+  leave it out. BUILD 7.
 - Save upgrades: `C.saveUpgrades(ch)` gives `{ fortitude, reflex, will }` of `{ from, fromDegree, toDegree, against,
   chosen, text }`, read by `C.readSaveUpgrade(sentence)` from passives and feats (worked out at runtime, like
   reminders). The app's `saveUps`, `saveUpTip` (the chips' ▲ and tooltip) and `applySaveUps(e)` in rollStat and

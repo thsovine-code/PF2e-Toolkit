@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=9b4c064c">
+<link rel="stylesheet" href="src/styles.css?v=be2b724c">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -142,6 +142,17 @@
 
   <p class="store-error" v-if="storeError">{{ storeError }}</p>
   <p class="store-error stale" v-if="staleNames.length">Imported with an older version: {{ staleNames.join(', ') }}. Import {{ staleNames.length === 1 ? 'its' : 'their' }} Pathbuilder file again (or load the demo again) to get what was added since (weapon groups for critical specialization, class DC, Assurance). Your turn state stays.</p>
+
+  <!-- class choices the Pathbuilder file doesn't name (a PDF that says only "Hybrid Study"): picked once, kept -->
+  <p class="class-picks" v-if="classChoicesShown.length">
+    <span class="cp-lead">{{ classChoicesShown.some((c) => !c.picked) ? 'Your file doesn\'t say which you chose:' : 'Picked here:' }}</span>
+    <label v-for="c in classChoicesShown" :key="c.feature" :class="{ open: !c.picked }">{{ c.feature }}
+      <select :value="c.picked || ''" @change="setClassPick(c.feature, $event.target.value)" :aria-label="'Your ' + c.feature">
+        <option value="">Pick one...</option>
+        <option v-for="o in c.options" :key="o" :value="o">{{ o }}</option>
+      </select>
+    </label>
+  </p>
 
   <section class="welcome" v-if="!character">
     <h2>A ledger of everything you can do</h2>
@@ -853,11 +864,12 @@
 <script src="../shared/src/reference.js?v=6d3125f3"></script>
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
-<script src="src/character.js?v=aab9f174"></script>
-<script src="src/options.js?v=1a9bcf00"></script>
+<script src="../shared/src/thralls.js?v=9588b039"></script>
+<script src="src/character.js?v=035230f1"></script>
+<script src="src/options.js?v=0a1a9d64"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=9d07b120"></script>
+<script src="src/app.js?v=49ac3051"></script>
 </body>
 </html>

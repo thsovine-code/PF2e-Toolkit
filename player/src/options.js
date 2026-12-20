@@ -914,7 +914,7 @@
     const lo = loadout(ch, held || defaultLoadout(ch));
     const out = [];
     for (const w of ch.options || []) {
-      if (!w.strike) continue;
+      if (!w.strike || w.strike.thrall) continue;      // a thrall's Strike is commanded, not one of yours
       const melee = w.strike.attackType !== 'ranged';
       if ((a.melee && !melee) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed'))) continue;
       const hands = w.strike.hands || {};
@@ -1559,7 +1559,7 @@
   function offTurnStrikes(ch, ctx, readied) {
     const lo = loadout(ch, ctx.held || defaultLoadout(ch));
     const turn = Object.assign({}, ctx.turn || freshTurn(), { attacks: readied ? readied.attacks || 0 : 0 });
-    return (ch.options || []).filter((o) => o.strike && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
+    return (ch.options || []).filter((o) => o.strike && !o.strike.thrall && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
       .map((o) => ({ o, roll: rollFor(o, Object.assign({}, ctx, { turn })) }));
   }
 

@@ -163,3 +163,72 @@ test('save sentences in their wordings; an eidolon\'s and a reaction\'s are not 
   assert.strictEqual(r('You get a critical success on the triggering saving throw, and that creature is Off-Guard to you.'), null);
   assert.strictEqual(r('When you roll a success on an Athletics check, you get a critical success instead.'), null, 'not a save');
 });
+
+
+/* ---------- Class features the file doesn't name ---------- */
+const path = require('path');
+const { ROOT } = require('./helpers');
+const PDFT = require('../../shared/src/pdf-text');
+const fsx = require('fs');
+const pdfOf = (n) => C.characterFromPdf(PDFT.extractLines(fsx.readFileSync(path.join(ROOT, 'shared', 'test', 'fixtures', n + '-pathbuilder2e.pdf'))), getLibs());
+const names = (ch) => ch.options.concat(ch.passives).map((o) => o.name);
+/* A necromancer made from the demo bard: no real necromancer's export is at hand. */
+function necromancer(level, specials) {
+  const json = JSON.parse(JSON.stringify(require('../data/examples/bard.json')));
+  Object.assign(json.build, { name: 'Test Necromancer', class: 'Necromancer', level, specials: specials || [], spellCasters: [], focusPoints: 1,
+    focus: { occult: { int: { abilityBonus: 4, proficiency: 4, itemBonus: 0, focusCantrips: [], focusSpells: ['Create Thrall'] } } } });
+  return json;
+}
+
+test('a PDF\'s class: every feature up to its level, and the choice it names in brackets', () => {
+  const h = pdfOf('huskatha');                     // Ranger 15; the PDF names five class features and "Hunter's Edge (Precision)"
+  for (const n of ['Precision', 'Natural Reflexes', 'Greater Natural Reflexes', 'Warden\'s Endurance', 'Weapon Specialization']) assert.ok(names(h).includes(n), n);
+  assert.deepStrictEqual(h.classChoices, [{ feature: 'Hunter\'s Edge', options: ['Flurry', 'Outwit', 'Precision', 'Vindicator'], picked: 'Precision', by: 'sheet' }]);
+  assert.strictEqual(opt(h, 'Precision').choiceOf, 'Hunter\'s Edge');
+  assert.ok(!names(h).includes('Flurry'), 'only the edge it chose');
+  assert.deepStrictEqual(C.saveUpgrades(h).reflex.map((u) => u.from), ['Natural Reflexes', 'Greater Natural Reflexes'], 'so the save reminders find them');
+  assert.ok(names(pdfOf('sprocket')).includes('Way of the Sniper'), '"Gunslinger\'s Way (Way of the Sniper)"');
+});
+
+test('a feature it has under an older name is not added again; nothing past its level is', () => {
+  const y = character('yaratza');                  // Fighter 15 with Evasion, Juggernaut and Attack of Opportunity
+  assert.ok(names(y).includes('Fighter Weapon Mastery') && names(y).includes('Weapon Legend'));
+  for (const n of ['Tempered Reflexes', 'Battle Hardened']) assert.ok(!names(y).includes(n), n + ' is the Evasion or Juggernaut it has');
+  assert.ok(!names(y).includes('Versatile Legend'), 'a 19th-level feature');
+});
+
+test('the JSON\'s wordings for a choice: "Hunter\'s Edge: Flurry", "Thief Racket", "Gymnast Style", "Draconic Bloodline"', () => {
+  assert.strictEqual(character('ranger').classChoices[0].picked, 'Flurry');
+  assert.strictEqual(character('rogue').classChoices[0].picked, 'Thief');
+  assert.strictEqual(character('swashbuckler').classChoices[0].picked, 'Gymnast');
+  const pick = (f, o, sp) => C.choiceNamed({ feature: f, options: o }, sp, sp);
+  assert.strictEqual(pick('Bloodline', ['Bloodline: Draconic', 'Bloodline: Fey'], ['Draconic Bloodline']), 'Bloodline: Draconic');
+  assert.strictEqual(pick('Kinetic Gate', ['Air Gate', 'Fire Gate'], ['Kinetic Gate (Fire)']), 'Fire Gate');
+  assert.strictEqual(pick('Grim Fascination', ['Blood', 'Bone'], ['Bone Speaker']), null, 'a feat with the option\'s word in it is no choice');
+});
+
+test('a choice the file doesn\'t name is open until picked; the pick builds in its feature', () => {
+  const json = necromancer(5, ['Grim Fascination (Bone)']);
+  const open = C.buildCharacter(json, getLibs());
+  assert.deepStrictEqual(open.classChoices.map((c) => [c.feature, c.picked, c.by]), [['Fatal Method', null, null], ['Grim Fascination', 'Bone', 'sheet']]);
+  const picked = C.buildCharacter(json, getLibs(), { 'Fatal Method': 'Reaper', 'Grim Fascination': 'Blood' });
+  assert.deepStrictEqual(picked.classChoices.map((c) => [c.feature, c.picked, c.by]), [['Fatal Method', 'Reaper', 'pick'], ['Grim Fascination', 'Bone', 'sheet']], 'the file wins over a pick');
+  assert.ok(names(picked).includes('Reaper'));
+  assert.match(opt(picked, 'Thralls').text, /Reaper:/, 'the Thralls card knows a method picked in the app');
+  assert.ok(!names(picked).includes('Blood'));
+  assert.deepStrictEqual(C.buildCharacter(json, getLibs(), { 'Fatal Method': 'Not an option' }).classChoices[0].picked, null);
+});
+
+test('a necromancer\'s thralls (class-extras.json): their rules, and a Thrall Strike with the spell attack', () => {
+  const ch = C.buildCharacter(necromancer(5, ['Grim Fascination (Bone)']), getLibs());
+  assert.match(opt(ch, 'Thralls').text, /Speed 20 feet/, 'bone thralls are faster');
+  const st = opt(ch, 'Thrall Strike');
+  assert.ok(st && st.strike.thrall);
+  assert.strictEqual(st.strike.bonus, ch.sheet.spellcasting.find((e) => e.type === 'focus').attack);
+  assert.deepStrictEqual(st.strike.damage[0], { formula: '2d6', type: 'bludgeoning' });
+  assert.deepStrictEqual(st.strike.hands, { hold: 0, strike: 0, twoHand: null }, 'nothing to hold');
+  assert.ok(!opt(character('bard'), 'Thralls'), 'only for a necromancer');
+  const O = require('../src/options');
+  assert.ok(!O.itemsOf(ch).some((i) => i.id === st.id), 'not in the Hands panel');
+  assert.ok(!O.offTurnStrikes(ch, Object.assign({ character: ch }, O.freshTracker())).some((s) => s.o.id === st.id), 'not one of your reaction Strikes');
+});

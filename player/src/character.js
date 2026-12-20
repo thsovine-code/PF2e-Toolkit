@@ -3,9 +3,9 @@
  * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
  * Works in Node (require) and in the browser (window.BLCharacter). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'));
-  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat);
-})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH) {
   const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -149,14 +149,16 @@
    * { actions, feats, features, heritages, gear, spells, core } where core is player/data/core-actions.json.
    * Returns { error } or the character.
    */
-  function buildCharacter(json, libs) {
+  /* picks: { choice feature name: the option the player picked in the app } (Hybrid Study: Laughing Shadow), for a
+   * class choice the file doesn't name. Kept with the character's source, so a rebuild keeps them. */
+  function buildCharacter(json, libs, picks) {
     const L = libsOf(libs);
     const build = PB.findBuilds(json)[0];
     if (!build) return { error: 'That file does not look like a Pathbuilder 2e export.' };
     const conv = PB.convertBuild(build, { lookupSpell: L.lookupSpell });
     if (conv.error) return { error: conv.error };
     conv.sheet.strikes = Ref.pcStrikes(L.gear, conv.sheet.strikes, true);
-    return assemble(build, conv, L, null);
+    return assemble(build, conv, L, null, picks);
   }
 
   /**
@@ -166,13 +168,13 @@
    * lists, the ones it only names ("Additional Feats") are looked up by name, and one the lists lack keeps the PDF's
    * own text. Returns { error } or the character, like buildCharacter.
    */
-  function characterFromPdf(lines, libs) {
+  function characterFromPdf(lines, libs, picks) {
     const L = libsOf(libs);
     const conv = PB.convertStatBlock(lines, { lookupSpell: L.lookupSpell });
     if (conv.error) return { error: conv.error };
     if (PB.isPetSheet(conv.sheet)) return { error: 'That is a pet\'s or companion\'s stat block. Import the character\'s own PDF.' };
     conv.sheet.strikes = Ref.pcStrikes(L.gear, conv.sheet.strikes, false);
-    const ch = assemble(pdfBuild(conv), conv, L, conv.sheet.abilities || []);
+    const ch = assemble(pdfBuild(conv), conv, L, conv.sheet.abilities || [], picks);
     ch.fromPdf = true;
     return ch;
   }
@@ -212,8 +214,92 @@
       heritages: asLib(libs.heritages), gear: asLib(libs.gear), spells, lookupSpell: spells ? (n) => SP.find(spells, n) : undefined, asLib };
   }
 
+  /* ---------- Class features the file doesn't name ----------
+   * A Pathbuilder PDF names only some class features, and names a class choice in brackets: "Hunter's Edge
+   * (Precision)". The class's list (reference/classes.json, from Foundry) says what the class has at each level and what
+   * each choice is between. */
+  const sentencesOf = (text) => String(text || '').toLowerCase().split(/(?<=[.!?])\s+|\n+/).map((x) => x.replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x.length > 12);
+  /** The class's record in classes.json for a class name ("Ranger"), or null. */
+  function classOf(classes, name) {
+    const k = key(name);
+    return k ? (classes || []).find((c) => key(c.name) === k) || null : null;
+  }
+  /** The option a file names for a choice, in Pathbuilder's wordings: "Hunter's Edge (Precision)" or "Hunter's Edge:
+   * Flurry" (the PDF and the JSON), "Thief Racket", "Gymnast Style" or "Draconic Bloodline" (the choice's own word
+   * around the option), or just the option ("Laughing Shadow", "Polymath"). specials: the file's specials; names: those
+   * and its feats and abilities, which only count by the option's whole name. */
+  function choiceNamed(choice, specials, names) {
+    const opts = choice.options, f = key(choice.feature);
+    const fit = (x) => { const k = key(x); return opts.find((o) => key(o) === k) || opts.find((o) => key(o).includes(k) && k.length > 3) || null; };
+    for (const n of specials) {
+      const m = /^(.+?)\s*(?:\(([^()]+)\)|:\s*(.+))\s*$/.exec(n);
+      if (m && key(m[1]) === f) { const o = fit(m[2] || m[3]); if (o) return o; }
+    }
+    for (const n of names) { const o = opts.find((x) => key(x) === key(n)); if (o) return o; }
+    // the choice's own words (racket, style, bloodline, order...) taken off both sides
+    const own = new Set(f.split(/[^a-z]+/).filter(Boolean).map((w) => w.replace(/(?:'s|s)$/, '')));
+    const base = (x) => key(x).split(/[^a-z]+/).filter((w) => w && !own.has(w.replace(/s$/, ''))).join(' ');
+    for (const n of specials) { const b = base(n); const o = b && opts.find((x) => base(x) === b); if (o) return o; }
+    return null;
+  }
+  /**
+   * Adds the class features up to the character's level that it doesn't have yet, and each class choice's feature, by
+   * addFeature. A feature it already has under an older name (Evasion for Tempered Reflexes, Juggernaut for Battle
+   * Hardened) is known by its rules: every sentence after the first (the flavour) is in a card it has.
+   * Returns [{ feature, options, picked, by: 'sheet'|'pick'|null }] for the class's choices up to its level.
+   */
+  function fillClass(build, level, classes, picks, find, addFeature, seen, cards, own) {
+    const cls = classOf(classes, build.class);
+    if (!cls) return [];
+    const lvl = Number(level) || 1;
+    const names = (build.specials || []).concat((build.feats || []).map((f) => (Array.isArray(f) ? f[0] : f && f.name)), (own || []).map((a) => a && a.name)).filter(Boolean);
+    const out = [];
+    for (const c of cls.choices.filter((x) => x.level <= lvl)) {
+      const fromSheet = choiceNamed(c, build.specials || [], names);
+      const picked = fromSheet || (c.options.includes(picks[c.feature]) ? picks[c.feature] : null);
+      if (picked) addFeature(picked, { choiceOf: c.feature });
+      out.push({ feature: c.feature, options: c.options, picked, by: fromSheet ? 'sheet' : picked ? 'pick' : null });
+    }
+    const known = new Set();
+    for (const o of cards()) for (const x of sentencesOf(o.text)) known.add(x);
+    for (const f of cls.features.filter((x) => x.level <= lvl)) {
+      const rec = find(f.name);
+      if (!rec || seen.has(key(f.name)) || seen.has(key(rec.name))) continue;
+      const rest = sentencesOf(rec.text).slice(1);
+      if (rest.length && rest.every((x) => known.has(x))) continue;      // the same feature under its older name
+      const before = cards().length;
+      addFeature(f.name, { fromLevel: f.level });
+      for (const o of cards().slice(before)) for (const x of sentencesOf(o.text)) known.add(x);
+    }
+    return out;
+  }
+
+  /**
+   * The class rules from class-extras.json (rules Foundry has no feature for) up to the character's level: a passive card
+   * each, and for the necromancer's thralls (thralls.js) the thrall's Strike as well, rolled with the spell attack.
+   */
+  function addExtras(build, level, sheet, extras, add, choices) {
+    const cls = extras && Object.keys(extras).find((k) => k.charAt(0) !== '_' && key(k) === key(build.class));
+    if (!cls) return;
+    for (const x of extras[cls]) {
+      if (!x || !x.name || (Number(x.level) || 1) > (Number(level) || 1)) continue;
+      if (x.from === 'thralls') {
+        // thralls.js reads the choices from the sheet's text ("Grim Fascination (Bone)"): a pick made in the app goes there too
+        const picked = (choices || []).filter((c) => c.picked).map((c) => c.feature + ' (' + c.picked + ')').join(', ');
+        const sum = TH && TH.summary(Object.assign({}, sheet, { description: String(sheet.description || '') + (picked ? '\n' + picked : '') }));
+        if (!sum) continue;     // no Create Thrall or Command a Thrall on the sheet
+        add({ id: 'feature:thralls', name: x.name, cost: null, traits: [], trigger: '', requirements: '', frequency: '', text: sum.text, source: 'Class feature', group: 'passive', skill: null, trainedOnly: false });
+        const st = TH.strikes(sheet)[0];
+        if (st) add({ id: 'thrall:strike', name: 'Thrall Strike', cost: 1, traits: ['attack', 'concentrate', 'necromancer'], trigger: '', requirements: 'A thrall within 30 feet.', frequency: '',
+          text: 'Command a Thrall: one thrall within 30 feet makes a melee Strike against a creature in its reach, with your spell attack modifier. It counts toward your multiple attack penalty.',
+          source: 'Command a Thrall', group: 'strike', skill: null, trainedOnly: false,
+          strike: { id: 'thrall', bonus: st.bonus, damage: st.damage, attackType: 'melee', agile: false, hands: { hold: 0, strike: 0, twoHand: null }, weaponGroup: null, potency: 0, grievous: false, thrall: true } });
+      } else if (x.text) add({ id: 'feature:' + slug(x.name), name: x.name, cost: null, traits: [], trigger: '', requirements: '', frequency: '', text: x.text, source: 'Class feature', group: 'passive', skill: null, trainedOnly: false });
+    }
+  }
+
   /* The character from a build (JSON, or what a PDF tells), its converted sheet, and, from a PDF, the abilities it prints. */
-  function assemble(build, conv, L, own) {
+  function assemble(build, conv, L, own, picks) {
     const libs = L.raw, asLib = L.asLib, actions = L.actions, feats = L.feats, features = L.features, heritages = L.heritages, gear = L.gear;
     const sheet = conv.sheet;
     const options = [], passives = [], unmatched = [], seen = new Set();
@@ -282,16 +368,24 @@
       add(option('feat:' + slug(rec.name), rec, { source }));
       addGranted(rec.text, rec.name);
     }
-    for (const name of build.specials || []) {
-      if (SKILLS.includes(key(name))) continue;                       // a skill increase, not a feature
+    // A class feature by name: its card, and the actions it hands out. Returns whether the lists have it.
+    const addFeature = (name, extra) => {
       const rec = findIn(features, name) || findIn(actions, name) || findIn(feats, name);
-      if (!rec) { if (!seen.has(key(name))) unmatched.push({ name, source: 'Class feature' }); continue; }
+      if (!rec) return false;
       const before = options.length + passives.length;
       addGranted(rec.text, rec.name);
       // A feature that only hands out an action is shown by that action; one with rules of its own is shown too.
       const handedOut = options.length + passives.length > before && !costOf(rec) && granted(rec.text).length && splitText(rec.text).text.length < 220;
-      if (!handedOut) add(option((costOf(rec) ? 'action:' : 'feature:') + slug(rec.name), rec, { source: 'Class feature' }));
+      if (!handedOut) add(option((costOf(rec) ? 'action:' : 'feature:') + slug(rec.name), rec, Object.assign({ source: 'Class feature' }, extra)));
+      return true;
+    };
+    for (const name of build.specials || []) {
+      if (SKILLS.includes(key(name))) continue;                       // a skill increase, not a feature
+      if (!addFeature(name) && !seen.has(key(name))) unmatched.push({ name, source: 'Class feature' });
     }
+    const classChoices = fillClass(build, conv.level, libs && libs.classes, picks || {}, (n) => findIn(features, n) || findIn(actions, n) || findIn(feats, n),
+      addFeature, seen, () => options.concat(passives), own);
+    addExtras(build, conv.level, sheet, libs && libs.extras, add, classChoices);
     // Spells: one card per spell and casting, so the engine weighs their action costs like any other option. spell.ci is
     // the casting's place in sheet.spellcasting, where the engine finds its slots or Focus Points (options.js spellUse).
     // A spell prepared twice is one card; the engine counts both copies.
@@ -358,12 +452,12 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), classChoices, built: BUILD
     };
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 6;
+  const BUILD = 7;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };
@@ -516,5 +610,5 @@
     return best;
   }
 
-  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, saveUpgrades, readSaveUpgrade, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

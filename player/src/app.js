@@ -64,13 +64,14 @@
   function loadLibs() {
     if (!libsPromise) {
       const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); });
-      const names = ['actions', 'feats', 'features', 'heritages', 'gear', 'traits'];
-      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json')]))
+      const names = ['actions', 'feats', 'features', 'heritages', 'gear', 'traits', 'classes'];
+      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json'), get('data/class-extras.json')]))
         .then((lists) => {
           const libs = {};
           names.forEach((n, i) => { libs[n] = ['actions', 'feats', 'features'].includes(n) ? C.pcLibrary(lists[i]) : lists[i]; });
           libs.spells = lists[names.length];
           libs.core = lists[names.length + 1];
+          libs.extras = lists[names.length + 2];
           return libs;
         })
         .catch((e) => { libsPromise = null; throw e; });
@@ -291,6 +292,9 @@
       },
       /** Saved characters an older version built, with no file kept to build them again from. */
       // (before builds were numbered: one with no class DC was built before weapon groups and class DC came in)
+      /** The class choices the file didn't name, and the ones picked here: [{ feature, options, picked, by }]. The ones the
+       * file names (by 'sheet') aren't asked about. */
+      classChoicesShown() { return ((this.character && this.character.classChoices) || []).filter((c) => c.by !== 'sheet'); },
       staleNames() { return Object.values(this.characters).filter((ch) => !ch.source && (ch.built ? ch.built !== C.BUILD : !('classDc' in ch))).map((ch) => ch.name); },
       targets() { return (this.tracker && this.tracker.targets) || []; },
       /** The picked target, or null. */
@@ -553,7 +557,7 @@
       quickMoves() {
         if (!this.character) return null;
         const by = (n) => this.cards.find((c) => !c.o.strike && c.o.name.toLowerCase() === n) || null;
-        const held = new Set(this.loadout ? this.loadout.held.map((h) => h.id) : []), strikes = this.cards.filter((c) => c.o.strike);
+        const held = new Set(this.loadout ? this.loadout.held.map((h) => h.id) : []), strikes = this.cards.filter((c) => c.o.strike && !c.o.strike.thrall);
         const inHand = strikes.filter((c) => held.has(c.o.id));
         return { strikes: inHand.length ? inHand : strikes.filter((c) => c.o.traits.includes('unarmed')), stride: by('stride'), step: by('step') };
       },
@@ -792,15 +796,18 @@
       flash(msg) { this.message = msg; clearTimeout(this._flash); this._flash = setTimeout(() => { this.message = ''; }, 4000); },
 
       /* ---------- Loading characters ---------- */
-      addFromJson(json, label) { return this.addCharacter((libs) => C.buildCharacter(json, libs), label, { json }); },
+      addFromJson(json, label) { return this.addCharacter((libs, picks) => C.buildCharacter(json, libs, picks), label, { json }); },
       /* make(libs) builds the character from a JSON or a PDF's lines, or returns { error }. source ({ json } or
        * { pdf: lines }) is kept with it, so a newer version of the app can build it again. */
       async addCharacter(make, label, source) {
         this.busy = true;
         try {
           const libs = await loadLibs();
-          const ch = make(libs);
+          let ch = make(libs);
           if (ch.error) { this.flash(ch.error); return; }
+          // Importing the file again keeps the class choices picked here for this character.
+          const was = this.characters[ch.id], picks = was && was.source && was.source.picks;
+          if (picks) { ch = make(libs, picks); if (source) source = Object.assign({}, source, { picks }); }
           ch.importedAt = new Date().toISOString();
           if (source) ch.source = source;
           const old = this.trackers[ch.id];
@@ -827,7 +834,7 @@
           try { lines = await window.PF2EPdfText.extractLinesAsync(await file.arrayBuffer()); }
           catch (e) { this.flash(e.message); return; }
           finally { this.busy = false; }
-          await this.addCharacter((libs) => C.characterFromPdf(lines, libs), file.name, { pdf: lines });
+          await this.addCharacter((libs, picks) => C.characterFromPdf(lines, libs, picks), file.name, { pdf: lines });
           return;
         }
         try { await this.addFromJson(JSON.parse(await file.text()), file.name); }
@@ -848,13 +855,31 @@
         const chars = Object.assign({}, this.characters);
         for (const ch of old) {
           try {
-            const n = ch.source.json ? C.buildCharacter(ch.source.json, libs) : C.characterFromPdf(ch.source.pdf, libs);
+            const n = this.buildFrom(ch.source, libs);
             if (n.error || n.id !== ch.id) continue;
             chars[ch.id] = Object.assign(n, { importedAt: ch.importedAt, source: ch.source });
           } catch (e) { /* keep the old build */ }
         }
         this.characters = chars;
         this.save();
+      },
+      /** The character built again from what it was imported from ({ json } or { pdf }), with its class picks. */
+      buildFrom(source, libs) { return source.json ? C.buildCharacter(source.json, libs, source.picks) : C.characterFromPdf(source.pdf, libs, source.picks); },
+      /** A class choice the file doesn't name (Hybrid Study: Laughing Shadow), picked here: kept with the character's source
+       * and built in at once, so its feature's card and actions show. */
+      async setClassPick(feature, option) {
+        const ch = this.character;
+        if (!ch || !ch.source) { this.flash('Import the Pathbuilder file again to pick this.'); return; }
+        let libs;
+        try { libs = await loadLibs(); } catch (e) { this.flash('Could not load the rules data (' + e.message + ').'); return; }
+        const picks = Object.assign({}, ch.source.picks || {});
+        if (option) picks[feature] = option; else delete picks[feature];
+        const source = Object.assign({}, ch.source, { picks });
+        const n = this.buildFrom(source, libs);
+        if (n.error || n.id !== ch.id) { this.flash(n.error || 'Could not build the character again.'); return; }
+        this.characters = Object.assign({}, this.characters, { [ch.id]: Object.assign(n, { importedAt: ch.importedAt, source }) });
+        this.save();
+        this.flash(option ? feature + ': ' + option + '. Its rules are on your cards now.' : feature + ': not picked.');
       },
       pick(id) { this.activeId = id; this.undoStack = []; this.log = []; this.notes = []; this.save(); },
       removeCharacter() {

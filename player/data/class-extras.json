@@ -1,0 +1,6 @@
+{
+  "_about": "Class rules Foundry's class lists don't have as a feature of their own, added to every character of the class from the level given. An entry has text (its rules), or from: the shared module that writes its rules from the character's sheet (thralls: shared/src/thralls.js, which also gives the thrall's Strike).",
+  "Necromancer": [
+    { "level": 1, "name": "Thralls", "from": "thralls" }
+  ]
+}
