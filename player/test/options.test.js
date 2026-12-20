@@ -122,6 +122,21 @@ test('the loadout: what a character starts holding, and what is free', () => {
   assert.ok(!O.itemsOf(y).some((i) => i.name === 'Fist'), 'fists are not held');
 });
 
+test('hands: every character can draw an object, which fills a hand until it is put away', () => {
+  const sw = character('swashbuckler');
+  assert.ok(O.itemsOf(sw).some((i) => i.id === O.OBJECT_ID), 'the object is always there to draw');
+  let tr = O.freshTracker(sw);
+  assert.strictEqual(O.loadout(sw, tr.held).free, 1, 'the flail takes one hand');
+  const d = O.draw(tr, sw, O.OBJECT_ID);
+  assert.ok(!d.error, d.error);
+  tr = d.tracker;
+  assert.strictEqual(tr.turn.actionsUsed, 1, 'drawing it is an Interact');
+  assert.strictEqual(O.loadout(sw, tr.held).free, 0, 'no hand free while holding it');
+  assert.strictEqual(O.handOption(tr, sw, { what: 'stow', id: O.OBJECT_ID }, false).name, 'Stow the object');
+  tr = O.stow(tr, sw, O.OBJECT_ID).tracker;
+  assert.strictEqual(O.loadout(sw, tr.held).free, 1);
+});
+
 test('hands: a Strike needs its weapon in hand, and a bow both hands to fire', () => {
   const y = character('yaratza');
   let tr = O.freshTracker(y);

@@ -7,10 +7,12 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=9ad2f097">
+<link rel="stylesheet" href="src/styles.css?v=424ecabb">
 </head>
 <body>
 <div id="app" v-cloak>
+  <!-- this character's portrait, faint behind everything (Settings → Portrait); the picture is the --portrait variable -->
+  <div class="portrait-bg" v-if="portraitUrl" aria-hidden="true"></div>
 
   <header class="top">
     <div class="brand">Bone Ledger</div>
@@ -19,7 +21,7 @@
       <div class="sub">{{ character.className }} {{ character.level }}<span v-if="character.ancestry"> &middot; {{ character.ancestry }}</span><span v-if="character.heritage"> ({{ character.heritage }})</span><span v-if="character.fromPdf"> &middot; from a PDF</span></div>
     </div>
     <div class="stats" v-if="character && defenses">
-      <div class="stat hp" :class="hpClass()" title="Hit points" v-if="!prefs.side">
+      <div class="stat hp" :class="hpClass()" title="Hit points" v-if="!prefs.side && !prefs.footer">
         <span class="k">HP</span>
         <span class="v">{{ tracker.hp ? tracker.hp.current : hpMax }}<small>/{{ hpMax }}</small><em v-if="tracker.hp && tracker.hp.temp"> +{{ tracker.hp.temp }}</em></span>
       </div>
@@ -68,11 +70,31 @@
                       <span class="opt-hint">Line: one line a card, with its cost, name, numbers and traits; click the name for the whole card.</span></span>
                     <span class="seg"><button type="button" v-for="cs in cardStyles" :key="cs.value" :class="{ on: prefs.cardStyle === cs.value }" :aria-pressed="prefs.cardStyle === cs.value" @click="prefs.cardStyle = cs.value">{{ cs.label }}</button></span>
                   </div>
-                  <label class="opt" v-for="o in p.options" :key="o.key" :class="{ off: o.needs && !prefs[o.needs] }">
-                    <span class="opt-text"><span class="opt-label">{{ o.label }}</span>
-                      <span class="opt-hint" v-if="o.needs && !prefs[o.needs] ? o.off : o.hint">{{ o.needs && !prefs[o.needs] ? o.off : o.hint }}</span></span>
-                    <input type="checkbox" class="switch" role="switch" v-model="prefs[o.key]" :disabled="!!o.needs && !prefs[o.needs]">
-                  </label>
+                  <!-- the background portrait: this character's picture, faint behind the page -->
+                  <div class="opt" v-if="p.key === 'portrait'">
+                    <span class="opt-text"><span class="opt-label">Background portrait</span>
+                      <span class="opt-hint">{{ character ? 'A picture of ' + character.name + ', faint behind the page. It stays in this browser, for this character.' : 'Load a character first.' }}</span></span>
+                    <span class="portrait-btns">
+                      <label class="btn small" :class="{ busy: !character }">{{ portraitUrl ? 'Change' : 'Choose a picture' }}<input type="file" accept="image/*" @change="pickPortrait" hidden></label>
+                      <button class="btn small ghost" v-if="portraitUrl" @click="removePortrait">Remove</button>
+                    </span>
+                  </div>
+                  <div class="portrait-thumb" v-if="p.key === 'portrait' && portraitUrl" aria-hidden="true"></div>
+                  <template v-for="o in p.options" :key="o.key">
+                    <div class="opt range" v-if="o.type === 'range'">
+                      <span class="opt-text"><span class="opt-label">{{ o.label }}</span><span class="opt-hint" v-if="o.hint">{{ o.hint }}</span></span>
+                      <span class="range-row">
+                        <input type="range" :min="o.min" :max="o.max" :step="o.step" v-model.number="prefs[o.key]" :aria-label="o.label" :aria-valuetext="prefs[o.key] + o.unit">
+                        <span class="range-value">{{ prefs[o.key] }}{{ o.unit }}</span>
+                        <button type="button" class="range-reset" :disabled="prefs[o.key] === defaultOf(o.key)" @click="prefs[o.key] = defaultOf(o.key)" :title="'Back to ' + defaultOf(o.key) + o.unit" :aria-label="'Reset ' + o.label">&#8635;</button>
+                      </span>
+                    </div>
+                    <label class="opt" v-else :class="{ off: o.needs && !prefs[o.needs] }">
+                      <span class="opt-text"><span class="opt-label">{{ o.label }}</span>
+                        <span class="opt-hint" v-if="o.needs && !prefs[o.needs] ? o.off : o.hint">{{ o.needs && !prefs[o.needs] ? o.off : o.hint }}</span></span>
+                      <input type="checkbox" class="switch" role="switch" v-model="prefs[o.key]" :disabled="!!o.needs && !prefs[o.needs]">
+                    </label>
+                  </template>
                   <div class="opt opt-block" v-if="p.key === 'colours'">
                     <div class="swatch-grid" role="group" aria-label="Colour scheme">
                       <button type="button" v-for="t in themes" :key="t.id" class="swatch-btn" :class="{ active: prefs.theme === t.id }" :aria-pressed="prefs.theme === t.id" @click="prefs.theme = t.id">
@@ -180,90 +202,19 @@
     </section>
 
     <div id="turn-wide" class="turn-wide-slot"></div>   <!-- This turn, when it spans the page -->
+    <!-- The bar along the bottom (Settings → Layout): Hit points and Hands, fixed there. Always in the page, so the
+         panels can be sent to it; hidden while the setting is off. -->
+    <footer class="foot-bar" ref="foot" v-show="prefs.footer" aria-label="Hit points and hands">
+      <div id="foot-hp" class="foot-slot"></div>
+      <div id="foot-hands" class="foot-slot"></div>
+    </footer>
     <div class="layout" :class="{ 'no-side': !prefs.side, 'no-log': !prefs.log }" :style="layoutStyle">
       <aside class="side" v-if="prefs.side">
-        <!-- Hit points and conditions in one panel. The big number is a box to type in: -7 damage (temporary HP first),
-             +5 heal, 30 sets it. The small box on the right is the temporary HP. -->
-        <section class="panel hp-panel">
-          <h4>Hit points</h4>
-          <div class="hp-big" :class="hpClass()">
-            <input class="hp-in" type="text" inputmode="text" autocomplete="off" v-model="hpInput" :placeholder="String(hpNow)" @keydown.enter="applyHp()" @keydown.esc="hpInput = ''; $event.target.blur()" @blur="hpInput = ''"
-              aria-label="Hit points: type -7 for damage, +5 to heal, or a number to set them" title="Type -7 for damage (temporary HP first), +5 to heal, or 30 to set your HP, then Enter">
-            <span class="max">/ {{ hpMax }}</span>
-            <label class="temp-box" :class="{ has: tracker.hp && tracker.hp.temp }" title="Temporary HP: damage comes off these first. Type the amount you have and press Enter (0 clears them).">
-              <span>temp</span>
-              <input type="text" inputmode="numeric" autocomplete="off" v-model="tempInput" :placeholder="String((tracker.hp && tracker.hp.temp) || 0)" @keydown.enter="applyTemp()" @keydown.esc="tempInput = ''; $event.target.blur()" @blur="tempInput = ''" aria-label="Temporary hit points">
-            </label>
-          </div>
-          <div class="hp-bar" aria-hidden="true"><span :style="{ width: Math.round(100 * Math.min(1, hpNow / hpMax)) + '%' }"></span></div>
-          <p class="quiet hp-link" v-if="myToken && linkStatus.level === 'ok'">On your token in Owlbear ({{ myToken.name }}) too.{{ tokenMaxNote ? ' ' + tokenMaxNote + '.' : '' }}</p>
-          <!-- dying and wounded, worked out as HP change; the recovery check is rolled when your turn starts -->
-          <div class="life" v-if="lifeLine" :class="{ dying: dying > 0 }">
-            <span>{{ lifeLine }}</span>
-            <button class="mini-btn" v-if="dying > 0 && heroPoints > 0" @click="heroicRecovery" :title="'Spend all your hero points (' + heroPoints + ') to stop dying: stable at 0 HP, and wounded doesn\'t go up'">Heroic Recovery</button>
-          </div>
-          <div class="hero" title="Hero points: spend one to reroll a check (Reroll in the rolls), or all of them for Heroic Recovery when dying">
-            <span>Hero points</span>
-            <button v-for="n in 3" :key="n" class="hero-pip" :class="{ on: n <= heroPoints }" @click="setHeroPoints(n === heroPoints ? n - 1 : n)" :aria-label="'Hero points: ' + n" :aria-pressed="n <= heroPoints"></button>
-          </div>
-          <p class="link-error" v-if="linkError && myToken">{{ linkError }}</p>
-          <!-- As the GM Aid's bars: the conditions on you as badges (click to raise, right-click or long-press to lower), and
-               + for a palette of every one. -->
-          <div class="cchips" role="group" aria-label="Your conditions: click to raise, right-click or long-press to lower">
-            <!-- a span, not a button: a button may not hold the timer's select -->
-            <span v-for="ch in condChips" :key="ch.key" class="cchip" :class="{ on: ch.on, auto: ch.auto, timed: ch.until }" role="button" tabindex="0" :aria-pressed="ch.on"
-              :title="condChipTip(ch)" @click="quickCond(ch.key)" @keydown.enter.prevent="quickCond(ch.key)" @keydown.space.prevent="quickCond(ch.key)" @keydown.delete="quickCond(ch.key, true)" @keydown.backspace="quickCond(ch.key, true)"
-              v-hold="(e) => { e.preventDefault(); quickCond(ch.key, true); }">{{ ch.label }}<b v-if="ch.valued && ch.on"> {{ ch.value }}</b><select v-if="ch.on" class="timer" :class="{ on: ch.until }" @click.stop @pointerdown.stop @contextmenu.stop @change="setUntil(ch.cond, $event.target.value); $event.target.value = '-'" title="How long it lasts: it comes off by itself when the time is up" aria-label="How long it lasts"><option value="-" selected hidden>&#9201;</option><option v-for="u in untilChoices" :key="u.key" :value="u.key">{{ u.label }}</option></select></span>
-            <span class="quiet no-conds" v-if="!condChips.length">No conditions</span>
-            <span class="cond-add">
-              <button type="button" class="cchip add" @click.stop="toggleCondPalette($event)" :aria-expanded="!!condPalette" aria-haspopup="menu" title="Add or raise a condition" aria-label="Add a condition">+</button>
-              <div class="cond-palette" v-if="condPalette" :style="condPalette" role="menu" aria-label="Conditions" @click.stop @contextmenu.prevent.stop>
-                <button type="button" role="menuitemcheckbox" v-for="c in condPaletteList" :key="c.key" :class="{ on: c.on, auto: c.auto }" :aria-checked="c.on"
-                  @click.stop="quickCond(c.key)" v-hold="(e) => { e.preventDefault(); quickCond(c.key, true); }"
-                  :title="c.tip + ' Click to add it' + (c.valued ? ' or raise it by 1' : '') + '. Right-click or long-press to ' + (c.valued ? 'lower it by 1 (or take it off).' : 'take it off.')">{{ c.label }}<b v-if="c.valued && c.on"> {{ c.value }}</b></button>
-              </div>
-            </span>
-          </div>
-          <ul class="timed" v-if="timedConds.length">
-            <li v-for="c in timedConds" :key="c.key">{{ conditionLabel(c) }}: {{ c.until.from ? c.until.from + ', ' : '' }}{{ untilText(c.until) }}</li>
-          </ul>
-        </section>
+        <div id="side-hp"></div>   <!-- Hit points go here, unless they are in the bar along the bottom (#foot-hp) -->
 
         <div id="targets-left"></div>   <!-- Targets go here when the rolls column is off -->
 
-        <section class="panel hands" v-if="loadout && loadout.items.length">
-          <h4>Hands<span class="after-plan" v-if="planPending"> &middot; after your plan</span></h4>
-          <p class="quiet strap" v-if="prefs.planTurn">The buttons add a step to This turn.</p>
-          <div class="hand-slots">
-            <div v-for="(s, i) in handSlots" :key="i" class="hand" :class="{ empty: !s, both: s && s.both, shield: s && s.kind === 'shield' }">
-              <span class="hlabel">{{ i === 0 ? 'Hand 1' : 'Hand 2' }}</span>
-              <span class="hname">{{ s ? s.name : 'Free' }}</span>
-            </div>
-          </div>
-          <p class="quiet strap" v-if="loadout.buckler">{{ loadout.buckler.name }} strapped on{{ loadout.shield ? ': ready to raise' : ': free that hand to raise it' }}</p>
-          <ul class="gear">
-            <li v-for="g in gearRows" :key="g.id" :class="{ held: g.held !== null, dropped: g.dropped }">
-              <div class="gline">
-                <span class="gname">{{ g.name }}</span>
-                <span class="gtag">{{ g.dropped ? 'on the ground' : g.tag }}</span>
-              </div>
-              <div class="gbtns">
-                <template v-if="g.held !== null">
-                  <button v-if="g.twoHand && g.held === 1" class="mini-btn" @click="changeHands('regrip', g, 2)" title="Add your other hand: Interact">Both hands {{ prefs.freeHands ? '' : '◆' }}</button>
-                  <button v-if="g.twoHand && g.held === 2" class="mini-btn" @click="changeHands('regrip', g, 1)" title="Take a hand off: Release, a free action">One hand ◇</button>
-                  <button v-if="!g.buckler" class="mini-btn" @click="changeHands('stow', g)" title="Put it away: Interact">Stow {{ prefs.freeHands ? '' : '◆' }}</button>
-                  <button v-if="!g.buckler" class="mini-btn" @click="changeHands('drop', g)" title="Let go of it: Release, a free action">Drop ◇</button>
-                  <button v-else class="mini-btn" @click="changeHands('stow', g)" title="Take the buckler off: Interact">Unstrap {{ prefs.freeHands ? '' : '◆' }}</button>
-                </template>
-                <template v-else>
-                  <button class="mini-btn" @click="changeHands('draw', g, g.hold)" :title="(g.dropped ? 'Pick it up' : 'Draw it') + ': Interact'">{{ g.dropped ? 'Pick up' : g.buckler ? 'Strap on' : 'Draw' }} {{ prefs.freeHands ? '' : '◆' }}</button>
-                  <button v-if="g.twoHand" class="mini-btn" @click="changeHands('draw', g, 2)" title="Draw it in both hands: Interact">In both {{ prefs.freeHands ? '' : '◆' }}</button>
-                </template>
-              </div>
-            </li>
-          </ul>
-          <label class="check small"><input type="checkbox" v-model="prefs.freeHands"> Change without spending actions</label>
-        </section>
+        <div id="side-hands"></div>   <!-- and Hands, likewise (#foot-hands) -->
 
         <section class="panel spells-panel" v-if="spellPanels.length">
           <h4>Spells</h4>
@@ -517,6 +468,7 @@
             <div class="rc-cards">
               <option-card v-for="c in reactionCards" :key="c.o.id" :c="c"></option-card>
             </div>
+            <p class="rc-note rc-pin" v-if="!reactionCards.length">Pin your reactions here: right-click (or long-press) one among the cards and pick <b>Pin to favorites</b>.</p>
           </aside>
           <div class="hsplit" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize the Reactions column's height" title="Drag to make the Reactions column taller or shorter. Double-click for the default."
             @pointerdown="startResizeH($event)" @dblclick="prefs.reactH = 250" @keydown.up.prevent="setReactH(prefs.reactH - 24)" @keydown.down.prevent="setReactH(prefs.reactH + 24)"></div>
@@ -528,19 +480,20 @@
            rolls, or in the side panel when the rolls column is off. -->
       <teleport defer :to="prefs.log ? '#targets-right' : '#targets-left'" v-if="prefs.log || prefs.side">
         <section class="panel targets">
-          <h4>Targets</h4>
+          <h4 class="t-head">Targets<button type="button" class="t-add" v-if="!targetForm" @click="openTargetForm()" title="Add a target" aria-label="Add a target">+</button></h4>
           <ul class="tlist" v-if="targets.length">
             <li v-for="t in targets" :key="t.id" :class="{ on: t.id === tracker.targetId, down: t.hp === 0, live: t.live, [t.stance || 'enemy']: t.live }">
               <div class="tline">
                 <button class="tname" @click="pickTarget(t.id === tracker.targetId ? '' : t.id)" :title="t.id === tracker.targetId ? 'Picked: click to roll against no one' : 'Roll against this one'">{{ t.name }}</button>
                 <span class="live-tag" v-if="t.live" :title="'From the GM Aid, through Owlbear' + (t.stance !== 'enemy' ? ' (' + t.stance + ')' : '') + ': its numbers and HP are the GM\'s'">{{ t.stance === 'enemy' ? 'live' : t.stance }}</span>
                 <span class="thp" v-if="t.hp !== null">{{ t.hp }}<template v-if="t.maxHp !== null">/{{ t.maxHp }}</template> HP</span>
+                <button class="mini ts-toggle" v-if="!prefs.targetNumbers" :class="{ on: open['ts:' + t.id] }" @click="toggle('ts:' + t.id)" :aria-pressed="!!open['ts:' + t.id]" :title="open['ts:' + t.id] ? 'Hide its AC and saves' : 'Show its AC and saves'">AC</button>
                 <template v-if="!t.live">
                   <button class="mini" @click="openTargetForm(t)" title="Edit">&#9998;</button>
                   <button class="mini" @click="dropTarget(t)" title="Take it off the list">&times;</button>
                 </template>
               </div>
-              <div class="tstats">
+              <div class="tstats" v-if="prefs.targetNumbers || open['ts:' + t.id]">
                 <span v-for="s in targetStats" :key="s.key" :class="{ lowered: targetStat(t, s).lowered, unknown: t[s.key] === null }" :title="targetStat(t, s).tip">{{ targetStat(t, s).text }}</span>
               </div>
               <!-- Its conditions, to read: the GM's (dashed, already in its numbers) and the ones your rolls put on (Trip,
@@ -574,8 +527,96 @@
             </div>
             <p class="quiet wide">Saves and Perception are modifiers (+12), as the GM would say them. Leave out what you don't know: rolls against it then use the DC box.</p>
           </form>
-          <button class="btn small" v-else @click="openTargetForm()">Add a target</button>
         </section>
+      </teleport>
+
+      <!-- Hit points and Hands: in the side panel, or in the bar along the bottom of the window (Settings → Layout). -->
+      <teleport defer :to="prefs.footer ? '#foot-hp' : '#side-hp'" v-if="prefs.footer || prefs.side">
+          <!-- Hit points and conditions in one panel. The big number is a box to type in: -7 damage (temporary HP first),
+               +5 heal, 30 sets it. The small box on the right is the temporary HP. -->
+          <section class="panel hp-panel">
+            <h4>Hit points</h4>
+            <div class="hp-main">
+            <div class="hp-big" :class="hpClass()">
+              <input class="hp-in" type="text" inputmode="text" autocomplete="off" v-model="hpInput" :placeholder="String(hpNow)" @keydown.enter="applyHp()" @keydown.esc="hpInput = ''; $event.target.blur()" @blur="hpInput = ''"
+                aria-label="Hit points: type -7 for damage, +5 to heal, or a number to set them" title="Type -7 for damage (temporary HP first), +5 to heal, or 30 to set your HP, then Enter">
+              <span class="max">/ {{ hpMax }}</span>
+              <label class="temp-box" :class="{ has: tracker.hp && tracker.hp.temp }" title="Temporary HP: damage comes off these first. Type the amount you have and press Enter (0 clears them).">
+                <span>temp</span>
+                <input type="text" inputmode="numeric" autocomplete="off" v-model="tempInput" :placeholder="String((tracker.hp && tracker.hp.temp) || 0)" @keydown.enter="applyTemp()" @keydown.esc="tempInput = ''; $event.target.blur()" @blur="tempInput = ''" aria-label="Temporary hit points">
+              </label>
+            </div>
+            <div class="hp-bar" aria-hidden="true"><span :style="{ width: Math.round(100 * Math.min(1, hpNow / hpMax)) + '%' }"></span></div>
+            <p class="quiet hp-link" v-if="myToken && linkStatus.level === 'ok'">On your token in Owlbear ({{ myToken.name }}) too.{{ tokenMaxNote ? ' ' + tokenMaxNote + '.' : '' }}</p>
+            <!-- dying and wounded, worked out as HP change; the recovery check is rolled when your turn starts -->
+            <div class="life" v-if="lifeLine" :class="{ dying: dying > 0 }">
+              <span>{{ lifeLine }}</span>
+              <button class="mini-btn" v-if="dying > 0 && heroPoints > 0" @click="heroicRecovery" :title="'Spend all your hero points (' + heroPoints + ') to stop dying: stable at 0 HP, and wounded doesn\'t go up'">Heroic Recovery</button>
+            </div>
+            <div class="hero" title="Hero points: spend one to reroll a check (Reroll in the rolls), or all of them for Heroic Recovery when dying">
+              <span>Hero points</span>
+              <button v-for="n in 3" :key="n" class="hero-pip" :class="{ on: n <= heroPoints }" @click="setHeroPoints(n === heroPoints ? n - 1 : n)" :aria-label="'Hero points: ' + n" :aria-pressed="n <= heroPoints"></button>
+            </div>
+            <p class="link-error" v-if="linkError && myToken">{{ linkError }}</p>
+            </div>
+            <div class="hp-conds">
+            <!-- As the GM Aid's bars: the conditions on you as badges (click to raise, right-click or long-press to lower), and
+                 + for a palette of every one. -->
+            <div class="cchips" role="group" aria-label="Your conditions: click to raise, right-click or long-press to lower">
+              <!-- a span, not a button: a button may not hold the timer's select -->
+              <span v-for="ch in condChips" :key="ch.key" class="cchip" :class="{ on: ch.on, auto: ch.auto, timed: ch.until }" role="button" tabindex="0" :aria-pressed="ch.on"
+                :title="condChipTip(ch)" @click="quickCond(ch.key)" @keydown.enter.prevent="quickCond(ch.key)" @keydown.space.prevent="quickCond(ch.key)" @keydown.delete="quickCond(ch.key, true)" @keydown.backspace="quickCond(ch.key, true)"
+                v-hold="(e) => { e.preventDefault(); quickCond(ch.key, true); }">{{ ch.label }}<b v-if="ch.valued && ch.on"> {{ ch.value }}</b><select v-if="ch.on" class="timer" :class="{ on: ch.until }" @click.stop @pointerdown.stop @contextmenu.stop @change="setUntil(ch.cond, $event.target.value); $event.target.value = '-'" title="How long it lasts: it comes off by itself when the time is up" aria-label="How long it lasts"><option value="-" selected hidden>&#9201;</option><option v-for="u in untilChoices" :key="u.key" :value="u.key">{{ u.label }}</option></select></span>
+              <span class="quiet no-conds" v-if="!condChips.length">No conditions</span>
+              <span class="cond-add">
+                <button type="button" class="cchip add" @click.stop="toggleCondPalette($event)" :aria-expanded="!!condPalette" aria-haspopup="menu" title="Add or raise a condition" aria-label="Add a condition">+</button>
+                <div class="cond-palette" v-if="condPalette" :style="condPalette" role="menu" aria-label="Conditions" @click.stop @contextmenu.prevent.stop>
+                  <button type="button" role="menuitemcheckbox" v-for="c in condPaletteList" :key="c.key" :class="{ on: c.on, auto: c.auto }" :aria-checked="c.on"
+                    @click.stop="quickCond(c.key)" v-hold="(e) => { e.preventDefault(); quickCond(c.key, true); }"
+                    :title="c.tip + ' Click to add it' + (c.valued ? ' or raise it by 1' : '') + '. Right-click or long-press to ' + (c.valued ? 'lower it by 1 (or take it off).' : 'take it off.')">{{ c.label }}<b v-if="c.valued && c.on"> {{ c.value }}</b></button>
+                </div>
+              </span>
+            </div>
+            <ul class="timed" v-if="timedConds.length">
+              <li v-for="c in timedConds" :key="c.key">{{ conditionLabel(c) }}: {{ c.until.from ? c.until.from + ', ' : '' }}{{ untilText(c.until) }}</li>
+            </ul>
+            </div>
+          </section>
+      </teleport>
+      <teleport defer :to="prefs.footer ? '#foot-hands' : '#side-hands'" v-if="(prefs.footer || prefs.side) && loadout && loadout.items.length">
+          <section class="panel hands">
+            <h4>Hands<span class="after-plan" v-if="planPending"> &middot; after your plan</span></h4>
+            <p class="quiet strap" v-if="prefs.planTurn">The buttons add a step to This turn.</p>
+            <div class="hand-slots">
+              <div v-for="(s, i) in handSlots" :key="i" class="hand" :class="{ empty: !s, both: s && s.both, shield: s && s.kind === 'shield' }">
+                <span class="hlabel">{{ i === 0 ? 'Hand 1' : 'Hand 2' }}</span>
+                <span class="hname">{{ s ? s.name : 'Free' }}</span>
+              </div>
+            </div>
+            <p class="quiet strap" v-if="loadout.buckler">{{ loadout.buckler.name }} strapped on{{ loadout.shield ? ': ready to raise' : ': free that hand to raise it' }}</p>
+            <ul class="gear">
+              <li v-for="g in gearRows" :key="g.id" :class="{ held: g.held !== null, dropped: g.dropped }">
+                <div class="gline">
+                  <span class="gname">{{ g.name }}</span>
+                  <span class="gtag">{{ g.dropped ? 'on the ground' : g.tag }}</span>
+                </div>
+                <div class="gbtns">
+                  <template v-if="g.held !== null">
+                    <button v-if="g.twoHand && g.held === 1" class="mini-btn" @click="changeHands('regrip', g, 2)" title="Add your other hand: Interact">Both hands {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button v-if="g.twoHand && g.held === 2" class="mini-btn" @click="changeHands('regrip', g, 1)" title="Take a hand off: Release, a free action">One hand ◇</button>
+                    <button v-if="!g.buckler" class="mini-btn" @click="changeHands('stow', g)" title="Put it away: Interact">Stow {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button v-if="!g.buckler" class="mini-btn" @click="changeHands('drop', g)" title="Let go of it: Release, a free action">Drop ◇</button>
+                    <button v-else class="mini-btn" @click="changeHands('stow', g)" title="Take the buckler off: Interact">Unstrap {{ prefs.freeHands ? '' : '◆' }}</button>
+                  </template>
+                  <template v-else>
+                    <button class="mini-btn" @click="changeHands('draw', g, g.hold)" :title="(g.dropped ? 'Pick it up' : 'Draw it') + ': Interact'">{{ g.dropped ? 'Pick up' : g.buckler ? 'Strap on' : 'Draw' }} {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button v-if="g.twoHand" class="mini-btn" @click="changeHands('draw', g, 2)" title="Draw it in both hands: Interact">In both {{ prefs.freeHands ? '' : '◆' }}</button>
+                  </template>
+                </div>
+              </li>
+            </ul>
+            <label class="check small"><input type="checkbox" v-model="prefs.freeHands"> Change without spending actions</label>
+          </section>
       </teleport>
     </div>
   </template>
@@ -598,7 +639,7 @@
 <template id="option-card">
   <!-- A spell as a row (Settings or the Spells heading's Rows button): name, save, range, damage, slots and the cast
        buttons on one line; the rules text opens under it. -->
-  <div v-if="row" class="spell-row" :class="['st-' + c.view.status, { open: isOpen(c.o.id), dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)">
+  <div v-if="row" class="spell-row" :class="['st-' + c.view.status, 'gc-' + c.o.group, { open: isOpen(c.o.id), dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)">
     <div class="sr-line">
       <span class="cost sr-cost" v-if="c.o.costs">{{ glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost sr-cost" v-else>{{ glyph(c.o.cost) }}</span>
@@ -627,7 +668,7 @@
   </div>
   <!-- The Line card style: cost, name | the numbers that matter (traits), and the button; reminders under it. The name
        opens the whole card (and its header's ⌃ closes it again). -->
-  <div v-else-if="asLine" class="card-line" :class="['st-' + c.view.status, { dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
+  <div v-else-if="asLine" class="card-line" :class="['st-' + c.view.status, 'gc-' + c.o.group, { dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
     <div class="cl-main">
       <span class="cost cl-cost" v-if="c.o.costs">{{ glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost cl-cost" v-else>{{ glyph(c.o.cost) }}</span>
@@ -654,7 +695,7 @@
       </li>
     </ul>
   </div>
-  <article v-else class="card" :class="['st-' + c.view.status, { open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
+  <article v-else class="card" :class="['st-' + c.view.status, 'gc-' + c.o.group, { open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
     v-hold="(e) => step || cardMenuAt(e, c.o)" :title="!step && isDimmed(c.o.id) ? 'Dimmed for this encounter: right-click or long-press to bring it back' : null">
     <header @click="toggle(c.o.id)">
       <span class="cost" v-if="c.o.costs">{{ step && step.actions ? glyph(step.actions) : glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
@@ -756,10 +797,10 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="src/character.js?v=afa779dc"></script>
-<script src="src/options.js?v=7417095c"></script>
+<script src="src/options.js?v=5c70a735"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=9e7c05f7"></script>
-<script src="src/app.js?v=f9274490"></script>
+<script src="src/app.js?v=78e4921c"></script>
 </body>
 </html>

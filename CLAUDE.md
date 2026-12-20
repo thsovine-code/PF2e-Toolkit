@@ -108,7 +108,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, cardStyle, side, log, showText, hideBlocked,
   freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
-  reactW, reactH, enemyBorder, favorites). reactColOn needs planTurn too. The panel is the GM Aid's shape: pages
+  reactW, reactH, enemyBorder, favorites, cardWidth, cardFont, cardPad, footer, targetNumbers, portraitOpacity).
+  reactColOn needs planTurn too. Options with `type: 'range'` (min, max, step, unit) are sliders; `defaultOf(key)`.
+  The card sliders reach the CSS through `cardVars` (watched onto `<html>`): `--card-w` (grid minmax, plan step
+  width), `--card-zoom` (`zoom` on .card / .card-line / .spell-row, so the text grows while the card keeps its
+  column) and `--cp` (padding multiplier). The panel is the GM Aid's shape: pages
   (`SETTINGS_PAGES`: key, icon, label, options [{ key, label, hint, needs, off }], extra = prefs the page's own
   markup sets, for `pageChanged`) down the left (`settingsTab`), switches on the right. Cards, Colours and Owlbear
   Rodeo add their own markup in index.html. `cardStyle` is 'full' | 'compact' | 'line' (an old saved `compact: true`
@@ -119,7 +123,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   Hero points: `tracker.heroPoints` (`O.heroPoints`, 1 by default); `heroReroll(e)` uses `e.check` ({ bonus, label },
   stored by rollCheck) and changes the entry in place.
   `isOpen(id)` flips the card's open state when showText is on.
-- Cards: `sections()` filters (blocked, untrained skills via `C.skillRank`, reactions when `reactColOn`) and sorts
+- Cards: `sections()` filters (blocked, untrained skills via `C.skillRank`) and sorts
   with `O.sortCards` (modifier / alpha / level). Spell sections carry `subs` by `O.spellRankOf`. `ch.skillRanks` is
   built in character.js (`skillRanksOf`; raise `BUILD` when what a character holds changes, so saved ones rebuild).
   The card component's `row` prop draws a spell as `.spell-row`. `v-hold` (app.js directive) is right-click plus a
@@ -149,13 +153,27 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   the root template; a click elsewhere, a scroll or Esc closes it): Pin to favorites (`toggleFav`), Dim
   (`toggleDim`), and the rules text, or with Line cards the whole card (`expand`).
 - Favorites: `prefs.favorites` = { characterId: [option ids] } (in prefs, so not undone and kept by resetPrefs);
-  `favSet`, `favCount`, `isFav`. View 'fav' in `sections` lists them by group with no hiding.
+  `favSet`, `favCount`, `isFav`. View 'fav' in `sections` lists them in one `FAV_GROUP` section with no hiding;
+  each card carries `gc-<group>` (`--gc`) so `.g-fav` keeps its group colour. The Reactions column shows only the
+  favorite reactions (`reactionCards`); `allReactions` decides whether the column shows, and the grid keeps every
+  reaction.
 - Line cards (cardStyle 'line'): the card component's `asLine` draws `.card-line` (grid and Reactions column, never a
   This turn step). `cardSummary(c)` gives the numbers ("+11 2d4+4b", "35 ft" by `moveSpeed` from `sheet.speeds`,
   a skill's bonus and vs, a spell's save, range, damage, slots); `open['x:' + id]` (`isExpanded`/`expand`) shows the
-  whole card, with a ⌃ in its header to go back. `.grid.lines` is the narrower grid; an expanded card spans it.
+  whole card, with a ⌃ in its header to go back. `.grid.lines` is the narrower grid; an expanded card stays in its
+  column (it grows down).
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
-  Hit points box shows them; the header's HP stat only shows with the side panel off.
+  Hit points box shows them; the header's HP stat only shows with the side panel and the bottom bar off.
+- Bottom bar (prefs.footer): the Hit points and Hands panels are `<teleport defer>`s to `#foot-hp` / `#foot-hands`
+  (in `footer.foot-bar`, always in the page, `v-show`) or `#side-hp` / `#side-hands` in the side panel. `watchFoot`
+  (mounted, updated) keeps its height in `--foot-h`, which the layout's padding, the sticky columns' max-height and the
+  toast allow for.
+- Hands: `O.itemsOf` always ends with the generic object (`O.OBJECT_ID` 'item:object', kind 'object', one hand), so
+  every character can Draw / Stow / Drop one; `handOption` names its steps ("Draw an object").
+- Background portrait: `portraits` ({ character id: data: URL }) in localStorage `bone-ledger.player.portraits`,
+  apart from the main store; `pickPortrait` scales it (`shrinkPicture`, PORTRAIT_MAX px, WebP) and `savePortraits`
+  catches a full store. The `portraitUrl` watcher sets `--portrait` and `html.has-portrait` (body goes see-through,
+  cards a little); `.portrait-bg` is fixed at z-index -1.
 - Reminders: `character.js reminders(ch)` gives `{ optionId: [{ from, fromId, kind: feat|related|assurance, cost,
   text, value }] }`. It is worked out at runtime (the app's `reminders` computed), not stored. A name counts through
   `mentionRe`: a capitalised word before it makes it part of a longer name unless the word is in `PLAIN_CAPS`

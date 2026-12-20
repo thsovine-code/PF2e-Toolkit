@@ -183,7 +183,10 @@
    * all; a buckler takes none (it is strapped on) but can only be raised while that hand holds no weapon.
    * tracker.dropped: ids of what was let go with Release and lies on the ground. */
 
-  /** Everything the character can hold: weapons (not fists or claws) and shields. */
+  /** The generic object every character can draw: OBJECT_ID in tracker.held, like a weapon's id. */
+  const OBJECT_ID = 'item:object';
+  const OBJECT_ITEM = Object.freeze({ id: OBJECT_ID, name: 'Object', kind: 'object', hold: 1, strike: 0, traits: [] });
+  /** Everything the character can hold: weapons (not fists or claws), shields, and an object. */
   function itemsOf(ch) {
     const out = [];
     for (const o of ch.options || []) {
@@ -193,6 +196,8 @@
     // A character saved before shields were listed has only ch.shield.
     const shields = ch.shields || (ch.shield ? [Object.assign({ id: 'shield:0', buckler: /buckler/i.test(ch.shield.name) }, ch.shield)] : []);
     for (const s of shields) out.push({ id: s.id, name: s.name, kind: 'shield', hold: s.buckler ? 0 : 1, strike: 0, buckler: !!s.buckler, ac: s.ac, hardness: s.hardness, hp: s.hp, traits: [] });
+    // Anything else taken in hand (a potion, a scroll, a tool): one hand, so it fills a hand as a weapon would.
+    out.push(OBJECT_ITEM);
     return out;
   }
   /** What the hands hold now: { items, held, free, weapons, shield, buckler, twoHanded }. shield is the one that can be
@@ -1127,7 +1132,8 @@
     const item = itemsOf(ch).find((i) => i.id === hand.id) || { name: 'it' };
     const interactIt = handIsInteract(tracker, ch, hand);
     const dropped = (tracker.dropped || []).includes(hand.id);
-    const name = hand.what === 'draw' ? (dropped ? 'Pick up ' : item.buckler ? 'Strap on ' : 'Draw ') + item.name + (hand.hands === 2 && item.hold !== 2 ? ' in both hands' : '')
+    const name = item.kind === 'object' ? { draw: dropped ? 'Pick up the object' : 'Draw an object', stow: 'Stow the object', drop: 'Drop the object' }[hand.what] || 'Object'
+      : hand.what === 'draw' ? (dropped ? 'Pick up ' : item.buckler ? 'Strap on ' : 'Draw ') + item.name + (hand.hands === 2 && item.hold !== 2 ? ' in both hands' : '')
       : hand.what === 'stow' ? (item.buckler ? 'Unstrap ' : 'Stow ') + item.name
       : hand.what === 'drop' ? 'Drop ' + item.name
       : hand.hands === 2 ? 'Both hands on ' + item.name : 'One hand off ' + item.name;
@@ -1451,7 +1457,7 @@
   return { EXTRA_CONDITIONS, CONDITION_LIST, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, OBJECT_ID, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,

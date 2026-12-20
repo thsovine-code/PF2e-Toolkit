@@ -44,6 +44,8 @@
     { key: 'exploration', label: 'Exploration & downtime', encounter: false },
     { key: 'passive', label: 'Passive', encounter: false }
   ];
+  /* The Favorites view: every pinned card in one section, whatever its group (each keeps its group's colour). */
+  const FAV_GROUP = { key: 'fav', label: 'Favorites', encounter: true };
   const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked' };
   const GLYPH = { 1: '◆', 2: '◆◆', 3: '◆◆◆', reaction: '⟲', free: '◇' };
   const DEGREE_LABEL = R.DEGREE_LABELS;
@@ -81,10 +83,40 @@
    * width and least height (its dividers). targetSaves: roll the GM's creatures' saves here (off:
    * the GM rolls them, and you pick the result they say). cardStyle: 'full', 'compact' or 'line' (one line each:
    * cost, name, the numbers that matter, traits; the name opens the whole card). favorites: { characterId: [option
-   * ids] }, the cards pinned from the right-click menu, shown in the Favorites view. */
+   * ids] }, the cards pinned from the right-click menu, shown in the Favorites view (and the favorite reactions in the
+   * Reactions column). cardWidth (px), cardFont and cardPad (%): the cards' least width, text size and padding (the
+   * sliders on the Cards page). footer: the Hit points and Hands panels in a bar along the bottom of the window.
+   * targetNumbers: the Targets panel shows each one's AC and saves. portraitOpacity (%): how strong the background
+   * portrait is (the picture itself is kept apart, under PORTRAIT_STORE). */
   const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', side: true, log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
-    dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250 };
+    dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
+    cardWidth: 255, cardFont: 100, cardPad: 100, footer: false, targetNumbers: false, portraitOpacity: 14 };
+  /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
+  const PORTRAIT_STORE = 'bone-ledger.player.portraits';
+  const PORTRAIT_MAX = 1100;     // px: an uploaded picture is scaled down to this on its longer side
+  function readPortraits() {
+    try { return JSON.parse(localStorage.getItem(PORTRAIT_STORE)) || {}; } catch (e) { return {}; }
+  }
+  /** A picture file as a data: URL, scaled down to max px on its longer side: WebP where the browser can write it (it
+   * keeps a cut-out's see-through background), else PNG, or JPEG when the PNG would be large. */
+  function shrinkPicture(file, max) {
+    return new Promise((resolve, reject) => {
+      const src = URL.createObjectURL(file), img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(src);
+        const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        let url = c.toDataURL('image/webp', 0.85);
+        if (!url.startsWith('data:image/webp')) { url = c.toDataURL('image/png'); if (url.length > 1500000) url = c.toDataURL('image/jpeg', 0.85); }
+        resolve(url);
+      };
+      img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('not a picture this browser can show')); };
+      img.src = src;
+    });
+  }
   /* Who sees a Dice+ roll in Owlbear, as Dice+ names it. Not 'gm_only': that rolls on the GM's screen, not the player's. */
   const DICE_SHOW = [{ value: 'everyone', label: 'Everyone sees' }, { value: 'dm', label: 'The GM and me' }, { value: 'self', label: 'Only me' }];
   /* The conditions the Hit points panel always shows as chips; the rest come with More. Ones on you always show. */
@@ -97,14 +129,19 @@
    * other switch on (off: the hint shown while it isn't). The Cards page also has the card style, Colours the schemes
    * and Owlbear Rodeo its link (in index.html). */
   const CARD_STYLES = [{ value: 'full', label: 'Full' }, { value: 'compact', label: 'Compact' }, { value: 'line', label: 'Line' }];
+  /* An option with type 'range' is a slider (min, max, step, unit); the rest are switches. */
   const SETTINGS_PAGES = [
     { key: 'turn', icon: '⚔', label: 'Your turn', options: [
       { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
       { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.' },
-      { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your reactions, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn).', needs: 'planTurn', off: 'Only with the This turn bar: without it, your reactions are with the other cards.' },
-      { key: 'freeHands', label: 'Changing what\'s in your hands costs no actions' }
+      { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn', off: 'Only with the This turn bar: without it, your reactions are with the other cards.' },
+      { key: 'freeHands', label: 'Changing what\'s in your hands costs no actions' },
+      { key: 'targetNumbers', label: 'Targets\' AC and saves', hint: 'Under each one in the Targets panel. Off: its AC button shows them.' }
     ] },
     { key: 'cards', icon: '▤', label: 'Cards', extra: ['cardStyle'], options: [
+      { key: 'cardWidth', type: 'range', min: 180, max: 520, step: 5, unit: ' px', label: 'Card width', hint: 'The least width of a card: the cards share each row out above it.' },
+      { key: 'cardFont', type: 'range', min: 75, max: 150, step: 5, unit: '%', label: 'Text size', hint: 'Everything on the cards, buttons included.' },
+      { key: 'cardPad', type: 'range', min: 20, max: 200, step: 10, unit: '%', label: 'Card padding', hint: 'The space inside each card, round its text.' },
       { key: 'hideBlocked', label: 'Hide what I can\'t use' },
       { key: 'hideUntrained', label: 'Hide skill actions I\'m untrained in' },
       { key: 'spellRows', label: 'Spells as rows, not cards' },
@@ -114,9 +151,13 @@
     ] },
     { key: 'layout', icon: '◫', label: 'Layout', options: [
       { key: 'side', label: 'Side panel', hint: 'Hit points and conditions, hands, spells.' },
-      { key: 'log', label: 'Rolls column', hint: 'Targets and the log of your rolls.' }
+      { key: 'log', label: 'Rolls column', hint: 'Targets and the log of your rolls.' },
+      { key: 'footer', label: 'Hit points and Hands along the bottom', hint: 'In a bar fixed to the bottom of the window instead of the side panel, which leaves more width for the cards.' }
     ] },
     { key: 'colours', icon: '◐', label: 'Colours', extra: ['theme'], options: [] },
+    { key: 'portrait', icon: '▣', label: 'Portrait', options: [
+      { key: 'portraitOpacity', type: 'range', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
+    ] },
     { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'targetSaves'], options: [] }
   ];
   /* Damage types as a Strike's line card writes them: "2d8+7s". */
@@ -153,6 +194,7 @@
         settingsPages: SETTINGS_PAGES,
         cardStyles: CARD_STYLES,
         cardMenu: null,        // a card's right-click menu: { o, x, y } while it is open
+        portraits: readPortraits(),   // { character id: data: URL }: the background portraits (Settings, Portrait)
         condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
@@ -373,6 +415,13 @@
       /** This character's favorites (pinned from a card's right-click menu): a Set of option ids. */
       favSet() { return new Set((this.prefs.favorites && this.prefs.favorites[this.activeId]) || []); },
       favCount() { return this.character ? this.character.options.concat(this.character.passives).filter((o) => this.favSet.has(o.id)).length : 0; },
+      /** This character's background portrait (a data: URL), or ''. */
+      portraitUrl() { return (this.activeId && this.portraits[this.activeId]) || ''; },
+      /** The card sliders as CSS variables on the page: the least width, the text size (a zoom) and the padding. */
+      cardVars() {
+        const p = this.prefs;
+        return { '--card-w': p.cardWidth + 'px', '--card-zoom': String(p.cardFont / 100), '--cp': String(p.cardPad / 100), '--portrait-opacity': String(p.portraitOpacity / 100) };
+      },
       hpNow() { return this.tracker && this.tracker.hp ? this.tracker.hp.current : this.hpMax; },
       dying() { return this.tracker ? R.condValue(this.tracker.conditions, 'dying') : 0; },
       /** The road to death, for the Hit points panel: "Dying 2 of 4 · Wounded 1", or '' when none of it is on. */
@@ -395,14 +444,11 @@
         const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
         const view = this.prefs.view;
         const out = [];
-        // Favorites: the pinned cards, in their sections, blocked or not (they were picked, so none is hidden).
+        // Favorites: the pinned cards, all in one section, blocked or not (they were picked, so none is hidden).
         if (view === 'fav') {
-          const fav = (c) => this.favSet.has(c.o.id) && match(c.o);
           const passives = this.character ? this.character.passives.map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
-          for (const g of GROUPS) {
-            const list = (g.key === 'passive' ? passives : this.cards.filter((c) => c.o.group === g.key)).filter(fav);
-            if (list.length) out.push({ group: g, cards: dimLast(O.sortCards(list, this.prefs.sortBy, false)), hidden: 0 });
-          }
+          const list = this.cards.concat(passives).filter((c) => this.favSet.has(c.o.id) && match(c.o));
+          if (list.length) out.push({ group: FAV_GROUP, cards: dimLast(O.sortCards(list, this.prefs.sortBy, false)), hidden: 0 });
           return out;
         }
         for (const g of GROUPS) {
@@ -413,10 +459,8 @@
             if (list.length) out.push({ group: g, cards: dimLast(list), hidden: 0 });
             continue;
           }
-          let list = this.cards.filter((c) => c.o.group === g.key && match(c.o));
-          // Reactions have their own column beside This turn (reaction spells stay with the spells too).
-          if (this.reactColOn) list = list.filter((c) => c.o.cost !== 'reaction' || c.o.spell);
-          list = O.sortCards(list, this.prefs.sortBy, view === 'now');
+          // (every reaction stays here, the ones in the Reactions column too)
+          const list = O.sortCards(this.cards.filter((c) => c.o.group === g.key && match(c.o)), this.prefs.sortBy, view === 'now');
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
           const keep = list.filter((c) => !(hideBlocked && c.view.status === 'blocked') && !untrained(c));
@@ -452,9 +496,11 @@
       /* ---------- Off your turn: the Reactions column ---------- */
       /** Whether the Reactions column is shown (it sits beside This turn, or alone where This turn is off). */
       /* Only with the This turn bar on: without it, the reactions stay with the other cards. */
-      reactColOn() { return !!(this.prefs.reactCol && this.prefs.planTurn && this.character && this.reactionCards.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
+      reactColOn() { return !!(this.prefs.reactCol && this.prefs.planTurn && this.character && this.allReactions.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
       /** Your reactions, as the turn really stands (they are used straight away, never planned). */
-      reactionCards() { return this.character ? O.sortCards(this.cardsNow.filter((c) => c.o.cost === 'reaction'), 'alpha', false) : []; },
+      allReactions() { return this.character ? O.sortCards(this.cardsNow.filter((c) => c.o.cost === 'reaction'), 'alpha', false) : []; },
+      /** The ones in the Reactions column: your favorites (pinned from a card's menu). */
+      reactionCards() { return this.allReactions.filter((c) => this.favSet.has(c.o.id)); },
       /** Whether it is your turn: Owlbear's turn order when linked, else whether you have ended your turn here. */
       myTurnNow() { return this.turn.state ? this.turn.state === 'mine' : !(this.tracker && this.tracker.turn.ended); },
       /** The Strikes a reaction could make off your turn (no multiple attack penalty), and a readied Strike's (the
@@ -500,6 +546,17 @@
     watch: {
       prefs: { deep: true, handler() { this.save(); } },
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
+      cardVars: { immediate: true, handler(v) { if (typeof document !== 'undefined') for (const k of Object.keys(v)) document.documentElement.style.setProperty(k, v[k]); } },
+      /* The portrait goes on the page as a CSS variable, once, rather than in a style binding each render. */
+      portraitUrl: {
+        immediate: true,
+        handler(url) {
+          if (typeof document === 'undefined') return;
+          const root = document.documentElement;
+          if (url) root.style.setProperty('--portrait', 'url("' + url + '")'); else root.style.removeProperty('--portrait');
+          root.classList.toggle('has-portrait', !!url);
+        }
+      },
       /* Your turn, or next: the tab's title says so too, for when the Bone Ledger is behind Owlbear. */
       'turn.state': {
         immediate: true,
@@ -523,6 +580,7 @@
     mounted() {
       this.rebuildOld();
       this.startLink();
+      this.watchFoot();
       document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; });
       // the palette and a card's menu float where they were opened: a scroll elsewhere (or a resize) closes them
       const shut = (e) => {
@@ -537,6 +595,8 @@
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
     },
+    /* The bottom bar comes and goes with the character: its height is watched again when it does. */
+    updated() { this.watchFoot(); },
     methods: {
       glyph(cost) { return GLYPH[cost] || ''; },
       statusLabel(s) { return STATUS_LABEL[s]; },
@@ -564,7 +624,7 @@
         const dropped = (tr && tr.dropped) || [];
         return lo.items.map((it) => {
           const h = lo.held.find((x) => x.id === it.id);
-          const tag = it.buckler ? 'strapped to the arm' : it.kind === 'shield' ? '1 hand' : it.hold === 2 ? '2 hands' : it.strike === 2 ? '1 hand, fired with 2' : it.twoHand ? '1 or 2 hands (d' + it.twoHand + ')' : '1 hand';
+          const tag = it.kind === 'object' ? 'a potion, scroll, tool...' : it.buckler ? 'strapped to the arm' : it.kind === 'shield' ? '1 hand' : it.hold === 2 ? '2 hands' : it.strike === 2 ? '1 hand, fired with 2' : it.twoHand ? '1 or 2 hands (d' + it.twoHand + ')' : '1 hand';
           return Object.assign({}, it, { tag, held: h ? h.hands : null, dropped: dropped.includes(it.id) });
         });
       },
@@ -768,6 +828,40 @@
       },
       isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
       resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites }); },
+      defaultOf(key) { return DEFAULT_PREFS[key]; },
+      /* ---------- The bottom bar (Settings → Layout): its height, as --foot-h, so the page leaves room for it ---------- */
+      watchFoot() {
+        const el = this.$refs.foot || null;
+        if (el === this._footEl || typeof ResizeObserver === 'undefined') return;
+        if (this._footRO) this._footRO.disconnect();
+        this._footEl = el;
+        const set = () => document.documentElement.style.setProperty('--foot-h', (el && el.offsetHeight) + 'px');
+        if (!el) { document.documentElement.style.setProperty('--foot-h', '0px'); return; }
+        this._footRO = new ResizeObserver(set);
+        this._footRO.observe(el);
+        set();
+      },
+      /* ---------- The background portrait (Settings → Portrait): scaled down, kept in this browser, per character ---------- */
+      async pickPortrait(ev) {
+        const file = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
+        if (!file || !this.activeId) return;
+        if (!/^image\//.test(file.type)) { this.flash('That is not a picture.'); return; }
+        let url;
+        try { url = await shrinkPicture(file, PORTRAIT_MAX); }
+        catch (e) { this.flash('Could not read that picture (' + e.message + ').'); return; }
+        this.savePortraits(Object.assign({}, this.portraits, { [this.activeId]: url }));
+      },
+      removePortrait() {
+        const next = Object.assign({}, this.portraits);
+        delete next[this.activeId];
+        this.savePortraits(next);
+      },
+      savePortraits(next) {
+        try { localStorage.setItem(PORTRAIT_STORE, JSON.stringify(next)); }
+        catch (e) { this.flash('No room in this browser for that picture (' + e.name + '): try a smaller one.'); return; }
+        this.portraits = next;
+      },
       /** A Settings page with a setting changed from its default (a dot beside it). */
       pageChanged(p) { return p.options.concat((p.extra || []).map((key) => ({ key }))).some((o) => this.prefs[o.key] !== DEFAULT_PREFS[o.key]); },
       /* ---------- Column dividers (as in the GM Aid): drag, arrow keys, double-click for the default ---------- */
@@ -1244,10 +1338,11 @@
         const doneKeys = [opts && opts.planKey, partner && next.key].filter(Boolean);
         if (doneKeys.length) res.tracker.plan = (res.tracker.plan || []).map((p) => (doneKeys.includes(p.key) ? Object.assign({}, p, { done: true }) : p));
         this.setTracker(res.tracker);
-        if (partner) { this.addLog({ title: 'Swapped: stowed ' + partner.name + ', drew ' + row.name, sub: 'Interact ◆ (one action for both)' }); return; }
+        if (partner) { this.addLog({ title: 'Swapped: stowed ' + (partner.kind === 'object' ? 'the object' : partner.name) + ', drew ' + (row.kind === 'object' ? 'an object' : row.name), sub: 'Interact ◆ (one action for both)' }); return; }
         const spent = what === 'drop' || (what === 'regrip' && hands < row.held) ? 'Release ◇' : free ? 'no action' : res.swap ? 'Swap: no more actions (one Interact with the ' + (what === 'draw' ? 'Stow' : 'Draw') + ' before)' : 'Interact ◆';
         const verb = { draw: row.dropped ? 'Picked up' : 'Drew', stow: 'Stowed', drop: 'Let go of', regrip: hands === 2 ? 'Gripped in both hands:' : 'Took a hand off' }[what];
-        this.addLog({ title: verb + ' ' + row.name, sub: spent });
+        const name = row.kind !== 'object' ? row.name : what === 'draw' && !row.dropped ? 'an object' : 'the object';
+        this.addLog({ title: verb + ' ' + name, sub: spent });
       },
 
       /* ---------- Hit points ---------- */

@@ -126,7 +126,7 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 /* ---------- Layout ---------- */
 /* The columns (side panel, divider, cards, divider, targets and rolls) come from the app: --cols, with the widths the
  * dividers set. */
-.layout { display: grid; grid-template-columns: var(--cols, 230px 16px minmax(0, 1fr) 16px 270px); gap: 0; padding: 16px 18px 40px; align-items: start; }
+.layout { display: grid; grid-template-columns: var(--cols, 230px 16px minmax(0, 1fr) 16px 270px); gap: 0; padding: 16px 18px calc(40px + var(--foot-h, 0px)); align-items: start; }
 .vsplit { align-self: stretch; position: relative; cursor: col-resize; touch-action: none; outline: none; min-height: 60px; }
 .vsplit::after { content: ''; position: absolute; left: 6px; right: 6px; top: 0; bottom: 0; border-radius: 2px; background: transparent; transition: background .12s; }
 .vsplit:hover::after, .vsplit:focus-visible::after { background: var(--gold); }
@@ -142,7 +142,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 ::-webkit-scrollbar-thumb { background: var(--surface-line); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--bone-faint); }
 ::-webkit-scrollbar-corner { background: transparent; }
-.side, .log { position: sticky; top: 120px; max-height: calc(100vh - 136px); overflow-y: auto; overflow-x: hidden; }
+.side, .log { position: sticky; top: 120px; max-height: calc(100vh - 136px - var(--foot-h, 0px)); overflow-y: auto; overflow-x: hidden; }
 .panel { background: var(--surface); border: 1px solid var(--surface-line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
 .panel h4, .log h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--bone-faint); font-family: var(--font-body); margin-bottom: 8px; }
 .hp-big { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; font-family: var(--font-mono); }
@@ -321,9 +321,11 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .group { margin-bottom: 22px; }
 .group h2 { font-size: 16px; margin-bottom: 8px; color: var(--bone); display: flex; align-items: baseline; gap: 10px; }
 .hidden-count { font-family: var(--font-body); font-size: 11.5px; font-weight: 400; color: var(--bone-faint); }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 10px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-w, 255px)), 1fr)); gap: 10px; }
 
-.card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 8px; background: var(--surface); border: 1px solid var(--surface-line); border-top: 2px solid var(--surface-line); border-radius: var(--radius); }
+/* The Cards page's sliders: --card-zoom the text size (a zoom of the whole card), --cp the padding (1 = as drawn). */
+.card, .card-line, .spell-row { zoom: var(--card-zoom, 1); }
+.card { position: relative; display: flex; flex-direction: column; gap: calc(4px * var(--cp, 1)); padding: calc(10px * var(--cp, 1)) calc(12px * var(--cp, 1)) calc(8px * var(--cp, 1)); background: var(--surface); border: 1px solid var(--surface-line); border-top: 2px solid var(--surface-line); border-radius: var(--radius); }
 .g-strike .card, .g-offense .card { border-top-color: var(--garnet); }
 .g-feat .card { border-top-color: var(--gold-dim); }
 .g-spell .card { border-top-color: var(--verdigris); }
@@ -387,7 +389,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .success .deg { color: var(--verdigris); }
 .failure .deg, .criticalFailure .deg { color: var(--garnet); }
 .ls { font-size: 11.5px; color: var(--bone-faint); font-family: var(--font-mono); word-break: break-word; }
-.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 50; max-width: 640px; padding: 10px 16px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--gold-dim); box-shadow: 0 6px 24px rgba(0, 0, 0, .5); cursor: pointer; }
+.toast { position: fixed; bottom: calc(18px + var(--foot-h, 0px)); left: 50%; transform: translateX(-50%); z-index: 50; max-width: 640px; padding: 10px 16px; border-radius: 8px; background: var(--surface-raised); border: 1px solid var(--gold-dim); box-shadow: 0 6px 24px rgba(0, 0, 0, .5); cursor: pointer; }
 
 /* ---------- Settings ---------- */
 .settings-wrap { position: relative; }
@@ -450,8 +452,8 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .plan-sum { font-size: 12px; color: var(--bone-dim); margin-right: auto; }
 .plan-sum.over { color: var(--garnet); }
 .plan-empty { margin: 0; font-size: 12.5px; max-width: 760px; }
-.plan-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; align-items: flex-start; }
-.plan-step { flex: 0 0 270px; display: flex; flex-direction: column; gap: 4px; border-radius: var(--radius); transition: opacity .15s; }
+.plan-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; align-items: stretch; }
+.plan-step { flex: 0 0 calc(var(--card-w, 255px) + 15px); display: flex; flex-direction: column; gap: 4px; border-radius: var(--radius); transition: opacity .15s; }
 .plan-step[draggable="true"] .step-bar { cursor: grab; }
 .plan-step.dragging { opacity: .4; }
 .plan-step.target { box-shadow: -3px 0 0 var(--gold); }
@@ -465,10 +467,13 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .plan-step .card.st-blocked:hover { opacity: .8; }
 .plan-step.done .card { opacity: .6; }
 .done-card { gap: 2px; }
+/* Every step's card as tall as the tallest one, its buttons along the bottom. */
+.plan-step > .card { flex: 1 1 auto; }
+.plan-step > .card > .actions { margin-top: auto; padding-top: 4px; }
 .done-card h3 { font-size: 14px; }
 
 /* Compact cards and the columns switched off in Settings */
-.card.compact { padding: 7px 10px 6px; gap: 3px; }
+.card.compact { padding: calc(7px * var(--cp, 1)) calc(10px * var(--cp, 1)) calc(6px * var(--cp, 1)); gap: calc(3px * var(--cp, 1)); }
 .card.compact h3 { font-size: 14px; }
 .card.compact .meta, .card.compact .reminders { font-size: 11.5px; }
 
@@ -618,7 +623,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .rank-head { font-family: var(--font-body); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .7px; color: var(--verdigris); margin: 0 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--surface-line); }
 .rank-head .n { color: var(--bone-faint); font-weight: 400; }
 .rows { display: flex; flex-direction: column; gap: 3px; }
-.spell-row { padding: 5px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); border-left: 3px solid var(--verdigris-dim); }
+.spell-row { padding: calc(5px * var(--cp, 1)) calc(10px * var(--cp, 1)); border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); border-left: 3px solid var(--verdigris-dim); }
 .spell-row.st-blocked { opacity: .55; }
 .spell-row.st-blocked:hover { opacity: .9; }
 .spell-row.dimmed { opacity: .32; }
@@ -702,8 +707,8 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .cm-ico { flex: 0 0 1.1em; text-align: center; color: var(--gold); }
 
 /* ---------- Line cards (Settings → Cards → Card style: Line) ---------- */
-.grid.lines { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 4px 8px; align-items: start; }
-.card-line { padding: 5px 8px 5px 9px; border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); border-left: 3px solid var(--surface-line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.grid.lines { grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--card-w, 255px) * 1.3)), 1fr)); gap: 4px 8px; align-items: start; }
+.card-line { padding: calc(5px * var(--cp, 1)) calc(8px * var(--cp, 1)) calc(5px * var(--cp, 1)) calc(9px * var(--cp, 1)); border-radius: 6px; background: var(--surface); border: 1px solid var(--surface-line); border-left: 3px solid var(--surface-line); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .g-strike .card-line, .g-offense .card-line { border-left-color: var(--garnet); }
 .g-feat .card-line { border-left-color: var(--gold-dim); }
 .g-spell .card-line { border-left-color: var(--verdigris); }
@@ -735,4 +740,69 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .cl-rem { margin: 4px 0 1px 29px; font-size: 11.5px; gap: 2px; }
 .card .collapse { margin-left: 2px; padding: 0 5px; border: 1px solid var(--surface-line); border-radius: 5px; background: transparent; color: var(--bone-dim); font-size: 13px; line-height: 1.2; cursor: pointer; }
 .card .collapse:hover { color: var(--bone); border-color: var(--bone-faint); }
-.grid.lines .card.expanded { grid-column: 1 / -1; }
+
+/* ---------- Favorites: one section, each card in its own group's colour ---------- */
+.gc-strike, .gc-offense { --gc: var(--garnet); }
+.gc-feat { --gc: var(--gold-dim); }
+.gc-spell { --gc: var(--verdigris); }
+.gc-defense { --gc: var(--violet); }
+.gc-move { --gc: var(--slate); }
+.gc-reaction { --gc: var(--sky); }
+.gc-skill, .gc-utility { --gc: var(--bone-faint); }
+.gc-exploration { --gc: var(--slate-dim); }
+.g-fav .card { border-top-color: var(--gc, var(--surface-line)); }
+.g-fav .card-line { border-left-color: var(--gc, var(--surface-line)); }
+.g-fav .card.gc-passive { background: transparent; }
+.rc-pin { margin-top: 2px; }
+.rc-pin b { color: var(--bone-dim); }
+
+/* ---------- Settings: sliders, and the portrait ---------- */
+.settings .opt.range { flex-wrap: wrap; row-gap: 6px; }
+.range-row { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+.range-row input[type=range] { width: 150px; margin: 0; accent-color: var(--gold); }
+.range-value { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--bone); }
+.range-reset { width: 24px; height: 24px; padding: 0; border: 1px solid var(--surface-line); border-radius: 5px; background: transparent; color: var(--bone-dim); cursor: pointer; }
+.range-reset:hover:not(:disabled) { color: var(--bone); border-color: var(--bone-faint); }
+.range-reset:disabled { opacity: .35; cursor: default; }
+.portrait-btns { flex: 0 0 auto; display: flex; gap: 6px; }
+.portrait-thumb { height: 120px; margin: 10px 0 2px; border-radius: 6px; border: 1px solid var(--surface-line); background: var(--surface) var(--portrait) no-repeat center / contain; }
+
+/* ---------- The background portrait (Settings → Portrait): faint, fixed behind the page ---------- */
+/* Below everything (z-index -1), over the page's colour: the html element's, as body is see-through while it shows. */
+.portrait-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--portrait) no-repeat right 24px center / contain; opacity: var(--portrait-opacity, .14);
+  -webkit-mask-image: linear-gradient(to left, #000 45%, transparent 95%); mask-image: linear-gradient(to left, #000 45%, transparent 95%); }
+html.has-portrait body { background: transparent; }
+.has-portrait .card, .has-portrait .card-line, .has-portrait .spell-row, .has-portrait .panel, .has-portrait .log li { background-color: color-mix(in srgb, var(--surface) 82%, transparent); }
+
+/* ---------- Targets: + to add one; AC and saves only when asked ---------- */
+.t-head { display: flex; align-items: center; }
+.t-add { margin-left: auto; min-width: 2em; height: 20px; padding: 0; border-radius: 999px; border: 1px solid var(--surface-line); background: transparent; color: var(--bone); font: 700 13px/1 var(--font-body); cursor: pointer; }
+.t-add:hover { border-color: var(--gold); color: var(--gold); }
+.ts-toggle { width: auto; padding: 0 4px; font-size: 9.5px; letter-spacing: .4px; color: var(--bone-faint); }
+.ts-toggle.on { color: var(--gold); border-color: var(--gold-dim); }
+
+/* ---------- The bar along the bottom (Settings → Layout): Hit points and Hands ---------- */
+.foot-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 16; display: flex; gap: 12px; align-items: stretch; max-height: 45vh; overflow-y: auto; padding: 8px 18px;
+  background: var(--top-bg); border-top: 1px solid var(--surface-line); backdrop-filter: blur(4px); box-shadow: 0 -6px 18px rgba(0, 0, 0, .3); scrollbar-width: thin; }
+.foot-slot:empty { display: none; }
+.foot-slot { min-width: 0; display: flex; }
+.foot-slot > .panel { flex: 1 1 auto; margin: 0; padding: 8px 12px; }
+#foot-hp { flex: 0 1 560px; }
+#foot-hands { flex: 1 1 auto; }
+.foot-bar .hp-panel > h4 { display: none; }
+.foot-bar .hp-panel { display: flex; gap: 14px; align-items: flex-start; }
+.foot-bar .hp-main { flex: 0 0 230px; }
+.foot-bar .hp-conds { flex: 1 1 auto; min-width: 0; }
+.foot-bar .hp-main .hero { margin-bottom: 0; }
+.foot-bar .cchips { margin-top: 0; padding-top: 0; border-top: 0; }
+.foot-bar .hands { display: grid; grid-template-columns: minmax(170px, 230px) minmax(0, 1fr); column-gap: 12px; align-content: start; }
+.foot-bar .hands > * { grid-column: 1; }
+.foot-bar .hands > .gear { grid-column: 2; grid-row: 1 / span 6; margin: 0; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 4px; }
+.foot-bar .gear li { flex: 1 1 190px; max-width: 280px; }
+@media (max-width: 760px) {
+  .foot-bar { flex-direction: column; max-height: 55vh; padding: 6px 10px; }
+  #foot-hp { flex: none; }
+  .foot-bar .hp-panel { flex-wrap: wrap; }
+  .foot-bar .hands { grid-template-columns: minmax(0, 1fr); }
+  .foot-bar .hands > .gear { grid-column: 1; grid-row: auto; }
+}

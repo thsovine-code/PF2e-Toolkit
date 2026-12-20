@@ -90,7 +90,9 @@ The rules it applies:
 - **Frequency:** "once per round" comes back on your next turn, "once per minute / 10 minutes" when the encounter ends,
   "once per hour / day" at daily preparations.
 
-**Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries. A new
+**Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
+**Object** for anything else you take in hand (a potion, a scroll, a tool): Draw it and it fills a hand, as a weapon
+would, until you Stow or Drop it. A new
 character starts with their first weapon ready (a bow or two-handed weapon in both hands) and a shield in the other hand
 if one is free; a buckler is strapped on.
 - **Draw**, **Stow** and **Pick up** are an Interact (one action). **Drop** is a Release (free). Tick "Change without
@@ -156,7 +158,9 @@ The Rolls column stays where it is beside it.
 - The plan is saved with the character, and Undo takes plan changes back too.
 
 **Targets.** The Targets panel (right column, above the rolls; in the side column when the Rolls column is off) keeps the enemies you're fighting, with what the GM has told you about
-them: AC, Fortitude, Reflex, Will and Perception modifiers, and HP. Anything left blank stays unknown.
+them: AC, Fortitude, Reflex, Will and Perception modifiers, and HP. Anything left blank stays unknown. **+** by the
+panel's name adds one. Each target's AC and saves stay out of sight until you click its **AC** button (Settings,
+Your turn: Targets' AC and saves, to always show them).
 - **Picking a target:** click a name, or use the Target box at the top. Each roll is then made against that target's
   number for it: AC for a Strike, an activity's Strikes or a spell attack; Reflex DC for a Trip; Will DC for Demoralize;
   and so on. A DC typed in the DC box still wins over the target's.
@@ -267,17 +271,19 @@ Below HP are your conditions, as the GM Aid's bars show them:
 - **Right-click a card** (a long press on a touch screen) for its menu: **Pin to favorites** (or Unpin), **Dim for
   this encounter** (or Bring it back), and the rules text (or, with Line cards, the whole card).
   Shift+right-click still opens the browser's own menu.
-- **★ Favorites**, after All, shows the cards you pinned, in their sections. Nothing is hidden there, blocked or not,
-  so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
+- **★ Favorites**, after All, shows the cards you pinned, all in one section (each keeps its group's colour). Nothing
+  is hidden there, blocked or not, so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
 - **Dimming:** a card dimmed from its menu fades and moves to the end of its section. Bring it back from its menu,
   or use "Bring back" beside the filters. End encounter brings them all back.
 - **Line cards** (Settings, Cards, Card style: **Line**): one line a card: its cost, name, the numbers that matter
   and its traits, with the button that uses (or plans) it. A Strike reads **◆ Fist | +11 2d4+4b (attack, agile...)**,
   Stride **◆ Stride | 35 ft (move)**, a skill action its bonus and what it goes against, a spell its save, range,
   damage and slots left. Reminders from your feats still show under it. Click the name for the whole card; its ⌃
-  goes back to the line. The This turn bar keeps whole cards.
+  goes back to the line (it opens in its own column, not across the row). The This turn bar keeps whole cards.
+- In the **This turn** bar every card is as tall as the tallest one, with its buttons along the bottom.
 
-**Reactions column.** Reactions sit in a column one card wide to the right of This turn, so they're there while
+**Reactions column.** Your **favorite** reactions (right-click one, Pin to favorites) sit in a column one card wide to
+the right of This turn, so they're there while
 others act (Settings, Layout: on by default). It lights up when it isn't your turn. It comes with the This turn bar:
 with the bar off, your reactions are back among the other cards.
 - Its head shows whether your reaction is **Ready** or **Used**; click it to put that right by hand.
@@ -286,7 +292,8 @@ with the bar off, your reactions are back among the other cards.
 - **Readied:** after you use **Ready**, the readied Strike keeps the multiple attack penalty you had when you Readied
   (two Strikes, then Ready: the third-attack penalty). Rolling it uses up your reaction. A readied action lasts until
   your next turn; × drops it.
-- The reaction cards (Reactive Strike, Shield Block...) follow, and leave the grid below.
+- The favorite reaction cards (Reactive Strike, Shield Block...) follow. Every reaction is still among the cards
+  below too.
 - Drag its left edge to make it wider or narrower, and the grip under it to make it taller (This turn grows with it);
   double-click either for the default. Both are saved. Its scroll bar, like the side panel's and the rolls', is thin
   and in the theme's colours.
@@ -296,10 +303,14 @@ beside a page means something on it is changed from the default.
 - **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
   columns, across the page); the Reactions column; hand changes without spending actions.
 - **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders; traits; rules text open on
-  every card; and the **card style**: Full, Compact or Line (above).
+  every card; the **card style**: Full, Compact or Line (above); and sliders for the cards' **width**, **text size**
+  and **padding** (↻ puts one back).
 - **Layout:** the side panel; the Rolls column (with Targets above the rolls). Drag the thin dividers between the
   columns to make them wider or narrower (or focus one and use the arrow keys); double-click one for its default.
-  The widths are saved.
+  The widths are saved. **Hit points and Hands along the bottom** puts those two panels in a bar fixed to the bottom of
+  the window, which leaves more width for the cards (turn the side panel off too for the most).
+- **Portrait:** choose a picture of your character, and it shows faintly behind the page (as the GM Aid's background
+  portrait), with a slider for how strongly. It's scaled down and kept in this browser, for that character.
 - **Owlbear Rodeo:** the link, your token, the turn border, rolling with Dice+ and who sees those rolls, and
   rolling the GM's creatures' saves (below).
 - **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
