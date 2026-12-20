@@ -1015,3 +1015,26 @@ test('damage dealt: the last roll from each attack, none once it missed, a save 
   assert.strictEqual(O.isTurnMark({ title: 'New turn' }), false, 'only a divider');
   assert.strictEqual(O.isTurnMark({ divider: true, title: 'HP changed in Owlbear' }), false);
 });
+
+test('damage breakdown: dice in brackets, then flat; ×2 for a crit doubled after; types only when there are several', () => {
+  const Dice = require('../../shared/src/dice');
+  const R = require('../../shared/src/rules');
+  const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
+  const one = R.rollWeaponDamage({ entries: [{ formula: '2d6+4', type: 'slashing' }], evaluation: { modifierTotal: 3 }, crit: false, traits: [], rng: seq(5, 3), dice: Dice });
+  assert.strictEqual(O.damageBreakdown(one), '[5+3]+4+3');
+  const crit = R.rollWeaponDamage({ entries: [{ formula: '2d6+4', type: 'slashing' }], evaluation: null, crit: true, traits: ['deadly-d8'], rng: seq(5, 3, 7), dice: Dice });
+  assert.strictEqual(O.damageBreakdown(crit), '([5+3]+4)×2+[7] deadly');
+  const dd = R.rollWeaponDamage({ entries: [{ formula: '1d6+2', type: 'slashing' }], evaluation: null, crit: true, traits: [], rng: seq(4, 2), dice: Dice, doubleDice: true });
+  assert.strictEqual(O.damageBreakdown(dd), '[4+2]+4', 'doubled dice show as rolled');
+  const two = R.rollWeaponDamage({ entries: [{ formula: '1d8+4', type: 'slashing' }, { formula: '1d6', type: 'fire' }], evaluation: null, crit: true, traits: [], rng: seq(6, 3), dice: Dice });
+  assert.strictEqual(O.damageBreakdown(two), '([6]+4)×2 slashing · [3]×2 fire');
+  assert.strictEqual(O.damageBreakdown(Dice.roll('2d4+1', seq(2, 3))), '[2+3]+1', 'a plain roll (a skill action\'s damage)');
+  assert.strictEqual(O.damageBreakdown(O.rollSpellDamage([{ formula: '2d6', type: 'fire' }], false, Dice, seq(1, 6))), '[1+6]');
+  assert.strictEqual(O.damageBreakdown(null), '');
+});
+
+test('damage sent: a damage roll sent, or a save spell sent for its picked result', () => {
+  const save = { save: {}, sentTo: 'Ogre' };
+  const row = (e) => (e === save ? { after: { total: 9 } } : null);
+  assert.strictEqual(O.sentDamage([{ damage: true, total: 14, sentTo: 'Ogre' }, { damage: true, total: 5 }, save, null], row), 23);
+});

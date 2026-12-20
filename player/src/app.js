@@ -104,7 +104,8 @@
    * targetNumbers: the Targets panel shows each one's AC and saves. portraitOpacity (%): how strong the background
    * portrait is (the picture itself is kept apart, under PORTRAIT_STORE). favStrip: the favorites as chips along the
    * bottom left of This turn (instead of the Favorites tab). reminderChips: a card's reminders as the feats' names
-   * only, each opening what it says. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
+   * only, each opening what it says. critDoubleDice: a critical hit's damage rolled with Dice+ doubles the dice (4d6+8)
+   * rather than the total, so the table sees the total that counts. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
    * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
    * panels just above This turn. */
@@ -112,7 +113,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false,
-    favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false };
+    favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
   /** Saved settings brought up to date: the side panel and bottom bar switches became one choice (panels), and the card
@@ -195,7 +196,7 @@
     { key: 'portrait', icon: '▣', label: 'Portrait', options: [
       { key: 'portraitOpacity', type: 'range', needs: 'portrait', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
     ] },
-    { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'turnRollsOnly', 'targetSaves'], options: [] }
+    { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'turnRollsOnly', 'critDoubleDice', 'targetSaves'], options: [] }
   ];
   /* Damage types as a Strike's line card writes them: "2d8+7s". */
   const DMG_SHORT = { slashing: 's', piercing: 'p', bludgeoning: 'b' };
@@ -395,7 +396,11 @@
             // an attack with damage: Damage | Crit under it (dimmed once it missed)
             dmg: e && e.attack && e.damage && e.damage.length ? { hit: !!(e.outcome && e.outcome.hit && !e.outcome.crit), crit: !!(e.outcome && e.outcome.crit), missed: !!(e.outcome && !e.outcome.hit) } : null };
         });
-        return { key: h.key, checks, damage: h.damage, turn: h.turn || null };
+        // what shows, in order: each check with its own damage under it, then damage from elsewhere, then the turn's total
+        const rows = [];
+        checks.forEach((c) => { rows.push(Object.assign({ kind: 'check' }, c)); if (c.slot.damage) rows.push(this.hlDamageRow(c.slot.damage, true)); });
+        if (h.damage) rows.push(this.hlDamageRow(h.damage, false));
+        return { key: h.key, checks, rows, turn: h.turn || null };
       },
       /** The This turn row's sizes: the Reactions column's width, the row's least height (its bottom divider), and the
        * roll highlight's width, the same as the Targets and Rolls column's. */
@@ -1373,8 +1378,8 @@
       attackChoices() { return O.DEGREES.map((d) => ({ key: d, label: O.ATTACK_LABEL[d] })); },
       /** A spell attack's damage from its log entry, doubled on a critical hit. */
       spellAttackDamage(e, crit) {
-        const entries = e.damage;
-        return this.rollWith(e.title + (crit ? ' crit ×2' : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng), undefined, { ok: e.offTurnOk }).then((r) => {
+        const entries = e.damage, dd = crit && this.critDice(e.offTurnOk);
+        return this.rollWith(e.title + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng, dd), undefined, { ok: e.offTurnOk, src: e }).then((r) => {
           e.dealt = r.total;
           this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType, src: e.id });
         });
@@ -1384,7 +1389,7 @@
       rollSaveDamage(e) {
         const entries = e.damage, sv = e.save;
         const label = e.title + ' · ' + (sv.dc ? 'DC ' + sv.dc + ' ' : '') + this.cap(sv.statistic) + (sv.basic ? ' (basic)' : '');
-        return this.rollWith(label, (rng) => O.rollSpellDamage(entries, false, Dice, rng), undefined, { ok: e.offTurnOk }).then((r) => {
+        return this.rollWith(label, (rng) => O.rollSpellDamage(entries, false, Dice, rng), undefined, { ok: e.offTurnOk, src: e }).then((r) => {
           e.rolled = { total: r.total, text: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), persistent: r.persistent, byType: r.byType };
           e.save.results.forEach((res) => { res.after = O.damageAfterSave(r, res, e.save.onSuccess); });
         });
@@ -1443,7 +1448,7 @@
       },
       rollOutcomeDamage(e) {
         const d = e.outcome.damage;
-        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng), undefined, { ok: e.offTurnOk }).then((r) => {
+        return this.rollWith(e.title + ' damage', (rng) => Dice.roll(d.formula, rng), undefined, { ok: e.offTurnOk, src: e }).then((r) => {
           e.dealt = r.total;
           this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }], src: e.id });
         });
@@ -1484,7 +1489,8 @@
       turnDamage() {
         const since = [];
         for (const e of this.log) { if (O.isTurnMark(e)) break; since.push(e); }
-        return O.dealtDamage(since, (e) => this.saveRowFor(e));
+        const row = (e) => this.saveRowFor(e);
+        return Object.assign(O.dealtDamage(since, row), { sent: O.sentDamage(since, row) });
       },
       /** A done This turn step's rolls: its d20 and total, the result, and the damage it dealt. */
       stepRolls(key) {
@@ -2075,8 +2081,9 @@
         const target = R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType });
         const res = R.resolveModifiers(R.conditionModifiers(this.conditionMods, target));
         const list = entries || this.strikeViews[o.id].damage;
-        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, rng, dice: Dice });
-        return this.rollWith(o.name + (crit ? ' crit ×2' : ' damage'), run, undefined, { ok }).then((out) => {
+        const dd = crit && this.critDice(ok);
+        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, rng, dice: Dice, doubleDice: dd });
+        return this.rollWith(o.name + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), run, undefined, { ok, src }).then((out) => {
           const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
           if (src) src.dealt = out.total;
           this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
@@ -2089,7 +2096,7 @@
       /* opts.ok: a roll that goes to the table even on someone else's turn (rollsToTable). A damage roll (no flat given)
        * also tumbles in the roll highlight, landing when its dice are known. */
       rollWith(label, run, flat, opts) {
-        const dmg = flat === undefined ? this.hlDamageBegin(label, run) : null;
+        const dmg = flat === undefined ? this.hlDamageBegin(label, run, opts && opts.src) : null;
         const land = (r) => { if (dmg) this.hlDamageLand(dmg, r); return r; };
         if (!this.diceOn) return Promise.resolve(run()).then(land);
         if (!this.toTable(opts)) { this.keptHere(); return Promise.resolve(run()).then(land); }
@@ -2124,6 +2131,8 @@
         }).then(land);
       },
       /** Whether a roll goes to Dice+ now, with "My turn only" (OB.rollsToTable). */
+      /** A critical hit's damage doubles its dice (prefs.critDoubleDice) when it goes to Dice+, so the table sees the total. */
+      critDice(ok) { return !!(this.prefs.critDoubleDice && this.diceOn && this.toTable({ ok })); },
       toTable(opts) { return OB.rollsToTable(this.turn.state, this.prefs.turnRollsOnly, opts && opts.ok); },
       /** A roll kept off the table: its log entry says so (as a Dice+ fallback's does). */
       keptHere() { this.diceMiss = { text: 'not your turn in Owlbear, so it stayed off the table (My turn only)', at: Date.now() }; },
@@ -2158,7 +2167,7 @@
        * lands it. The reel component does the tumbling (reel.js). */
       hlSlot(label, bonus, entryId, total) {
         const [lo, hi] = Number.isFinite(bonus) ? [1, 20] : [total, total];   // a check tumbles d20s; Assurance has none
-        return { key: ++hlSeq, label, lo, hi, entryId, n: 0, landed: false };
+        return { key: ++hlSeq, label, lo, hi, entryId, n: 0, landed: false, damage: null };
       },
       hlBegin(checks) {
         if (!this.hlOn) return;
@@ -2190,23 +2199,43 @@
         h.checks = h.checks.filter((s) => s.entryId !== null);
         if (!h.checks.length && !h.damage) this.hl = null;
       },
-      /** A damage roll begins: its reel spins between the least and the most the dice can give. Returns the slot. */
-      hlDamageBegin(label, run) {
+      /** A damage roll begins: its reel spins between the least and the most the dice can give. Returns the slot. src:
+       * the entry it was rolled from: an attack up in the highlight gets it right under it (each Strike of a Double
+       * Slice its own). */
+      hlDamageBegin(label, run, src) {
         if (!this.hlOn) return null;
         let lo = 1, hi = 12;
         try { const a = run(() => 1), b = run((n) => n); if (Number.isFinite(a.total) && Number.isFinite(b.total)) { lo = a.total; hi = b.total; } } catch (e) { /* a roll that can't be dry-run: a plain range */ }
-        const slot = { key: ++hlSeq, label, lo, hi, total: null, n: 0, landed: false };
+        const slot = { key: ++hlSeq, label, lo, hi, total: null, n: 0, landed: false, srcId: src ? src.id : null, logId: null, brk: '' };
+        const check = src && this.hl && !this.hl.turn ? this.hl.checks.find((s) => s.entryId === src.id) : null;
+        if (check) { check.damage = slot; return check.damage; }
         if (!this.hl || this.hl.turn) this.hl = { key: ++hlSeq, checks: [], damage: slot };
         else this.hl.damage = slot;
         return this.hl.damage;
       },
-      hlDamageLand(slot, r) { if (slot && r && Number.isFinite(r.total)) { slot.total = r.total; slot.n++; } },
+      /** It lands: the total and its breakdown; the log entry made next is its own (for Send). */
+      hlDamageLand(slot, r) {
+        if (!slot || !r || !Number.isFinite(r.total)) return;
+        slot.total = r.total;
+        slot.brk = O.damageBreakdown(r);
+        slot.n++;
+        this._hlDmgFor = slot;
+      },
+      /** A damage reel as it shows: its log entry (once rolled), and what can be done with it: Send to a live creature
+       * (when the GM takes it), Apply to a target typed in, or tell the GM; once sent or applied, one thin line. */
+      hlDamageRow(slot, under) {
+        const e = slot.logId === null ? null : this.log.find((x) => x.id === slot.logId) || null;
+        const t = this.target, n = e ? e.total : 0;
+        const act = !e || !(n > 0) || !t ? '' : t.live ? (t.damage ? 'send' : 'tell') : t.hp !== null ? 'apply' : '';
+        const done = e && e.sentTo ? e.sentTo + ': ' + e.sendNote : e && e.appliedTo ? 'applied to ' + e.appliedTo : '';
+        return { kind: 'dmg', key: slot.key, slot, under, entry: e, label: slot.label, lo: slot.lo, hi: slot.hi, n: slot.n, total: slot.total, brk: slot.brk, act, done, target: t };
+      },
       /** Damage or Crit under a check in the highlight: as the log's buttons. */
       hlDamage(e, crit) { if (e.strikeId) this.damageFromLog(e, crit); else this.spellAttackDamage(e, crit); },
       /** End turn: the damage rolled this turn, tumbling to its total in the highlight. */
       hlTurnEnd(sum) {
         if (!this.hlOn) return;
-        this.hl = { key: ++hlSeq, checks: [], damage: null, turn: { key: ++hlSeq, total: sum.total, count: sum.count, hi: Math.max(10, sum.total * 2), n: 1, landed: false } };
+        this.hl = { key: ++hlSeq, checks: [], damage: null, turn: { key: ++hlSeq, total: sum.total, count: sum.count, sent: sum.sent || 0, hi: Math.max(10, sum.total * 2), n: 1, landed: false } };
       },
       hlTone(degree) { return { criticalSuccess: 'crit', success: 'hit', failure: 'miss', criticalFailure: 'fumble' }[degree] || 'plain'; },
       /** What Dice+ shows beside your name for a check: "Longsword attack", "Trip (Athletics)", "Reflex". */
@@ -2252,6 +2281,8 @@
         if (this.diceMiss && Date.now() - this.diceMiss.at < 3000 && !entry.divider) { entry = Object.assign({ diceNote: this.diceMiss.text }, entry); this.diceMiss = null; }
         this.log.unshift(Object.assign({ id: Date.now() + Math.random(), time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, entry));
         if (this.log.length > 80) this.log.pop();
+        // a damage roll that just landed in the roll highlight: this entry is its own (Send there sends it)
+        if (entry.damage === true && this._hlDmgFor && entry.src === this._hlDmgFor.srcId) { this._hlDmgFor.logId = this.log[0].id; this._hlDmgFor = null; }
         return this.log[0];
       },
       toggle(id) { this.open = Object.assign({}, this.open, { [id]: !this.open[id] }); }

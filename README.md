@@ -27,7 +27,8 @@ data from `shared/data` next to it.
 ## Bone Ledger (rebuild)
 
 **Getting a character in.** **Import** takes a Pathbuilder 2e export: the JSON (in Pathbuilder: Menu, Export JSON) or
-the PDF stat block. Or pick a demo. Characters and their turn state are saved in the browser and are there next time.
+the PDF stat block. Or pick a demo on the start page. **Pathbuilder 2e ↗** at the top opens Pathbuilder in a new tab.
+Characters and their turn state are saved in the browser and are there next time.
 Importing the same character again, from either kind of file, updates it and keeps its turn state. **Export** saves
 every character to a file.
 - **After an update:** the file a character came from is kept with it, so when a new version of the app builds
@@ -108,7 +109,7 @@ The rules it applies:
 
 **Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
 **Object** for anything else you take in hand (a potion, a scroll, a tool): Draw it and it fills a hand, as a weapon
-would, until you Stow or Drop it. Right-click (or long-press) an item to hide it from the list; **Show hidden** brings
+would, until you Stow or Drop it. Each item is as wide as what it says, side by side as they fit. Right-click (or long-press) an item to hide it from the list; **Show hidden** brings
 it back (an item in hand always shows). A new
 character starts with their first weapon ready (a bow or two-handed weapon in both hands) and a shield in the other hand
 if one is free; a buckler is strapped on.
@@ -411,10 +412,16 @@ as wide as the Targets and Rolls column, with your latest attack or check, big:
   It flashes green for a hit or success, gold for a critical, red for a miss; then the result shows, and **needs 9+**
   once the target's numbers are known. The reel's window is the dark of your colours (a dark sepia with Parchment).
 - **Damage | Crit** under an attack rolls its damage, the result's button lit; after a miss both stay, dimmed.
-- The Strikes of one activity (Double Slice, Flurry of Blows) land side by side. Damage rolled after it tumbles under it
-  and lands with a white flash.
+- The Strikes of one activity (Double Slice, Flurry of Blows) land side by side. An attack's damage tumbles right
+  under it (each Strike of a Double Slice its own) and lands with a white flash; damage from elsewhere (a save spell)
+  goes at the foot.
+- Under the word damage, a grey line breaks it down: the dice in brackets, then the bonuses, "[8+4]+7"; a critical
+  hit doubled after, "([8+4]+7)×2"; deadly and fatal dice after that, "+[9] deadly"; and with more than one damage
+  type, each with its type, "[8+4]+7 slashing · [3] fire".
+- **Send 26 to Goblin** under the damage sends it to the GM Aid, as the log's button does (or **Apply** for a target
+  you typed in). Once sent or applied it folds to one thin line: "26 damage · Goblin: waiting for the GM".
 - **End turn** puts the damage you dealt this turn there, added up (each attack's last damage roll, none for a miss,
-  a save spell's for the result you picked).
+  a save spell's for the result you picked), and how much of it was sent to the GM.
 - **Hero Point** in its corner rerolls the check it shows, and the reel tumbles again to the new total.
 - **Next:** at its foot, your next Strike with the multiple attack penalty as it stands ("Bladed Scarf +9 · needs 9+").
 - With reduced motion asked for in Windows or the browser, the numbers land at once.
@@ -527,7 +534,9 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **Rolled with Dice+** (Settings, on by default). With the Dice+ extension in the room, your attacks, checks
   (skills, saves, Perception) and damage are rolled by Dice+ in your Owlbear tab, so the table sees the dice. Each is
   titled with what it is: "Flail attack" (1d20+14), "Trip (Athletics)", "Flail damage" (2d6+4), "Fireball · DC 22
-  Reflex (basic)". A critical hit shows the roll before doubling ("Flail crit ×2", 2d6+4), and the Bone Ledger doubles the total. The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
+  Reflex (basic)". A critical hit doubles its dice and bonuses ("Flail crit (dice doubled)", 4d6+8), so the table sees the total that
+  counts (Settings, **Critical hits: double the dice**; off, Dice+ rolls 2d6+4 as "Flail crit ×2" and the Bone Ledger
+  doubles the total, as the rules say; on average the same). The Bone Ledger checks the dice and works the rest out as usual (hit or miss, MAP, what the result does);
   the log adds "· Dice+", and the Rolls header says **Rolling…** while Dice+ rolls. A check is used once its die is
   back, so a second click meanwhile doesn't spend twice. If Dice+ isn't there or doesn't answer, the roll is made here
   and the log entry says why ("Rolled here, not with Dice+: ..."): for one, Dice+ may not roll while your Owlbear tab is

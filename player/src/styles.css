@@ -832,7 +832,7 @@ html.has-portrait body { background: transparent; }
 .foot-bar .hands .plan-note { display: none; }
 .foot-bar .strap { margin: 0; }
 .foot-bar .gear { margin: 0; flex-direction: row; flex-wrap: wrap; align-content: flex-start; gap: 4px; }
-.foot-bar .gear li { flex: 1 1 200px; max-width: 290px; }
+.foot-bar .gear li { flex: 0 0 auto; }
 .foot-bar .spells-panel, .foot-bar .states-panel { overflow-y: auto; }
 /* The minimize button, top right; minimized, the bar is one slim line of what is in each hand, at the right. */
 .foot-min { flex: 0 0 auto; align-self: flex-start; width: 22px; height: 22px; margin: 0 -10px 0 -4px; padding: 0; border: 1px solid var(--surface-line); border-radius: 5px; background: var(--surface);
@@ -1066,3 +1066,23 @@ svg.d20 { width: 1.15em; height: 1.15em; flex: 0 0 auto; fill: none; stroke: cur
 .turn-hsplit::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; height: 1px; background: color-mix(in srgb, var(--surface-line) 70%, transparent); }
 .turn-hsplit::after { left: calc(50% - 28px); right: calc(50% - 28px); }
 .turn-hsplit:hover::before, .turn-hsplit:focus-visible::before, body.resizing-h .turn-hsplit::before { background: var(--gold-dim); }
+
+/* ---------- The highlight's damage: under its own Strike, its breakdown, Send; a thin line once sent ---------- */
+.hl-check.under { margin: -3px 0 0 14px; border-left: 2px solid var(--garnet-dim); border-top-left-radius: 0; }
+.hl-brk { font: 11px/1.35 var(--font-mono); color: var(--bone-faint); overflow-wrap: anywhere; }
+.hl-send { margin-top: 5px; }
+.hl-send button { width: 100%; padding: 3px 8px; border: 1px solid var(--gold-dim); border-radius: 6px; background: color-mix(in srgb, var(--gold) 16%, var(--surface-raised)); color: var(--bone); font-size: 12px; font-weight: 600; cursor: pointer; }
+.hl-send button:hover, .hl-send button:focus-visible { background: var(--gold-dim); color: var(--gold-ink); outline: none; }
+.hl-send .quiet { font-size: 11.5px; }
+.hl-check.hl-thin { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 3px 8px; font-size: 12px; color: var(--bone-dim); }
+.hl-thin b { font-family: var(--font-mono); font-size: 14px; color: var(--bone); }
+.hl-thin .hl-done { margin-left: auto; color: var(--verdigris); font-size: 11.5px; }
+/* the header's link to Pathbuilder 2e */
+.pb-link { align-self: center; padding: 2px 8px; border: 1px dashed var(--surface-line); border-radius: 999px; font-size: 12px; color: var(--bone-dim); text-decoration: none; white-space: nowrap; }
+.pb-link:hover, .pb-link:focus-visible { color: var(--bone); border-color: var(--gold-dim); outline: none; }
+/* Layout Top: the bar is in the page, so no blur behind it (a blur would hold the conditions palette inside the bar,
+ * under This turn); above This turn for the palette */
+.foot-bar.top { backdrop-filter: none; -webkit-backdrop-filter: none; z-index: 20; }
+/* the Hands panel's gear: each as wide as what it says, side by side as they fit */
+.gear { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+.gear li { width: max-content; max-width: 100%; }

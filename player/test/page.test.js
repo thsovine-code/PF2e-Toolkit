@@ -7,6 +7,7 @@ const path = require('path');
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
+const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles.css'), 'utf8');
 
 test('page: the relay link is reactive data, so "rolled with Dice+" sees it come and go', () => {
   // A plain property set on the instance isn't watched: diceOn, worked out once before the link was made, stayed false.
@@ -68,4 +69,23 @@ test('page: done steps show their rolls; the rolls sit on a darker ground; the r
   assert.match(html, /<\/aside>\s*<!--[^>]*-->\s*<div class="hsplit turn-hsplit"/);
   assert.doesNotMatch(html, /<div class="hsplit" role="separator"/);
   assert.match(app, /'--hl-w': \(this\.prefs\.log \? this\.prefs\.logW : DEFAULT_PREFS\.logW\) \+ 'px'/);
+});
+
+test('page: the highlight\'s damage sits under its Strike, with its breakdown, Send or Apply, and a thin line once done', () => {
+  assert.match(html, /<template v-for="s in hlView\.rows" :key="s\.key">/);
+  assert.match(html, /<div class="hl-check hl-dmg hl-thin" v-else-if="s\.done"/);
+  assert.match(html, /<span class="hl-brk" v-if="s\.slot\.landed && s\.brk">/);
+  assert.match(html, /v-if="s\.act === 'send'" @click="sendDamage\(s\.target, s\.entry\.total, s\.entry, s\.entry\.parts\)"/);
+  assert.match(html, /v-else-if="s\.act === 'apply'" @click="hurtTarget\(s\.target, s\.entry\.total, 'damage', s\.entry\)"/);
+  assert.match(app, /const check = src && this\.hl && !this\.hl\.turn \? this\.hl\.checks\.find\(\(s\) => s\.entryId === src\.id\) : null;/);
+  // every damage roll says where it came from, so it lands under it
+  for (const call of ['{ ok, src }', '{ ok: e.offTurnOk, src: e }']) assert.ok(app.includes(call), call);
+});
+
+test('page: critical hits double the dice with Dice+ (a switch); the header links to Pathbuilder, with no demo picker', () => {
+  assert.match(html, /v-model="prefs\.critDoubleDice"/);
+  assert.match(app, /critDice\(ok\) \{ return !!\(this\.prefs\.critDoubleDice && this\.diceOn && this\.toTable\(\{ ok \}\)\); \}/);
+  assert.match(html, /<a class="pb-link" href="https:\/\/pathbuilder2e\.com\/" target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(html, /<select class="demo"/);
+  assert.match(css, /\.foot-bar\.top \{ backdrop-filter: none;/);
 });

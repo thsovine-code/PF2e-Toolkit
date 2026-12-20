@@ -353,6 +353,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   (turnRowStyle). The row's divider `.turn-hsplit` is the row's own (grid-column 1 / -1); prefs.reactH is the row's
   least height now (REACT_H 100-900), on the planbar, the highlight and the Reactions column. The rolls sit in
   `.log-well` (`--log-bg`); the reel's colours are `--reel-*` (Parchment has its own dark).
+- Highlight damage: `rollWith(..., { src })` → `hlDamageBegin(label, run, src)` puts the slot on the check whose
+  `entryId` is src's (`check.damage`), else `hl.damage`. `hlDamageLand` sets `brk` (`O.damageBreakdown`) and
+  `_hlDmgFor`; addLog then links the damage entry (`logId`) when its `src` matches. `hlView.rows` (check, its damage,
+  then the rest) and `hlDamageRow` (act: send, apply, tell; done: the thin line). Turn total adds `O.sentDamage`.
+- Crits with Dice+ (prefs.critDoubleDice): `critDice(ok)`; R.rollDamage / rollWeaponDamage / O.rollSpellDamage take
+  `doubleDice` (roll `doubledFormula`, flat ×2; pieces say `doubled` or `doubledDice`).
+- Layout Top's bar has no backdrop-filter: a filter makes it the containing block of the fixed conditions palette.
 - Revealed numbers: a live target carries `known` (OB.liveTargets: `tg.known !== false`; the GM Aid writes
   `known: false` until the GM reveals that creature kind, bridge 17). `O.numbersHidden(t)`: rollCheck sets `dcHidden`
   and no `needs`, targetLine/targetStat/tstats hide the numbers, gmRollsSave is true, rollSpecSave hides the bonus.

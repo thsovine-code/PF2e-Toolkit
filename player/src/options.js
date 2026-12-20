@@ -618,9 +618,50 @@
     };
   }
   /** Rolls a spell's damage once: { total, pieces, persistent }. crit: a critical hit with a spell attack doubles it. */
-  function rollSpellDamage(entries, crit, dice, rng) {
-    const out = R.rollWeaponDamage({ entries, crit: !!crit, traits: [], dice, rng });
-    return { total: out.total, byType: out.byType, pieces: out.pieces.map((p) => ({ formula: p.rolledFormula, type: p.type, rolls: p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; '), total: p.total })), persistent: out.persistent };
+  function rollSpellDamage(entries, crit, dice, rng, doubleDice) {
+    const out = R.rollWeaponDamage({ entries, crit: !!crit, traits: [], dice, rng, doubleDice });
+    return { total: out.total, byType: out.byType, persistent: out.persistent,
+      pieces: out.pieces.map((p) => ({ formula: p.rolledFormula, type: p.type, rolls: p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; '), total: p.total,
+        parts: p.rolled.parts, flat: p.flat, doubled: p.doubled })) };
+  }
+  /** A damage roll in brief, as the roll highlight shows it under the total: the dice in brackets, then the flat
+   * numbers. "[8+4]+7"; a critical hit doubled after "([8+4]+7)×2" (doubled dice show as rolled); several types, each
+   * piece with its type, "[8+4]+7 slashing · [3] fire"; fatal and deadly dice after, "+[9] deadly". r: a weapon or
+   * spell roll ({ pieces: [{ rolled.parts or parts, flat, type, doubled }], extras }) or a plain dice roll ({ parts }). */
+  function damageBreakdown(r) {
+    if (!r) return '';
+    const terms = (parts, flat) => {
+      let s = '';
+      for (const p of parts || []) {
+        if (p.rolls) s += (p.subtotal < 0 ? '-' : s ? '+' : '') + '[' + p.rolls.join('+') + ']';
+        else if (p.flat) s += (p.flat < 0 ? '-' : s ? '+' : '') + Math.abs(p.flat);
+      }
+      if (flat) s += (flat < 0 ? '-' : s ? '+' : '') + Math.abs(flat);
+      return s;
+    };
+    if (!r.pieces) return terms(r.parts, 0);
+    const types = new Set(r.pieces.map((p) => p.type || ''));
+    const many = types.size > 1;
+    const all = r.pieces.length > 0 && r.pieces.every((p) => p.doubled);
+    const bits = r.pieces.map((p) => {
+      let s = terms(p.rolled ? p.rolled.parts : p.parts, p.flat);
+      if (p.doubled && (many || !all)) s = (/^-?\[[^\]]*\]$|^-?\d+$/.test(s) ? s : '(' + s + ')') + '×2';
+      return many && p.type ? s + ' ' + p.type : s;
+    }).filter(Boolean);
+    let out = bits.join(many ? ' · ' : '+');
+    if (all && !many) out = (bits.length > 1 || /[+-]/.test(out) ? '(' + out + ')' : out) + '×2';
+    for (const x of r.extras || []) out += '+[' + x.rolls.join('+') + '] ' + String(x.label).toLowerCase();
+    return out;
+  }
+  /** The damage some log entries sent to the GM Aid: a damage roll's total, or a save spell's for the picked result. */
+  function sentDamage(entries, saveRow) {
+    let total = 0;
+    for (const e of entries || []) {
+      if (!e || !e.sentTo) continue;
+      if (e.damage === true && Number.isFinite(e.total)) total += e.total;
+      else if (e.save && saveRow) { const row = saveRow(e); if (row && row.after && Number.isFinite(row.after.total)) total += row.after.total; }
+    }
+    return total;
   }
   /* Damage types as the GM Aid's resistances name them: a weapon's letters (b, p, s) written out, anything unknown
    * untyped. "b, p or s" (a choice) takes the first. */
@@ -1608,5 +1649,5 @@
     CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
-    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage };
+    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage };
 });

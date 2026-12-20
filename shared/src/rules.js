@@ -361,13 +361,16 @@
 
   /* ---------- Damage ---------- */
 
-  /** Adds up damage modifiers (conditions/effects) and rolls the formula; doubles on a critical hit. */
-  function rollDamage({ formula, evaluation, crit, rng, dice }) {
-    const rolled = dice.roll(formula, rng);
+  /** Adds up damage modifiers (conditions/effects) and rolls the formula; doubles on a critical hit. doubleDice: a
+   * critical hit rolls twice the dice and twice the flat numbers instead ("2d6+4" as "4d6+8"), the way a table that
+   * sees the dice (Dice+) reads it; on average the same. */
+  function rollDamage({ formula, evaluation, crit, rng, dice, doubleDice }) {
+    const dd = !!(crit && doubleDice);
+    const rolled = dice.roll(dd ? doubledFormula(formula) : formula, rng);
     const flat = evaluation ? evaluation.modifierTotal : 0;
-    let total = rolled.total + flat;
-    if (crit) total *= 2;
-    return { formula, rolled, modifierTotal: flat, crit: !!crit, total: Math.max(0, total), evaluation };
+    let total = rolled.total + (dd ? 2 * flat : flat);
+    if (crit && !dd) total *= 2;
+    return { formula, rolled, modifierTotal: flat, crit: !!crit, doubledDice: dd, total: Math.max(0, total), evaluation };
   }
 
   /* ---------- Deadly and fatal ---------- */
@@ -395,19 +398,22 @@
    * A part marked single (it comes with the hit but is not the Strike's own damage) is not doubled.
    * Persistent parts are not rolled: they hurt at the end of the target's turn. They come back as they will be then,
    * doubled on a critical hit.
+   * doubleDice: a critical hit doubles the dice instead of the total (rollDamage); fatal and deadly as above.
    * Returns { pieces, extras, total, byType, persistent: [{ formula, type }] }. Extra dice use the first damage part's type.
+   * Each piece says how it was doubled: doubled (its total, ×2) or doubledDice (its dice).
    */
-  function rollWeaponDamage({ entries, evaluation, crit, traits, rng, dice }) {
+  function rollWeaponDamage({ entries, evaluation, crit, traits, rng, dice, doubleDice }) {
     const ct = crit ? critTraits(traits) : { deadly: null, fatal: null };
     const list = (entries || []).filter((d) => !d.persistent);
     const persistent = (entries || []).filter((d) => d.persistent).map((d) => ({ formula: crit ? doubledFormula(d.formula) : d.formula, type: d.type || 'untyped' }));
     const pieces = list.map((d, i) => {
       const formula = i === 0 && ct.fatal ? dice.withFirstDieSides(d.formula, ct.fatal.sides) : d.formula;
-      const out = rollDamage({ formula, evaluation: i === 0 ? evaluation : null, crit: crit && !d.single, rng, dice });
+      const out = rollDamage({ formula, evaluation: i === 0 ? evaluation : null, crit: crit && !d.single, rng, dice, doubleDice });
       return {
         label: d.label || '',
-        formula: d.formula, rolledFormula: formula, type: d.type || '', rolled: out.rolled,
-        flat: i === 0 && evaluation ? evaluation.modifierTotal : 0, total: out.total
+        formula: d.formula, rolledFormula: out.doubledDice ? doubledFormula(formula) : formula, type: d.type || '', rolled: out.rolled,
+        flat: i === 0 && evaluation ? evaluation.modifierTotal * (out.doubledDice ? 2 : 1) : 0, total: out.total,
+        doubled: !!(out.crit && !out.doubledDice), doubledDice: out.doubledDice
       };
     });
     const extras = [];

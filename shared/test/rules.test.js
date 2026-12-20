@@ -341,3 +341,18 @@ test('Recall Knowledge: the DC by level and rarity, the skills from creature tra
   assert.deepStrictEqual(R.recallKnowledge(5, 'common', ['dragon', 'fiend']).skills, ['Arcana', 'Religion']);
   assert.deepStrictEqual(R.recallKnowledge(5, undefined, undefined).skills, [], 'no traits: no skills');
 });
+test('a critical hit can double the dice instead of the total (for Dice+): the same at the top end, flat numbers doubled', () => {
+  const dd = R.rollDamage({ formula: '2d6+4', evaluation: { modifierTotal: 1 }, crit: true, doubleDice: true, rng: (n) => n, dice: Dice });
+  assert.strictEqual(dd.rolled.parts.find((p) => p.rolls).rolls.length, 4, 'four dice, not two');
+  assert.strictEqual(dd.total, (12 + 4 + 1) * 2, 'the highest roll is the same either way');
+  assert.strictEqual(dd.doubledDice, true);
+  const hit = R.rollDamage({ formula: '2d6+4', evaluation: null, crit: false, doubleDice: true, rng: () => 1, dice: Dice });
+  assert.strictEqual(hit.rolled.parts[0].rolls.length, 2, 'only a critical hit');
+  // fatal: the bigger die first, then doubled; the extra fatal die and deadly dice still after
+  const w = R.rollWeaponDamage({ entries: [{ formula: '2d8+4', type: 'piercing' }, { formula: '1d6', type: 'fire', single: true }], evaluation: { modifierTotal: 0 }, crit: true, traits: ['fatal-d12', 'deadly-d6'], rng: (n) => n, dice: Dice, doubleDice: true });
+  assert.strictEqual(w.pieces[0].rolledFormula, '4d12+8');
+  assert.deepStrictEqual([w.pieces[0].doubled, w.pieces[0].doubledDice, w.pieces[1].doubled], [false, true, false]);
+  assert.strictEqual(w.total, 48 + 8 + 6 + 12 + 6);
+  const plain = R.rollWeaponDamage({ entries: [{ formula: '2d8+4', type: 'piercing' }], evaluation: { modifierTotal: 0 }, crit: true, traits: [], rng: (n) => n, dice: Dice });
+  assert.deepStrictEqual([plain.pieces[0].doubled, plain.pieces[0].doubledDice, plain.total], [true, false, 40]);
+});

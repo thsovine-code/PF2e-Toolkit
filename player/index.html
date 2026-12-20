@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=1abc07e2">
+<link rel="stylesheet" href="src/styles.css?v=a186333f">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -25,11 +25,9 @@
       <select v-if="characterList.length > 1" :value="activeId" @change="pick($event.target.value)" title="Switch character">
         <option v-for="c in characterList" :key="c.id" :value="c.id">{{ c.name }}</option>
       </select>
+      <!-- Pathbuilder 2e, where characters are made and exported (demos load from the start page) -->
+      <a class="pb-link" href="https://pathbuilder2e.com/" target="_blank" rel="noopener noreferrer" title="Open Pathbuilder 2e in a new tab">Pathbuilder 2e &#8599;</a>
       <label class="btn gold" :class="{ busy }">{{ busy ? 'Loading...' : 'Import' }}<input type="file" accept=".json,application/json,.pdf" @change="importFile" hidden></label>
-      <select class="demo" @change="loadDemo($event.target.value); $event.target.value = ''" title="Load a demo character">
-        <option value="">Demo...</option>
-        <option v-for="d in demos" :key="d.key" :value="d.key">{{ d.label }}</option>
-      </select>
       <button class="btn" v-if="characterList.length" @click="exportAll" title="Save every character and its state to a file">Export</button>
       <button class="btn ghost" v-if="character" @click="removeCharacter" title="Remove this character from this browser">&times;</button>
       <button class="link-chip" v-if="linkCode" :class="linkStatus.level" @click.stop="settingsOpen = true" :title="linkStatus.text">&#9679; Owlbear</button>
@@ -119,6 +117,8 @@
                         <input type="checkbox" class="switch" role="switch" v-model="prefs.dicePlus"></label>
                       <label class="opt" v-if="prefs.dicePlus"><span class="opt-text"><span class="opt-label">Only my turn's rolls in a fight</span><span class="opt-hint">While Owlbear's turn order is running, rolls go to Dice+ only on your turn, with your reactions, saves, Perception and flat checks (and their damage). Anything else is rolled here, off the table. Also the dice button beside Owlbear at the top.</span></span>
                         <input type="checkbox" class="switch" role="switch" v-model="prefs.turnRollsOnly"></label>
+                      <label class="opt" v-if="prefs.dicePlus"><span class="opt-text"><span class="opt-label">Critical hits: double the dice</span><span class="opt-hint">A critical hit's damage rolled with Dice+ rolls twice the dice and twice the bonus (2d6+4 as 4d6+8), so the table sees the total that counts. Off: Dice+ rolls 2d6+4 and this page doubles it, as the rules say. On average the same.</span></span>
+                        <input type="checkbox" class="switch" role="switch" v-model="prefs.critDoubleDice"></label>
                       <div class="opt" v-if="prefs.dicePlus">
                         <span class="opt-text"><span class="opt-label">Who sees your rolls in Owlbear</span></span>
                         <select v-model="prefs.diceShow" aria-label="Who sees your rolls in Owlbear"><option v-for="d in diceShowChoices" :key="d.value" :value="d.value">{{ d.label }}</option></select>
@@ -508,7 +508,9 @@
             <div class="hl-head"><h4>Roll</h4>
               <button class="hero-btn" v-if="hlHeroEntry" @click="heroReroll(hlHeroEntry)" :title="'Spend a hero point (' + heroPoints + ' left) to roll this again: the second result counts'">Hero Point <svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg></button></div>
             <template v-if="hlView">
-              <div class="hl-check" v-for="s in hlView.checks" :key="s.key" :class="s.slot.landed ? 't-' + s.tone : 'spinning'">
+              <!-- each check, its damage right under it (each Strike of a Double Slice its own), then damage from elsewhere -->
+              <template v-for="s in hlView.rows" :key="s.key">
+              <div class="hl-check" v-if="s.kind === 'check'" :class="s.slot.landed ? 't-' + s.tone : 'spinning'">
                 <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
                   <roll-reel :value="s.total" :mod="s.mod" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" @landed="s.slot.landed = true"></roll-reel>
@@ -520,19 +522,29 @@
                   <button type="button" :class="{ lit: s.dmg.crit }" @click="hlDamage(s.entry, true)" :title="s.dmg.missed ? 'It missed: roll its critical damage anyway' : 'Roll its critical damage (doubled)'">Crit</button>
                 </div>
               </div>
-              <div class="hl-check hl-dmg" v-if="hlView.damage" :key="hlView.damage.key" :class="{ spinning: !hlView.damage.landed }">
-                <div class="hl-label">{{ hlView.damage.label }}</div>
+              <!-- damage: once sent (or applied) it folds to one thin line -->
+              <div class="hl-check hl-dmg hl-thin" v-else-if="s.done" :class="{ under: s.under }" :title="s.brk">
+                <b>{{ s.total }}</b> damage<span class="hl-brk" v-if="s.brk"> {{ s.brk }}</span><span class="hl-done">{{ s.done }}</span>
+              </div>
+              <div class="hl-check hl-dmg" v-else :class="{ spinning: !s.slot.landed, under: s.under }">
+                <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
-                  <roll-reel :value="hlView.damage.total" :lo="hlView.damage.lo" :hi="hlView.damage.hi" :run="hlView.damage.n" tone="dmg" @landed="hlView.damage.landed = true"></roll-reel>
-                  <div class="hl-res" aria-live="polite"><b v-if="hlView.damage.landed">damage<span class="sr-only"> {{ hlView.damage.total }}</span></b></div>
+                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" tone="dmg" @landed="s.slot.landed = true"></roll-reel>
+                  <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">damage<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span></div>
+                </div>
+                <div class="hl-send" v-if="s.slot.landed && s.act">
+                  <button type="button" v-if="s.act === 'send'" @click="sendDamage(s.target, s.entry.total, s.entry, s.entry.parts)" :title="'Send ' + s.entry.total + ' damage to ' + s.target.name + ' in the GM Aid' + (s.target.damage === 'ask' ? ' (the GM confirms it)' : '') + ': its resistances and weaknesses are worked out there'">Send {{ s.entry.total }} to {{ s.target.name }}</button>
+                  <button type="button" v-else-if="s.act === 'apply'" @click="hurtTarget(s.target, s.entry.total, 'damage', s.entry)" :title="'Take ' + s.entry.total + ' off ' + s.target.name + '\'s HP'">Apply {{ s.entry.total }} to {{ s.target.name }}</button>
+                  <span class="quiet" v-else>The GM Aid isn't taking damage: tell the GM {{ s.entry.total }}.</span>
                 </div>
               </div>
+              </template>
               <!-- End turn: the damage rolled this turn, added up -->
               <div class="hl-check hl-dmg hl-turn" v-if="hlView.turn" :key="hlView.turn.key" :class="{ spinning: hlView.turn.count && !hlView.turn.landed }">
                 <div class="hl-label">Turn ended</div>
                 <div class="hl-main" v-if="hlView.turn.count">
                   <roll-reel :value="hlView.turn.total" :lo="0" :hi="hlView.turn.hi" :run="hlView.turn.n" tone="dmg" @landed="hlView.turn.landed = true"></roll-reel>
-                  <div class="hl-res" aria-live="polite"><b v-if="hlView.turn.landed">damage this turn<span class="sr-only"> {{ hlView.turn.total }}</span></b><span v-if="hlView.turn.landed">from {{ hlView.turn.count }} {{ hlView.turn.count === 1 ? 'roll' : 'rolls' }}</span></div>
+                  <div class="hl-res" aria-live="polite"><b v-if="hlView.turn.landed">damage this turn<span class="sr-only"> {{ hlView.turn.total }}</span></b><span v-if="hlView.turn.landed">from {{ hlView.turn.count }} {{ hlView.turn.count === 1 ? 'roll' : 'rolls' }}<template v-if="hlView.turn.sent"> &middot; {{ hlView.turn.sent }} sent</template></span></div>
                 </div>
                 <p class="hl-idle" v-else>No damage dealt this turn.</p>
               </div>
@@ -944,7 +956,7 @@
 <script src="../shared/vendor/vue.global.prod.js?v=4feb36fc"></script>
 <script src="../shared/src/dice.js?v=d90bb441"></script>
 <script src="../shared/src/remote-dice.js?v=1b0483c3"></script>
-<script src="../shared/src/rules.js?v=308c3486"></script>
+<script src="../shared/src/rules.js?v=d8db05fa"></script>
 <script src="../shared/src/search.js?v=dda09bb2"></script>
 <script src="../shared/src/spells.js?v=5fa14232"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
@@ -957,11 +969,11 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="src/character.js?v=035230f1"></script>
-<script src="src/options.js?v=e946e4bd"></script>
+<script src="src/options.js?v=bd8f8c43"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=57ec3d7e"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=9c7331b2"></script>
+<script src="src/app.js?v=ea0c4679"></script>
 </body>
 </html>
