@@ -1090,6 +1090,9 @@ svg.d20 { width: 1.15em; height: 1.15em; flex: 0 0 auto; fill: none; stroke: cur
 /* Layout Top: the bar is in the page, so no blur behind it (a blur would hold the conditions palette inside the bar,
  * under This turn); above This turn for the palette */
 .foot-bar.top { backdrop-filter: none; -webkit-backdrop-filter: none; z-index: 20; }
+/* The header stays above that bar, so the Settings panel (inside the header) opens over the Hit points panel, and the
+ * sticky header isn't drawn over by the bar when the page scrolls. */
+header.top { z-index: 30; }
 /* the Hands panel's gear: each as wide as what it says, side by side as they fit */
 .gear { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
 .gear li { width: max-content; max-width: 100%; }
