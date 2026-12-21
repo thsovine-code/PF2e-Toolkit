@@ -180,7 +180,7 @@ The Rolls column stays where it is beside it.
   what it would do as the next step. The panel's title says "after your plan".
 - Drag the steps to reorder them, or use ← and →. × takes a step off, and Clear empties the bar.
 - Using a step from the bar works as it does on the grid, against the turn as it really stands, and marks it Done.
-  New turn takes the done steps off and keeps the rest, so you can plan your next turn while the others act.
+  Your next turn starting takes the done steps off and keeps the rest, so you can plan it while the others act.
 - The summary line says how many actions are planned, plus free actions and attacks: "3 of 3 actions left planned ·
   1 free · 2 attacks planned, 2 this turn in all (next −10)".
 - Reactions are used straight away, since they happen on someone else's turn.
@@ -189,11 +189,16 @@ The Rolls column stays where it is beside it.
 **Companions.** Import a pet's Pathbuilder PDF (its stat block, with the minion trait) the way you import a character.
 It joins the character whose JSON lists it as a pet; otherwise the app asks to add it to the character on screen.
 Importing it again updates it; it is kept with the character, so it comes back when the character is rebuilt.
-- **Its cards** are in a **Companion** section of their own: **Command <name>**, its Strikes (with its own attack
+- **Its cards** are in a **Companion** section of their own, each with a small paw before its name; the pet's own
+  cards (not Command, which is your action) have a dashed amber border: **Command <name>**, its Strikes (with its own attack
   bonus and damage), Stride (and Fly, Swim, Climb or Burrow with that Speed), Step, **Support** when its stat block has
   a Support Benefit, its own actions, and **Another action** for anything else you tell it to do.
-- **Command** is one of your actions (auditory, concentrate) and gives it 2. Command it twice for 4. The basic
-  **Command an Animal** card does the same when you have one animal companion.
+- **Command** is one of your actions (auditory, concentrate) and gives it 2, once per turn: a minion acts once a turn,
+  with only 2 actions. Command again asks first, and so does Command after a mature companion acted on its own. The
+  basic **Command an Animal** card does the same when you have one animal companion.
+- **Its actions come straight after the Command.** One of your own actions in between ends them: what was left is
+  lost (crossed diamonds in its lane), and its cards say so. Free actions and reactions don't break the chain. Planned
+  in This turn, its steps go in straight after the Command or its last step.
 - **A mature companion** (Pathbuilder names it "Mature Bear", "Nimble Bear"...) can use 1 action on your turn without a
   command, to Stride or Strike. Its cards say so, in amber. Once it has, it does nothing else that round, and
   Command is greyed: "no command this round".
@@ -202,9 +207,11 @@ Importing it again updates it; it is kept with the character, so it comes back w
 - **Support** has to be its first action, and only moves come after it. Using it switches its Support damage on for
   your Strikes ("Support: Bruno +1d8 slashing"), until the start of your next turn.
 - **Its lane.** A line at the top of This turn (or at the top of the Companion cards, with planning off) shows its
-  actions as diamonds: filled for spent, hollow for left, red for any past what its commands gave it, dashed for a
-  mature companion's one action on its own. It also says what it can still do, and has a **Command** button and its HP
-  (type -7, +5 or 30 there, as in your own HP box). × takes the pet off the character.
+  actions as diamonds: filled for spent, hollow for left, dotted for lost, red for any past what its Command gave it,
+  dashed for a mature companion's one action on its own. It says what it can still do, and has a **Command** button,
+  its AC, saves and Perception, and its HP (type -7, +5 or 30 there, as in your own HP box). × takes the pet off.
+  Click its name to unfold its skills, Speeds, senses and ability modifiers. Its saves, Perception and skills roll
+  when clicked ("Bruno: Intimidation", with Dice+ when on), without spending an action.
 - **Planning.** Its steps go in This turn between yours, and each is worked out as the turn would stand by then. Its
   steps don't count toward your actions in the summary line. A step it can't take shows greyed with the reason, and
   can still be used.
@@ -285,7 +292,7 @@ the header.
 **Dying and wounded** follow your HP, whether you type them or the GM changes your token in Owlbear:
 - Down to 0: **dying 1** plus your wounded value, and unconscious. The log entry has **It was a critical hit: dying
   +1**, since only you know that. Hit again while dying: dying 1 more (use the button for a critical).
-- **New turn** (or Start my turn) while dying rolls your **recovery check** for you (DC 10 + dying, with Dice+ when
+- **Your turn starting** while dying rolls your **recovery check** for you (DC 10 + dying, with Dice+ when
   on): dying goes down by 1 or 2, or up. At dying 0 you're stable: wounded goes up by 1, still unconscious at 0 HP.
   Dying 4 (less doomed) is death, and the page says so.
 - Healed above 0: dying goes, wounded goes up by 1, and you wake. **New day** (full HP after a rest) ends wounded.
@@ -527,9 +534,12 @@ Each spell card says what it draws on:
 
 **Turn buttons.**
 - **End turn:** press it when your turn is over. Frightened drops by 1 and timers that run "until your turn ends" are
-  counted, before the others act. It's optional: New turn does it for you if you skip it.
-- **New turn:** starts your next turn: actions and reaction back, shield lowered, stunned paid off, and timers that
-  run "until your next turn starts" or in rounds counted.
+  counted, before the others act. It lights up (gold) once every action is spent and nothing planned is left.
+- **Your next turn starts by itself:** actions and reaction back, shield lowered, stunned paid off, and timers that
+  run "until your next turn starts" or in rounds counted. Linked to Owlbear, it starts when the turn order reaches
+  your token, once a round: the GM Aid puts its round on your token, and the turn bar shows that round. Without a
+  turn order, it starts the first time you use a card (not a reaction) after End turn. If you skip End turn, it is
+  done for you when the next turn starts.
 - **End encounter:** per-minute uses come back; panache, rage and timed conditions end.
 - **New day:** every use comes back and HP goes to full.
 - **Undo** (Ctrl+Z) takes back the last change. A spent action pip can be clicked to give it back.

@@ -225,7 +225,7 @@
     const card = (id, more) => out.push(Object.assign({ id: base + id, cost: 1, traits: [], trigger: '', requirements: '', frequency: '', text: '', source: c.name,
       group: 'companion', skill: null, trainedOnly: false, pet: c.id }, more));
     out.push({ id: base + 'command', name: 'Command ' + c.name, cost: 1, traits: ['auditory', 'concentrate'], trigger: '', requirements: '', frequency: '',
-      text: 'Command a Minion: ' + c.name + ' gains 2 actions this round, on your turn. Command it twice for 4.'
+      text: 'Command a Minion: ' + c.name + ' gains 2 actions, used straight after this, before your next action. Once per turn.'
         + (c.mature ? ' Without a command it can still use 1 action on your turn, to Stride or Strike; then you can\'t command it this round.' : ''),
       source: 'Command a Minion', group: 'companion', skill: null, trainedOnly: false, command: c.id });
     for (const st of s.strikes || []) {

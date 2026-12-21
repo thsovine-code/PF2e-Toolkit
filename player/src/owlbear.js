@@ -8,7 +8,9 @@
  *     as the GM Aid works them out, conditions and effects in (conditions: [{ key, value }], which can carry
  *     { key: 'dying', value: n } and, once the creature is dead, { key: 'dead', value: null }: a dead one is listed but
  *     can't be picked); saves and Perception only when the GM shares them; damage
- *     'ask' or 'auto' when the GM takes damage from Bone Ledgers. Just { v, hidden: true } for a creature the GM hides,
+ *     'ask' or 'auto' when the GM takes damage from Bone Ledgers.
+ *   - com.pf2e-gm-aid/turn (PCs only, bridge 18): { v, round }: the live encounter's round, so the Bone Ledger counts
+ *     rounds as the GM Aid does. Gone outside a live encounter. Just { v, hidden: true } for a creature the GM hides,
  *     and { v, off: true } for one not in a live encounter (the fight is over, or not begun).
  * A player's change to their own token's health in Owlbear reaches the GM Aid (its "Take HP changes made in Owlbear"). */
 (function (root, factory) {
@@ -19,6 +21,7 @@
   const LINK = 'com.pf2e-gm-aid/link';
   const TARGET = 'com.pf2e-gm-aid/target';
   const INIT = 'rodeo.owlbear.initiative-tracker/metadata';   // Owlbear's Initiative Tracker: { count, active }
+  const TURN = 'com.pf2e-gm-aid/turn';                          // the GM Aid's, on PC tokens: { v, round }
   const KEY_RE = /^(c|pc):[\w-]{1,64}$/;
   const COND_KEY_RE = /^[a-z][a-z-]{0,39}$/;
   const STANCE_ORDER = { enemy: 0, neutral: 1, ally: 2 };
@@ -169,11 +172,19 @@
       if (key) metadata[LINK] = m[LINK];
       if (key && m[BUBBLES]) metadata[BUBBLES] = m[BUBBLES];
       if (key && m[TARGET]) metadata[TARGET] = m[TARGET];
+      if (key && m[TURN]) metadata[TURN] = m[TURN];
       if (init) metadata[INIT] = init;
       out.push({ id: item.id, type: item.type, layer: item.layer, name: String(item.name || '').slice(0, 60), visible: item.visible !== false, createdUserId: item.createdUserId || null, metadata });
       if (out.length >= 100) break;
     }
     return out;
+  }
+
+  /** The GM Aid's round on a PC's token (a whole number from 1), or null: no live encounter, or an older GM Aid. */
+  function roundOf(item) {
+    const t = metaOf(item)[TURN];
+    const r = t && typeof t === 'object' ? t.round : null;
+    return Number.isInteger(r) && r >= 1 && r <= 9999 ? r : null;
   }
 
   /** A token's place in Owlbear's Initiative Tracker: { count, active }, or null when it isn't in it. */
@@ -225,5 +236,5 @@
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
+  return { BUBBLES, LINK, TARGET, INIT, TURN, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
 });

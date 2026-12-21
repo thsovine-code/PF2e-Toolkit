@@ -789,15 +789,18 @@
   /* struck: this turn's Strikes, [{ id: the weapon's Strike, name, target: the picked target's id or null, by: the option
    * used (a Strike, or an activity that made it) }], for sweep and twin. */
   /* ---------- Companions (character.js attachCompanions) ----------
-   * A minion acts on its owner's turn with the actions their commands give it: 2 for each Command (1 action of yours,
-   * auditory and concentrate). A mature animal companion not commanded can still use 1 action on your turn to Stride or
-   * Strike (or Fly, Swim, Climb or Burrow); then it does nothing else that round and can't be commanded. Its attacks
-   * have their own multiple attack penalty. The turn keeps each one's round in turn.pets: { [companion id]:
-   * { commands, used, mature, attacks, acted } }. acted: what it did, in order ('support' for Support). */
+   * A minion acts on its owner's turn, once per turn, when commanded (1 action of yours, auditory and concentrate): it
+   * has 2 actions, and they come straight after the Command, before your next action (one of yours that costs actions
+   * ends them; a free action or a reaction does not). A mature animal companion not commanded can still use 1 action
+   * at any point of your turn to Stride or Strike (or Fly, Swim, Climb or Burrow); then it does nothing else that round
+   * and can't be commanded. Its attacks have their own multiple attack penalty. The turn keeps each one's round in
+   * turn.pets: { [companion id]: { commands, after, used, mature, attacks, acted } }. after: your actions spent when it
+   * was last commanded (the Command's included), so its actions are still open while that is still the count. acted:
+   * what it did, in order ('support' for Support). A second Command is against the rules: it gives no more actions. */
   const PET_ACTIONS = 2;
   function petTurn(turn, id) {
     const p = ((turn && turn.pets) || {})[id] || {};
-    return { commands: p.commands || 0, used: p.used || 0, mature: !!p.mature, attacks: p.attacks || 0, acted: Array.isArray(p.acted) ? p.acted.slice() : [] };
+    return { commands: p.commands || 0, after: Number.isFinite(p.after) ? p.after : null, used: p.used || 0, mature: !!p.mature, attacks: p.attacks || 0, acted: Array.isArray(p.acted) ? p.acted.slice() : [] };
   }
   function companionOf(ch, id) { return ((ch && ch.companions) || []).find((c) => c.id === id) || null; }
   const petName = (ch, id) => { const c = companionOf(ch, id); return c ? c.name : 'Your companion'; };
@@ -816,18 +819,25 @@
    * left, matureUsed, attacks, supported, over (actions spent past what it was given) }.
    */
   function petStatus(ch, turn, id) {
-    const comp = companionOf(ch, id), p = petTurn(turn, id), granted = p.commands * PET_ACTIONS;
-    return { id, name: comp ? comp.name : 'Companion', mature: !!(comp && comp.mature), commands: p.commands, granted, used: p.used,
-      left: Math.max(0, granted - p.used), over: Math.max(0, p.used - granted), matureUsed: p.mature, attacks: p.attacks, supported: p.acted.includes('support') };
+    const comp = companionOf(ch, id), p = petTurn(turn, id), granted = petGranted(p), open = petOpen(turn, p), left = Math.max(0, granted - p.used);
+    return { id, name: comp ? comp.name : 'Companion', mature: !!(comp && comp.mature), commands: p.commands, granted, used: p.used, open,
+      left: open ? left : 0, lost: open ? 0 : left, over: Math.max(0, p.used - granted), matureUsed: p.mature, attacks: p.attacks, supported: p.acted.includes('support') };
   }
+  const petGranted = (p) => (p.commands ? PET_ACTIONS : 0);
+  /** Whether its commanded actions are still to be had: none of your actions since the Command. */
+  const petOpen = (turn, p) => !!p.commands && (turn ? turn.actionsUsed || 0 : 0) === p.after;
   /** assess for a companion's card: its actions, not yours; its multiple attack penalty; no hands or conditions of yours. */
   function assessPet(o, ctx) {
     const comp = companionOf(ctx.character, o.pet), p = petTurn(ctx.turn, o.pet), name = comp ? comp.name : 'Your companion';
     const reasons = [], checks = [], cost = typeof o.cost === 'number' ? o.cost : 0;
-    const granted = p.commands * PET_ACTIONS, left = granted - p.used;
+    const granted = petGranted(p), left = granted - p.used;
     const mature = matureAction(o, comp, p);
     if (p.mature) reasons.push(name + ' used its one action without a command this round.');
-    else if (granted) { if (cost > left) reasons.push(left <= 0 ? name + ' has no actions left: command it again.' : 'Needs ' + cost + ' actions; ' + name + ' has ' + left + ' left.'); }
+    else if (granted) {
+      if (left <= 0) reasons.push(name + ' has used both its actions this turn.');
+      else if (!petOpen(ctx.turn, p)) reasons.push('Its actions come straight after your Command, and you have acted since: ' + left + ' lost.');
+      else if (cost > left) reasons.push('Needs ' + cost + ' actions; ' + name + ' has ' + left + ' left.');
+    }
     else if (mature) checks.push('Mature: its one action this round without a command. You can\'t command it after.');
     else if (cost && comp && comp.mature && !p.used) reasons.push('Command it first: without a command it can only Stride or Strike.');
     else if (cost) reasons.push('Command ' + name + ' first.');
@@ -1339,8 +1349,9 @@
       }
     }
 
-    const cmd = commandOf(o, ctx.character);
-    if (cmd && petTurn(turn, cmd).mature) reasons.push(petName(ctx.character, cmd) + ' used its one action without a command: no command this round.');
+    const cmd = commandOf(o, ctx.character), cp = cmd && petTurn(turn, cmd);
+    if (cp && cp.mature) reasons.push(petName(ctx.character, cmd) + ' used its one action without a command: no command this round.');
+    else if (cp && cp.commands) reasons.push(petName(ctx.character, cmd) + ' has been commanded this turn: once per turn.');
 
     for (let i = reasons.length - 1; i > 0; i--) if (reasons.indexOf(reasons[i]) < i) reasons.splice(i, 1);
     const status = reasons.length ? 'blocked' : unlockedBy ? 'unlocked' : checks.length ? 'check' : 'ready';
@@ -1384,7 +1395,7 @@
     turn.used.push(o.id);
     turn.last = o.id;
     const cmd = commandOf(o, ch);
-    if (cmd) { const p = petTurn(turn, cmd); p.commands += 1; turn.pets = Object.assign({}, turn.pets, { [cmd]: p }); }
+    if (cmd) { const p = petTurn(turn, cmd); p.commands += 1; p.after = turn.actionsUsed; turn.pets = Object.assign({}, turn.pets, { [cmd]: p }); }
     // the weapons attacked with, and at whom (more.weapons: an activity's Strikes)
     const weapons = o.strike ? [o] : (more && more.weapons) || [];
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));

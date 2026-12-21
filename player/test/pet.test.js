@@ -33,7 +33,7 @@ test('a pet\'s cards join its owner\'s: Command, its Strikes, its moves, Support
   assert.ok(!O.offTurnStrikes(ch, O.freshTracker(ch)).some((x) => x.o.pet), 'its Strikes are not the owner\'s reactions');
 });
 
-test('Command: one of your actions gives it two; twice gives four', () => {
+test('Command: one of your actions gives it two, once per turn', () => {
   const ch = owner();
   let tr = O.freshTracker(ch);
   assert.strictEqual(view(ch, tr, 'strike:s0').status, 'check', 'mature: a Strike without a command, with a word on what that costs');
@@ -43,16 +43,36 @@ test('Command: one of your actions gives it two; twice gives four', () => {
   assert.strictEqual(tr.turn.actionsUsed, 1, 'Command is one of yours');
   assert.strictEqual(O.petStatus(ch, tr.turn, 'pet-bruno').granted, 2);
   assert.strictEqual(view(ch, tr, 'step').status, 'ready');
+  const again = O.assess(card(ch, 'command'), O.contextOf(tr, ch));
+  assert.deepStrictEqual([again.status, again.reasons[0]], ['blocked', 'Bruno has been commanded this turn: once per turn.']);
   tr = doIt(ch, doIt(ch, tr, 'stride'), 'strike:s0');
   assert.strictEqual(tr.turn.actionsUsed, 1, 'its actions are not yours');
   assert.strictEqual(O.petStatus(ch, tr.turn, 'pet-bruno').left, 0);
-  assert.match(view(ch, tr, 'strike:s1').reasons[0], /no actions left: command it again/);
-  tr = O.use(tr, card(ch, 'command'), undefined, { character: ch });
-  assert.deepStrictEqual([O.petStatus(ch, tr.turn, 'pet-bruno').granted, O.petStatus(ch, tr.turn, 'pet-bruno').left], [4, 2]);
-  // a pip given back takes the last Command, and its two actions, back
-  const back = O.giveBackAction(tr, ch);
-  assert.deepStrictEqual([back.turn.actionsUsed, O.petStatus(ch, back.turn, 'pet-bruno').granted], [1, 2]);
-  assert.strictEqual(back.turn.pets['pet-bruno'].used, 2, 'what it did stays');
+  assert.match(view(ch, tr, 'strike:s1').reasons[0], /has used both its actions/);
+  // pressed anyway: still only 2
+  const twice = O.use(tr, card(ch, 'command'), undefined, { character: ch });
+  assert.strictEqual(O.petStatus(ch, twice.turn, 'pet-bruno').granted, 2, 'a second Command gives no more');
+  // a pip given back takes the Command back
+  const back = O.giveBackAction(O.use(O.freshTracker(ch), card(ch, 'command'), undefined, { character: ch }), ch);
+  assert.deepStrictEqual([back.turn.actionsUsed, O.petStatus(ch, back.turn, 'pet-bruno').granted], [0, 0]);
+});
+
+test('its actions come straight after the Command: an action of yours ends them, a free action does not', () => {
+  const ch = owner();
+  const stride = ch.options.find((o) => o.name === 'Stride' && !o.pet);
+  const release = { id: 'x:release', name: 'Release', cost: 'free', traits: ['manipulate'], text: '' };
+  let tr = O.use(O.freshTracker(ch), card(ch, 'command'), undefined, { character: ch });
+  tr = O.use(tr, release, undefined, { character: ch });
+  assert.strictEqual(view(ch, tr, 'strike:s0').status, 'ready', 'a free action of yours in between is fine');
+  tr = doIt(ch, tr, 'strike:s0');
+  tr = O.use(tr, stride, undefined, { character: ch });
+  const st = O.petStatus(ch, tr.turn, 'pet-bruno');
+  assert.deepStrictEqual([st.open, st.left, st.lost], [false, 0, 1]);
+  const v = view(ch, tr, 'strike:s1');
+  assert.deepStrictEqual([v.status, v.reasons[0]], ['blocked', 'Its actions come straight after your Command, and you have acted since: 1 lost.']);
+  // the mature action has no such rule: any time in your turn
+  let t2 = O.use(O.freshTracker(ch), stride, undefined, { character: ch });
+  assert.strictEqual(view(ch, t2, 'strike:s0').status, 'check');
 });
 
 test('the basic Command an Animal commands the one animal companion too', () => {
@@ -117,6 +137,10 @@ test('This turn: its steps between yours, each assessed as the turn would stand 
   const plan = (ids) => ids.map((id, i) => ({ key: 'k' + i, id: 'pet:pet-bruno:' + id }));
   const res = O.planTurn(O.freshTracker(ch), ch, plan(['strike:s0', 'command', 'strike:s0']), {});
   assert.deepStrictEqual(res.steps.map((s) => s.view.status), ['check', 'blocked', 'blocked'], 'a mature Strike first, then no command, and nothing after it');
+  const stride = ch.options.find((o) => o.name === 'Stride' && !o.pet);
+  const mixed = plan(['command', 'strike:s0']).concat({ key: 'y', id: stride.id }, { key: 'z', id: 'pet:pet-bruno:strike:s1' });
+  assert.deepStrictEqual(O.planTurn(O.freshTracker(ch), ch, mixed, {}).steps.map((s) => s.view.status), ['ready', 'ready', 'ready', 'blocked'],
+    'your Stride between its actions ends them');
   const r2 = O.planTurn(O.freshTracker(ch), ch, plan(['command', 'strike:s0', 'strike:s1', 'strike:s1']), {});
   assert.deepStrictEqual(r2.steps.map((s) => s.view.status), ['ready', 'ready', 'ready', 'blocked']);
   assert.deepStrictEqual(r2.steps.slice(1, 3).map((s) => s.view.roll.bonus), [10, 6], 'the Claw after the Jaws: -4, agile');

@@ -196,3 +196,12 @@ test('My turn only: rolls go to the table on your turn, outside a turn order, an
   assert.strictEqual(OB.rollsToTable(null, true, false), true, 'no turn order running: every roll goes');
   assert.strictEqual(OB.rollsToTable('other', false, false), true, 'switched off: every roll goes');
 });
+
+test('the GM Aid\'s round on a PC\'s token: read, and passed on by the companion; nothing for anything else', () => {
+  const pc = token('p1', 'Bufor Rutius', { [L]: { key: 'pc:x' }, [OB.TURN]: { v: 1, round: 3 } });
+  assert.strictEqual(OB.roundOf(pc), 3);
+  assert.deepStrictEqual(OB.roomTokens([pc])[0].metadata[OB.TURN], { v: 1, round: 3 });
+  assert.strictEqual(OB.roundOf(token('p2', 'Old', { [L]: { key: 'pc:y' } })), null, 'an older GM Aid, or no live encounter');
+  for (const bad of [0, -1, 2.5, '3', null]) assert.strictEqual(OB.roundOf(token('p3', 'X', { [OB.TURN]: { v: 1, round: bad } })), null, String(bad));
+  assert.ok(!OB.roomTokens([token('u', 'Unlinked', { [OB.TURN]: { v: 1, round: 2 } })]).length, 'not from an unlinked token');
+});

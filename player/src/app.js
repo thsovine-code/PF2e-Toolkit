@@ -353,13 +353,23 @@
         return (this.character.companions || []).map((c) => {
           const st = O.petStatus(this.character, turn, c.id), cmd = this.cards.find((x) => x.o.command === c.id) || null;
           const pips = [];
-          for (let i = 0; i < Math.max(st.granted, st.used); i++) pips.push(i >= st.granted ? 'over' : i < st.used ? 'used' : 'left');
+          for (let i = 0; i < Math.max(st.granted, st.used); i++) pips.push(i >= st.granted ? 'over' : i < st.used ? 'used' : st.open ? 'left' : 'lost');
           if (!st.granted && st.mature) pips.push(st.matureUsed ? 'mature-used' : 'mature');
           const text = st.matureUsed ? 'Acted on its own: done this round'
-            : st.granted ? st.left + ' of ' + st.granted + ' action' + (st.granted === 1 ? '' : 's') + ' left' + (st.over ? ' · ' + st.over + ' past what it was given' : '')
+            : st.lost ? st.lost + ' lost: you acted before it used ' + (st.lost === 1 ? 'it' : 'them')
+            : st.granted ? st.left + ' of ' + st.granted + ' actions left' + (st.left ? ', straight after the Command' : '') + (st.over ? ' · ' + st.over + ' past what it was given' : '')
             : st.mature ? 'Not commanded · it can Stride or Strike once on its own' : 'Not commanded';
+          const sh = c.sheet || {}, sv = sh.saves || {}, num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+          const words = (t) => String(t || '').replace(/-/g, ' ');
           return { id: c.id, name: c.name, species: c.species, max: c.hpMax, hp: this.petHp(c.id), token: this.petTokens[c.id] || null, st, cmd, pips,
-            text: text + (st.supported ? ' · Support on' : '') };
+            text: text + (st.supported ? ' · Support on' : ''),
+            ac: num(sh.ac), perception: num(sh.perception && sh.perception.mod),
+            saves: [['fortitude', 'Fort'], ['reflex', 'Ref'], ['will', 'Will']].map(([key, short]) => ({ key, short, label: this.cap(key) + ' save', bonus: num(sv[key]) })),
+            skills: Object.entries(sh.skills || {}).map(([key, bonus]) => ({ key, label: key.replace(/\b\w/g, (m) => m.toUpperCase()), bonus: num(bonus) })).sort((a, b) => a.label.localeCompare(b.label)),
+            speedText: (sh.speeds || []).map((x) => (x.type === 'land' ? '' : this.cap(x.type) + ' ') + x.value + ' ft').join(', ') || '–',
+            senses: ((sh.perception && sh.perception.senses) || []).map(words).join(', '),
+            mods: ['str', 'dex', 'con', 'int', 'wis', 'cha'].map((k) => ({ key: k, label: this.cap(k), value: num((sh.abilityMods || {})[k]) })),
+            about: ['Level ' + c.level, sh.size, (sh.traits || []).filter((t) => t !== 'minion').map(words).join(', '), c.species].filter(Boolean).join(' · ') };
         });
       },
       /** What the header and Settings say about the link: { level: 'ok' | 'wait' | 'off', text }. */
@@ -393,6 +403,12 @@
         if (!this.room || !this.myToken || this.linkStatus.level !== 'ok') return { state: null, current: null, next: null, order: [] };
         return OB.turnInfo(this.room.tokens, this.myToken.id);
       },
+      /** The GM Aid's round, off your token (bridge 18), or null: no live encounter, or an older GM Aid. */
+      roomRound() { return this.turn.state && this.myToken ? OB.roundOf(this.myToken) : null; },
+      /** Watched: a change of whose turn it is (or of the round) may start yours. */
+      turnKey() { return (this.turn.state || '') + ':' + (this.roomRound === null ? '' : this.roomRound) + ':' + (this.activeId || ''); },
+      /** Your actions are spent and nothing planned is left to do: End turn lights up. */
+      turnDone() { return !!this.tracker && !this.tracker.turn.ended && this.actionsLeft <= 0 && !this.plan.some((p) => !p.done); },
       /** Someone else's turn (or yours is next): reactions are what you can use, so they go first and stand out. */
       reactionTime() { return this.turn.state === 'other' || this.turn.state === 'next'; },
       /** The card sections, the reactions first while it isn't your turn. */
@@ -735,6 +751,7 @@
     },
     watch: {
       prefs: { deep: true, handler() { this.save(); } },
+      turnKey() { this.autoTurn(); },
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
       /* The Exploration tab goes away while an encounter is live: a page left on it goes back to Now. */
       liveEncounter(live) { if (live && this.prefs.view === 'exploration') this.prefs.view = 'now'; },
@@ -1059,6 +1076,10 @@
         const n = Object.assign({}, ch, { companions: rest, options: ch.options.filter((o) => o.pet !== id && o.command !== id) });
         if (source) n.source = source;
         this.characters = Object.assign({}, this.characters, { [ch.id]: n });
+        if (this.tracker && this.tracker.petHp && this.tracker.petHp[id]) {   // its HP goes with it
+          const petHp = Object.assign({}, this.tracker.petHp); delete petHp[id];
+          this.writeTracker(Object.assign({}, this.tracker, { petHp }));
+        }
         this.save();
         this.flash(c.name + ' removed.');
       },
@@ -1082,6 +1103,11 @@
         this.addLog({ title: c.name + ': ' + { damage: 'took ' + change.n + ' damage', heal: 'healed ' + change.n, temp: change.n + ' temporary HP', set: 'HP set to ' + now.current }[change.kind],
           sub: 'HP ' + now.current + '/' + c.hpMax + (now.temp ? ' (+' + now.temp + ' temp)' : '') + (now.current === 0 ? ' · down' : '') });
       },
+      /** One of a pet's checks from its lane (a save, Perception, a skill), with Dice+ when it is on. No action is spent. */
+      rollPet(p, label, bonus) {
+        const title = p.name + ': ' + label;
+        this.withD20s([{ label: title, bonus }], (pre) => { this.rollCheck(title, { bonus, mods: [], skill: null }, null, false, null, false, pre && pre[0]); }, { ok: true, hl: true });
+      },
       /** Settings: which token is a pet's ('' for the one named like it). */
       setPetToken(id, tokenId) {
         const map = Object.assign({}, this.prefs.owlbearTokens || {}), k = this.activeId + ':' + id;
@@ -1090,7 +1116,7 @@
         this.linkSynced = {};
         this.syncFromRoom();
       },
-      pick(id) { this.activeId = id; this.undoStack = []; this.log = []; this.notes = []; this.save(); },
+      pick(id) { this._sawOther = false; this.activeId = id; this.undoStack = []; this.log = []; this.notes = []; this.save(); },
       removeCharacter() {
         if (!this.character || !confirm('Remove ' + this.character.name + ' from this browser? Its turn state goes too.')) return;
         const chars = Object.assign({}, this.characters), trs = Object.assign({}, this.trackers);
@@ -1115,6 +1141,9 @@
       /** A card's action button. step: the This turn step the card is a copy of (then it does it); else it plans the
        * step or, with planning off (or a reaction), does it. Doing it is always as the turn really stands. */
       act(card, actions, opts, step) {
+        if (step || !this.plansIt(card.o)) {
+          if (this.tracker.turn.ended && !this.turn.state && card.o.cost !== 'reaction') { this.startIfEnded(card.o); card = this.cardsNow.find((x) => x.o.id === card.o.id) || card; }
+        }
         const now = this.cardsNow.find((x) => x.o.id === card.o.id) || card;
         if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key })); return; }
         if (this.plansIt(card.o)) { this.addStep({ id: card.o.id, actions }, card.o.name); return; }
@@ -1125,7 +1154,14 @@
       addStep(step, name) {
         const s = Object.assign({ key: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, step);
         if (s.actions === undefined) delete s.actions;
-        this.planWith((p) => p.concat(s));
+        // A pet's step goes straight after its Command (or its last step after that), since its actions follow the Command.
+        const o = s.id && this.optionOf(s.id), pet = o && o.pet;
+        const mine = (p) => { const x = p.id && this.optionOf(p.id); return !!x && (x.pet === pet || O.commandOf(x, this.character) === pet); };
+        this.planWith((p) => {
+          let at = -1;
+          if (pet) for (let i = p.length - 1; i >= 0; i--) if (mine(p[i])) { at = i; break; }
+          return at < 0 || at === p.length - 1 ? p.concat(s) : p.slice(0, at + 1).concat(s, p.slice(at + 1));
+        });
         this.flash(name + ' added to This turn.');
       },
       /** The chip's Strike: the one weapon in hand straight away, else the list of them to pick from. */
@@ -1435,6 +1471,11 @@
        * The d20s are rolled first (by Dice+ in Owlbear when it is on), then the card is used with them. */
       use(card, actions, opts) {
         const o = card.o;
+        // A second Command, or one after a mature companion acted on its own: against the rules, so asked first.
+        const cmd = O.commandOf(o, this.character), cs = cmd && O.petStatus(this.character, this.tracker.turn, cmd);
+        if (cs && (cs.commands || cs.matureUsed) && !confirm(cs.matureUsed
+          ? cs.name + ' already used its one action on its own this round, so it can\'t be commanded. Command it anyway?'
+          : cs.name + ' has already been commanded this turn, and a minion acts once per turn. Command it again anyway?')) return;
         // A Strike activity rolls its Strikes, as the turn really stands, with the weapons picked on the card.
         const av = O.activityStrikes(o, this.character, this.tracker, this.activityPick[o.id]);
         if (av && av.strikes.length) {
@@ -1606,8 +1647,30 @@
           this.addLog({ title: e.title + ' damage', sub: d.formula + ' ' + d.type + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: [{ type: d.type, amount: r.total }], src: e.id });
         });
       },
-      /* End turn is optional: New turn ends the turn first when it has not been. Pressing it when your turn ends is what
+      /* There is no New turn button: your turn starts by itself (autoTurn) when Owlbear's turn order comes to your token,
+       * or, with no turn order to go by, when you next use something after End turn (startIfEnded). End turn is what
        * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
+      /** Starts your turn when Owlbear says it is yours. With the GM Aid's round on your token: once for each round
+       * (tracker.turnRound). Without it (an older GM Aid, no live encounter): when you ended your last turn, or someone
+       * else's turn was seen since; so reloading the page in the middle of your turn doesn't start it again. */
+      autoTurn() {
+        if (!this.tracker || !this.character) return;
+        const state = this.turn.state, r = this.roomRound;
+        if (state === 'other' || state === 'next') { this._sawOther = true; return; }
+        if (state !== 'mine') return;
+        const seen = this.tracker.turn.ended || this._sawOther;
+        this._sawOther = false;
+        if (r !== null) {
+          if (this.tracker.turnRound === r) return;
+          // the first round seen (a GM Aid just updated): only a turn that had ended starts
+          if (!Number.isInteger(this.tracker.turnRound) && !seen) { this.writeTracker(Object.assign({}, this.tracker, { turnRound: r, round: r })); return; }
+          this.newTurn(r);
+        } else if (seen) this.newTurn();
+      },
+      /** With no turn order of Owlbear's to go by, using something after End turn starts your next turn first. */
+      startIfEnded(o) {
+        if (this.tracker && this.tracker.turn.ended && !this.turn.state && (!o || o.cost !== 'reaction')) this.newTurn();
+      },
       endTurn() {
         const state = this.turn.state;
         this.hlTurnEnd(this.turnDamage());
@@ -1653,8 +1716,10 @@
             tone: this.hlTone(e.degree), result: (e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '', dmg: d.count ? d.total : null };
         }).filter((r) => r.natural !== null || r.total !== null || r.dmg !== null);
       },
-      newTurn() {
+      /** round: the GM Aid's round, when it sent one. */
+      newTurn(round) {
         const next = O.newTurn(this.tracker, this.character);
+        if (Number.isInteger(round)) Object.assign(next.tracker, { round, turnRound: round });
         // What was done last turn comes off the bar; steps not done yet stay, as the plan for this one.
         if (next.tracker.plan) next.tracker.plan = next.tracker.plan.filter((p) => !p.done);
         // Dying: the recovery check is rolled straight after, so its reminder isn't needed.
@@ -1663,7 +1728,7 @@
         this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (this.notes.length ? ' · ' + this.notes.join(' ') : ''), divider: true });
         this.recoveryCheck();
       },
-      endEncounter() { this.notes = []; this.setTracker(O.endEncounter(this.tracker, this.character)); this.addLog({ title: 'Encounter over', divider: true }); },
+      endEncounter() { this.notes = []; this.setTracker(Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: null })); this.addLog({ title: 'Encounter over', divider: true }); },
       newDay() {
         const tr = O.newDay(this.tracker);
         // A night's rest and full HP: up from 0 if you were down, and wounded ends.

@@ -234,9 +234,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   pet to its owner (`C.petOf`). The app keeps the PDFs as `ch.source.pets` [{ id, pdf }]; `buildFrom` / `withPets`
   attach them on every build, and addCharacter keeps them on a re-import. BUILD 8.
 - Pet turns (options.js): `assess` and `use` hand a pet's card to `assessPet` / `usePet`. `turn.pets[id]` =
-  `{ commands, used, mature, attacks, acted }`; `O.petStatus(ch, turn, id)` sums it up for the lane. `commandOf(o, ch)`:
-  a Command card's pet (also the basic Command an Animal with one animal companion); `use` adds a command,
-  `giveBackAction` takes it back, `assess` blocks it after the mature action. A pet's attacks count in its own
+  `{ commands, after, used, mature, attacks, acted }`; `O.petStatus(ch, turn, id)` sums it up for the lane (`open`,
+  `left`, `lost`, `over`). Minion rules: once per turn, 2 actions (PET_ACTIONS), used straight after the Command:
+  `after` is `turn.actionsUsed` when it was given, and the actions are open only while actionsUsed still equals it
+  (free actions and reactions don't move it). `commandOf(o, ch)`: a Command card's pet (also the basic Command an
+  Animal with one animal companion); `use` sets a command, `giveBackAction` takes it back, `assess` blocks a second
+  Command and one after the mature action; app.js `use` asks (confirm) before either, and `addStep` puts a pet step
+  after that pet's last step or Command. Cards: `.paw` before every companion card's name, `.pet-card` (dashed border)
+  on `o.pet` ones. The lane shows AC, saves, Perception from `comp.sheet`, unfolds (`open['pet:' + id]`) to skills,
+  Speeds, senses and mods; `rollPet(p, label, bonus)` rolls them (no action). A pet's attacks count in its own
   `attacks`, not `turn.attacks`; `strikeView` gives a pet Strike its own damage; `afterStrike`/`afterHit`,
   `strikeActivity`, `thirdAction`, `offTurnStrikes`, `activityWeapons` and `quickMoves` leave pets out. Support turns on
   SE extra `support:<id>` (`extrasOf`, `SE.apply` and `SE.toggle` get `ch.companions`); `supportOff` in newTurn and
@@ -263,7 +269,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   (entries), `outcome` (with `cls`, `hit`, `crit`), `save`, `rollable` and `rolled`.
 - Timed conditions: a condition may carry `until: { at: 'start'|'end', left, from }`. `tick(conds, at)` runs it down;
   `newTurn` ticks 'start' and `endTurn` ticks 'end'. `endTurn` sets `turn.ended` and does nothing a second time.
-  `newTurn` calls `endTurn` first when the turn hasn't ended. `isMyTurn(tracker)` is `!turn.ended`, and
+  `newTurn` calls `endTurn` first when the turn hasn't ended. The page has no New turn button: app.js `autoTurn`
+  (watching `turnKey`) starts it when `turn.state` becomes 'mine', once per GM Aid round (`roomRound` =
+  `OB.roundOf(myToken)`, the bridge-18 `com.pf2e-gm-aid/turn` metadata; `tracker.turnRound` remembers it; the first
+  round seen only starts an ended turn), or without a round after End turn or after seeing another's turn
+  (`_sawOther`). Not in a turn order: `act` calls `startIfEnded` before a non-reaction card. `turnDone` lights End turn. `isMyTurn(tracker)` is `!turn.ended`, and
   `untilFor(choice, inTurn)` uses it: "end of your next turn" is `left: 2` in your turn and 1 outside it.
   `removeCondition` keeps an auto (brought) condition that has a timer. When a timer runs out while something still
   brings the condition, `tick` makes it auto again instead of removing it. `outcomeOf` turns a skill action's `effect`

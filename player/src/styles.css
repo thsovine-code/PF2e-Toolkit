@@ -1108,10 +1108,13 @@ header.top { z-index: 30; }
 /* ---------- A pet's lane (the pet-lanes component): in This turn, or atop the Companion cards ---------- */
 .pet-lanes { display: flex; flex-direction: column; gap: 5px; margin: 0 0 8px; }
 .g-companion .pet-lanes { margin: 0 0 10px; }
-.pet-lane { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 5px 8px; border: 1px solid var(--surface-line); border-left: 3px solid var(--amber); border-radius: 6px; background: var(--surface); font-size: 12px; }
+.pet-lane { display: flex; flex-direction: column; gap: 5px; padding: 6px 8px; border: 1px dashed color-mix(in srgb, var(--amber) 55%, var(--surface-line)); border-left: 3px solid var(--amber); border-radius: 6px; background: var(--surface); font-size: 12px; }
 .pet-lane.over { border-left-color: var(--garnet); }
-.pet-lane.done { opacity: .75; }
-.pl-name { font-weight: 600; color: var(--bone); }
+.pet-lane.done { opacity: .8; }
+.pl-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; }
+.pl-name { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--bone); cursor: pointer; }
+.pl-caret { margin-left: 4px; color: var(--bone-faint); font-size: 10px; }
+.pl-name:hover .pl-caret { color: var(--bone); }
 .pl-pips { display: inline-flex; gap: 3px; }
 .pl-pip { width: 11px; height: 11px; transform: rotate(45deg) scale(.8); border: 1.5px solid var(--amber); background: transparent; }
 .pl-pip.used { background: var(--amber); }
@@ -1120,10 +1123,39 @@ header.top { z-index: 30; }
 .pl-pip.mature-used { background: var(--amber-dim); border-color: var(--amber-dim); }
 .pl-state { color: var(--bone-dim); margin-right: auto; }
 .pet-lane.over .pl-state { color: var(--garnet-text); }
-.pl-hp { display: inline-flex; align-items: center; gap: 4px; color: var(--bone-dim); }
+.pl-stats { gap: 4px 6px; }
+.pl-saves { display: inline-flex; }
+.pl-saves .pl-stat { border-radius: 0; margin-left: -1px; }
+.pl-saves .pl-stat:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.pl-saves .pl-stat:last-child { border-radius: 0 4px 4px 0; }
+.pl-stat { display: inline-flex; align-items: baseline; gap: 4px; padding: 1px 6px; border: 1px solid var(--surface-line); border-radius: 4px; background: var(--ink); color: var(--bone); font: inherit; }
+.pl-stat small { font-size: 10px; text-transform: uppercase; letter-spacing: .4px; color: var(--bone-faint); }
+.pl-stat.roll { cursor: pointer; }
+.pl-stat.roll:hover { border-color: var(--amber); }
+.pl-hp { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--bone-dim); }
 .pl-hp b { color: var(--bone); }
 .pl-hp.down b { color: var(--garnet-text); }
 .pl-hp input { width: 44px; padding: 2px 5px; border: 1px solid var(--surface-line); border-radius: 4px; background: var(--ink); color: var(--bone); font: inherit; }
 .pl-tok { color: var(--verdigris); font-size: 11px; }
 .pl-x { color: var(--bone-faint); }
 .pl-x:hover { color: var(--bone); }
+.pl-more { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; border-top: 1px solid var(--surface-line); }
+.pl-skills { display: flex; flex-wrap: wrap; gap: 4px; }
+.pl-chip { padding: 1px 8px; border: 1px solid var(--surface-line); border-radius: 999px; background: var(--ink); color: var(--bone-dim); font: inherit; cursor: pointer; }
+.pl-chip b { color: var(--bone); font-weight: 600; }
+.pl-chip:hover { border-color: var(--amber); color: var(--bone); }
+.pl-line { margin: 0; color: var(--bone-dim); }
+.pl-line b { color: var(--bone); font-weight: 600; }
+.pl-mods { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+
+/* A companion's cards: a paw before the name; the pet's own cards (not Command, which is your action) a dashed border. */
+.paw-wrap { display: inline-flex; vertical-align: -0.1em; margin-right: 5px; color: var(--amber); }
+.paw { width: 0.95em; height: 0.95em; fill: currentColor; }
+.card.pet-card { border-style: dashed; border-color: color-mix(in srgb, var(--amber) 55%, var(--surface-line)); border-top-style: solid; }
+.card-line.pet-card { border-style: dashed; border-color: color-mix(in srgb, var(--amber) 55%, var(--surface-line)); border-left-style: solid; }
+.pl-pip.lost { border-color: var(--bone-faint); border-style: dotted; }
+
+/* End turn lights up once every action is spent and nothing planned is left: a slow glow, none with reduced motion. */
+.btn.end-turn.gold { animation: end-turn-glow 1.8s ease-in-out infinite; }
+@keyframes end-turn-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 0%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .btn.end-turn.gold { animation: none; } }

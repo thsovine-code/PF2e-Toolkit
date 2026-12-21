@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=71485f94">
+<link rel="stylesheet" href="src/styles.css?v=0a7589b0">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -182,12 +182,11 @@
       <div class="turn-alert" v-if="turn.state" :class="turn.state" role="status" aria-live="polite">
         <template v-if="turn.state === 'mine'">
           <b>Your turn</b>
-          <button class="mini-btn primary" v-if="tracker.turn.ended" @click="newTurn" title="Starts your turn here: actions back, start-of-turn effects">Start my turn</button>
         </template>
         <template v-else-if="turn.state === 'next'"><b>You're up next</b><span>{{ turn.current.name }} is going</span></template>
         <template v-else><b>{{ turn.current.name }}'s turn</b><span>{{ tracker.turn.reactionUsed ? 'Reaction used' : 'Reaction ready' }}</span></template>
       </div>
-      <div class="round">Round {{ tracker.round || 1 }}</div>
+      <div class="round" :title="roomRound !== null ? 'The GM Aid\'s round' : 'Your turns this encounter'">Round {{ roomRound !== null ? roomRound : tracker.round || 1 }}</div>
       <div class="pips" title="Actions this turn. Click a spent one to give it back.">
         <span v-for="(p, i) in pips" :key="i" class="pip" :class="{ used: p.used, lost: p.lost, extra: p.extra, over: p.over }" @click="p.used && giveBackAction()">{{ p.lost ? '×' : '◆' }}</span>
         <span class="pip reaction" :class="{ used: tracker.turn.reactionUsed, lost: !pool.reactions }" title="Reaction. Click to mark it used or give it back." @click="toggleReaction">&#x27f2;</span>
@@ -206,8 +205,8 @@
       <label class="dc" :title="target ? 'Leave empty to use ' + target.name + '\'s AC or DC for each roll' : 'The DC for the next rolls'">DC <input type="number" v-model.number="dc" min="0" :placeholder="target ? 'target' : '-'"></label>
       <div class="turn-buttons">
         <button class="btn ghost" @click="undo" :disabled="!undoStack.length" title="Undo (Ctrl+Z)">Undo</button>
-        <button class="btn" @click="endTurn" :disabled="tracker.turn.ended && turn.state !== 'mine'" :title="tracker.turn.ended ? 'Your turn has ended: press New turn when it comes round' : 'Your turn is over: frightened drops, and effects that last until your turn ends stop'">{{ tracker.turn.ended && turn.state !== 'mine' ? 'Turn ended' : 'End turn' }}</button>
-        <button class="btn gold" @click="newTurn" title="Starts your next turn (and ends this one first, if you haven't)">New turn</button>
+        <button class="btn end-turn" :class="{ gold: turnDone }" @click="endTurn" :disabled="tracker.turn.ended && turn.state !== 'mine'"
+          :title="tracker.turn.ended ? (turn.state ? 'Your turn has ended: the next one starts when Owlbear\'s turn order comes back to you' : 'Your turn has ended: the next one starts when you next use something') : turnDone ? 'Every action is spent: end your turn' : 'Your turn is over: frightened drops, and effects that last until your turn ends stop'">{{ tracker.turn.ended && turn.state !== 'mine' ? 'Turn ended' : 'End turn' }}</button>
         <button class="btn" @click="endEncounter" title="Per-minute uses come back, panache and rage end">End encounter</button>
         <button class="btn" @click="newDay" title="Daily preparations: every use back, HP to full">New day</button>
       </div>
@@ -478,7 +477,7 @@
                 <button type="button" class="fs-arrow" v-if="favScroll.l" @click="scrollFavs(-1)" aria-label="More favorites to the left">&lsaquo;</button>
                 <div class="fs-row" ref="favRow" @scroll.passive="favScrollCheck" @wheel="favWheel">
                   <button type="button" v-for="c in favChips" :key="c.o.id" class="fs-chip" :class="['gc-' + c.o.group, 'st-' + c.view.status, { open: favPick === c.o.id }]" @click.stop="favAct(c, undefined, $event)" :title="favTitle(c)">
-                    <span class="cost">{{ favCost(c.o) }}</span>{{ c.o.name }}</button>
+                    <span class="cost">{{ favCost(c.o) }}</span><span class="paw-wrap" v-if="c.o.group === 'companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}</button>
                   <span class="fs-empty" v-if="!favChips.length">Right-click a card and pick Pin to favorites</span>
                 </div>
                 <button type="button" class="fs-arrow" v-if="favScroll.r" @click="scrollFavs(1)" aria-label="More favorites to the right">&rsaquo;</button>
@@ -806,18 +805,37 @@
      its commands gave it; dashed: a mature companion's one action on its own), what it can still do, Command, and HP. -->
 <template id="pet-lanes">
   <div class="pet-lanes">
-    <div class="pet-lane" v-for="p in petLanes" :key="p.id" :class="{ over: p.st.over, done: p.st.matureUsed }">
-      <span class="pl-name" :title="p.species ? p.name + ', ' + p.species : p.name">{{ p.name }}</span>
-      <span class="pl-pips" v-if="p.pips.length" aria-hidden="true"><span v-for="(k, i) in p.pips" :key="i" class="pl-pip" :class="k"></span></span>
-      <span class="pl-state">{{ p.text }}</span>
-      <button class="btn small" v-if="p.cmd" :class="{ muted: p.cmd.view.status === 'blocked' }" @click="command(p)"
-        :title="(p.cmd.view.status === 'blocked' ? 'Blocked: ' + p.cmd.view.reasons.join(' ') + ' Click to use anyway. ' : '') + (plansIt(p.cmd.o) ? 'Add Command to This turn: one of your actions, two of ' + p.name + '\'s' : 'Command ' + p.name + ': one of your actions, two of its')"><span class="cost">&#9670;</span> Command</button>
-      <label class="pl-hp" :class="{ down: p.hp.current === 0 }" :title="p.name + '\'s HP. Type -7 for damage, +5 to heal, or 30 to set it.' + (p.token ? ' On its token in Owlbear (' + p.token.name + ') too.' : '')">
-        HP <b>{{ p.hp.current }}</b>/{{ p.max }}<span v-if="p.hp.temp"> +{{ p.hp.temp }}</span>
-        <input type="text" inputmode="numeric" placeholder="&plusmn;" @keydown.enter="applyPetHp(p.id, $event)" :aria-label="p.name + '\'s HP change'">
-        <span class="pl-tok" v-if="p.token" aria-hidden="true">&#9673;</span>
-      </label>
-      <button class="mini pl-x" @click="removePet(p.id)" :title="'Remove ' + p.name + ' from ' + character.name">&times;</button>
+    <div class="pet-lane" v-for="p in petLanes" :key="p.id" :class="{ over: p.st.over, done: p.st.matureUsed, open: open['pet:' + p.id] }">
+      <div class="pl-row">
+        <button type="button" class="pl-name" @click="toggle('pet:' + p.id)" :aria-expanded="!!open['pet:' + p.id]" :title="(open['pet:' + p.id] ? 'Fold ' : 'Show ') + p.name + '\'s skills, Speeds, senses and abilities' + (p.species ? ' (' + p.species + ')' : '')"><span class="paw-wrap"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ p.name }}<span class="pl-caret" aria-hidden="true">{{ open['pet:' + p.id] ? '&#9662;' : '&#9656;' }}</span></button>
+        <span class="pl-pips" v-if="p.pips.length" aria-hidden="true"><span v-for="(k, i) in p.pips" :key="i" class="pl-pip" :class="k"></span></span>
+        <span class="pl-state">{{ p.text }}</span>
+        <button class="btn small" v-if="p.cmd" :class="{ muted: p.cmd.view.status === 'blocked' }" @click="command(p)"
+          :title="(p.cmd.view.status === 'blocked' ? 'Blocked: ' + p.cmd.view.reasons.join(' ') + ' Click to use anyway. ' : '') + (plansIt(p.cmd.o) ? 'Add Command to This turn: one of your actions, two of ' + p.name + '\'s' : 'Command ' + p.name + ': one of your actions, two of its')"><span class="cost">&#9670;</span> Command</button>
+        <button class="mini pl-x" @click="removePet(p.id)" :title="'Remove ' + p.name + ' from ' + character.name">&times;</button>
+      </div>
+      <!-- always there: AC, the saves and Perception (click to roll), and HP -->
+      <div class="pl-row pl-stats">
+        <span class="pl-stat" title="Armor Class"><small>AC</small><b>{{ p.ac }}</b></span>
+        <span class="pl-saves" role="group" :aria-label="p.name + '\'s saves'">
+          <button type="button" v-for="sv in p.saves" :key="sv.key" class="pl-stat roll" @click="rollPet(p, sv.label, sv.bonus)" :title="'Roll ' + p.name + '\'s ' + sv.label"><small>{{ sv.short }}</small><b>{{ signed(sv.bonus) }}</b></button>
+        </span>
+        <button type="button" class="pl-stat roll" @click="rollPet(p, 'Perception', p.perception)" :title="'Roll ' + p.name + '\'s Perception'"><small>Perc</small><b>{{ signed(p.perception) }}</b></button>
+        <label class="pl-hp" :class="{ down: p.hp.current === 0 }" :title="p.name + '\'s HP. Type -7 for damage, +5 to heal, or 30 to set it.' + (p.token ? ' On its token in Owlbear (' + p.token.name + ') too.' : '')">
+          HP <b>{{ p.hp.current }}</b>/{{ p.max }}<span v-if="p.hp.temp"> +{{ p.hp.temp }}</span>
+          <input type="text" inputmode="numeric" placeholder="&plusmn;" @keydown.enter="applyPetHp(p.id, $event)" :aria-label="p.name + '\'s HP change'">
+          <span class="pl-tok" v-if="p.token" aria-hidden="true">&#9673;</span>
+        </label>
+      </div>
+      <!-- unfolded: skills as chips to roll, Speeds, senses, ability modifiers, and what it is -->
+      <div class="pl-more" v-if="open['pet:' + p.id]">
+        <div class="pl-skills" v-if="p.skills.length">
+          <button type="button" v-for="k in p.skills" :key="k.key" class="pl-chip" @click="rollPet(p, k.label, k.bonus)" :title="'Roll ' + p.name + '\'s ' + k.label + ' (no action spent: plan Another action when it is one of its actions)'">{{ k.label }} <b>{{ signed(k.bonus) }}</b></button>
+        </div>
+        <p class="pl-line"><b>Speed</b> {{ p.speedText }}<template v-if="p.senses"> &middot; <b>Senses</b> {{ p.senses }}</template></p>
+        <p class="pl-line pl-mods"><span v-for="m in p.mods" :key="m.key"><b>{{ m.label }}</b> {{ signed(m.value) }}</span></p>
+        <p class="pl-line quiet">{{ p.about }}</p>
+      </div>
     </div>
   </div>
 </template>
@@ -854,12 +872,12 @@
   </div>
   <!-- The Line card style: cost, name | the numbers that matter (traits), and the button; reminders under it. The name
        opens the whole card (and its header's ⌃ closes it again). -->
-  <div v-else-if="asLine" class="card-line" :class="['st-' + c.view.status, 'gc-' + c.o.group, { dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
+  <div v-else-if="asLine" class="card-line" :class="['st-' + c.view.status, 'gc-' + c.o.group, { 'pet-card': !!c.o.pet, dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
     <div class="cl-main">
       <span class="cost cl-cost" v-if="c.o.costs">{{ glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost cl-cost" v-else>{{ glyph(c.o.cost) }}</span>
       <span class="cl-body">
-        <button class="cl-name" @click="expand(c.o.id)">{{ c.o.name }}</button><span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span><template v-if="cardSummary(c)"><span class="cl-sep" aria-hidden="true">|</span><span class="cl-sum">{{ cardSummary(c) }}</span></template>
+        <button class="cl-name" @click="expand(c.o.id)"><span class="paw-wrap" v-if="c.o.group === 'companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}</button><span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span><template v-if="cardSummary(c)"><span class="cl-sep" aria-hidden="true">|</span><span class="cl-sum">{{ cardSummary(c) }}</span></template>
         <span class="cl-traits" v-if="prefs.traits && c.o.traits.length">({{ c.o.traits.map(t => t.replace(/-/g, ' ')).join(', ') }})</span>
       </span>
       <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
@@ -887,12 +905,12 @@
       </li>
     </ul>
   </div>
-  <article v-else class="card" :class="['st-' + c.view.status, 'gc-' + c.o.group, { open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
+  <article v-else class="card" :class="['st-' + c.view.status, 'gc-' + c.o.group, { 'pet-card': !!c.o.pet, open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
     v-hold="(e) => step || cardMenuAt(e, c.o)" :title="!step && isDimmed(c.o.id) ? 'Dimmed for this encounter: right-click or long-press to bring it back' : null">
     <header @click="toggle(c.o.id)">
       <span class="cost" v-if="c.o.costs">{{ step && step.actions ? glyph(step.actions) : glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost" v-else-if="c.o.cost">{{ glyph(c.o.cost) }}</span>
-      <h3>{{ c.o.name }}<span class="dist" v-if="moveSpeed(c.o)" :class="{ cut: distCut(c.o) }" :title="'How far it takes you' + (distCut(c.o) ? ' (' + speedNote + ')' : '')">{{ moveSpeed(c.o) }}</span><span class="fav-star" v-if="!step && isFav(c.o.id)" title="One of your favorites">&#9733;</span><span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
+      <h3><span class="paw-wrap" v-if="c.o.group === 'companion'" :title="c.o.pet ? c.o.source + '\'s action' : 'Your action, for your companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}<span class="dist" v-if="moveSpeed(c.o)" :class="{ cut: distCut(c.o) }" :title="'How far it takes you' + (distCut(c.o) ? ' (' + speedNote + ')' : '')">{{ moveSpeed(c.o) }}</span><span class="fav-star" v-if="!step && isFav(c.o.id)" title="One of your favorites">&#9733;</span><span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
       <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
       <button class="collapse" v-if="lined" @click.stop="expand(c.o.id)" title="Back to one line" aria-label="Back to one line">&#8963;</button>
     </header>
@@ -1011,12 +1029,12 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="src/character.js?v=cf598e64"></script>
-<script src="src/options.js?v=0d483e8f"></script>
+<script src="src/character.js?v=ea9e18e2"></script>
+<script src="src/options.js?v=e4cb39da"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
-<script src="src/owlbear.js?v=129e60ce"></script>
+<script src="src/owlbear.js?v=e0f3b369"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=7bd5c8f1"></script>
+<script src="src/app.js?v=c5fd2afb"></script>
 </body>
 </html>
