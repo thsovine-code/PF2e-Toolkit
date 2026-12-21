@@ -285,7 +285,8 @@ each does is read from its rules text, so ones the demos don't have work too.
 - **The planner:** an activity planned in This turn shows its Strikes as they'd be at that point in the turn.
 
 **Multiple attack penalty.** The count at the top ("2 attacks made") is what you've really done this turn.
-- Clicking a spent action pip to give it back also gives back the attack, if the last thing used was one.
+- Clicking a spent action pip gives back the last thing that cost an action (free actions and reactions used after it
+  stay), and its attack if it was one. A 2-action activity is given back once both its pips are.
 - − and + beside the count put it right by hand.
 - Actions that make Strikes without the attack trait count too: Brutish Shove, Vicious Swing, Felling Strike,
   Confident Finisher, Avenge Ally, Whirlwind Strike (one each), and Twin Takedown (two). Reactive Strike doesn't count,

@@ -760,6 +760,29 @@ test('giving an action back gives back its attack too', () => {
   assert.strictEqual(O.giveBackAction(none, sw), none);
 });
 
+test('a pip given back skips free actions and reactions, and takes a 2-action activity a piece at a time', () => {
+  const base = character('swashbuckler');
+  const strike = opt(base, 'Bastard Sword');
+  const free = Object.assign({}, opt(base, 'Stride'), { id: 'test:free', name: 'Test Free', cost: 'free' });
+  const two = Object.assign({}, strike, { id: 'test:two', name: 'Test Two', cost: 2 });
+  const sw = Object.assign({}, base, { options: base.options.concat(free, two) });
+  // a Strike, then a free action: the pip takes the Strike's attack back, and the free action stays
+  let tr = O.use(O.use(O.freshTracker(sw), strike), free);
+  tr = O.giveBackAction(tr, sw);
+  assert.deepStrictEqual([tr.turn.actionsUsed, tr.turn.attacks, tr.turn.used], [0, 0, ['test:free']]);
+  assert.deepStrictEqual(tr.turn.struck, []);
+  // a 2-action attack: one pip leaves it spent, the second takes it back
+  tr = O.use(O.freshTracker(sw), two);
+  tr = O.giveBackAction(tr, sw);
+  assert.deepStrictEqual([tr.turn.actionsUsed, tr.turn.attacks, tr.turn.used.length], [1, 1, 1], 'one of its two actions back');
+  tr = O.giveBackAction(tr, sw);
+  assert.deepStrictEqual([tr.turn.actionsUsed, tr.turn.attacks, tr.turn.used.length], [0, 0, 0], 'both back');
+  // a turn saved before turn.spent: worked out from the options' costs
+  const old = O.use(O.use(O.freshTracker(sw), strike), free);
+  delete old.turn.spent;
+  assert.deepStrictEqual(O.giveBackAction(old, sw).turn.used, ['test:free']);
+});
+
 test('critical specialization: by weapon group, from what gives it, on critical hits only', () => {
   const sw = character('swashbuckler');
   assert.deepStrictEqual(O.critSpecSources(sw).map((s) => s.from), ['Weapon Expertise']);

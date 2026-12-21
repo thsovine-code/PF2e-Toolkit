@@ -67,6 +67,63 @@ test('store: saves made while IndexedDB is writing end with the last one there',
   assert.strictEqual(JSON.parse(kv.m.get('k')).n, 5);
 });
 
+test('store: a run of saves makes one, and flush makes a waiting one now', () => {
+  const waiting = [];
+  const timers = { set: (fn) => { waiting.push(fn); return waiting.length; }, clear: (id) => { waiting[id - 1] = null; } };
+  let n = 0;
+  const l = ST.later(() => { n++; }, 300, timers);
+  l.call(); l.call(); l.call();
+  assert.deepStrictEqual([n, waiting.length, l.pending()], [0, 1, true], 'one timer for the three');
+  waiting[0]();
+  assert.deepStrictEqual([n, l.pending()], [1, false]);
+  l.call();
+  l.flush();
+  assert.strictEqual(n, 2, 'flushed at once');
+  l.flush();
+  assert.strictEqual(n, 2, 'nothing waiting: nothing to do');
+});
+
+/* Just enough of IndexedDB for idbKv: one database, its 'kv' store, and a connection the browser can close. */
+function fakeIndexedDb() {
+  const data = new Map();
+  const later = (fn) => setTimeout(fn, 0);
+  const api = { opens: 0, conns: [] };
+  api.open = () => {
+    const req = {};
+    api.opens++;
+    later(() => {
+      const db = { closed: false, objectStoreNames: { contains: () => true }, close() { db.closed = true; },
+        transaction() {
+          if (db.closed) { const e = new Error('closed'); e.name = 'InvalidStateError'; throw e; }
+          const tx = {};
+          const op = (fn) => { const r = {}; later(() => { r.result = fn(); later(() => tx.oncomplete && tx.oncomplete()); }); return r; };
+          tx.objectStore = () => ({ get: (k) => op(() => data.get(k)), put: (v, k) => op(() => { data.set(k, v); }), delete: (k) => op(() => { data.delete(k); }) });
+          return tx;
+        } };
+      api.conns.push(db);
+      req.result = db;
+      req.onsuccess();
+    });
+    return req;
+  };
+  return api;
+}
+
+test('store: IndexedDB opens again after the browser closes the connection', async () => {
+  const idb = fakeIndexedDb(), kv = ST.idbKv('t', idb);
+  await kv.put('k', 'one');
+  assert.strictEqual(await kv.get('k'), 'one');
+  const db = idb.conns[0];
+  db.closed = true;
+  db.onclose();
+  await kv.put('k', 'two');
+  assert.deepStrictEqual([await kv.get('k'), idb.opens], ['two', 2]);
+  idb.conns[1].onversionchange();
+  assert.strictEqual(idb.conns[1].closed, true, 'another tab upgrading: this one lets go');
+  assert.strictEqual(await kv.get('k'), 'two');
+  assert.strictEqual(idb.opens, 3);
+});
+
 test('backup: the whole file, or one character\'s, named by the day', () => {
   const state = { characters: { a: ch('a', 'Valeros'), b: ch('b', 'Kyra') }, trackers: { a: tr(), b: tr() }, activeId: 'b', prefs: { theme: 'ember' }, portraits: { a: 'data:image/png;base64,AAAA' } };
   const now = new Date(2026, 11, 21, 15, 0);

@@ -136,6 +136,7 @@
   /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
   const PORTRAIT_STORE = 'bone-ledger.player.portraits';
   const SAVER = ST.saver(STORE, LS, KV), PORTRAIT_SAVER = ST.saver(PORTRAIT_STORE, LS, KV);
+  const SAVE_WAIT = 300;   // ms: changes this close together are saved once (save())
   const PORTRAIT_MAX = 1100;     // px: an uploaded picture is scaled down to this on its longer side
   /** Saved as { portraits, savedAt }; before IndexedDB, the map itself. */
   function readPortraits() {
@@ -840,6 +841,9 @@
         if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null;
         this.cardMenu = null;
       };
+      // A save waiting (save()) is written before the tab goes: hidden first on a phone, closed or reloaded on a desktop.
+      window.addEventListener('pagehide', () => this.flushSave());
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.flushSave(); });
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
@@ -957,7 +961,12 @@
       setCastRank(o, r) { this.castRank = Object.assign({}, this.castRank, { [o.id]: Number(r) === Number(o.spell.rank) ? undefined : Number(r) }); },
 
       /* ---------- Saving ---------- */
-      save() {
+      /* A save writes every character (a few hundred KB, 10-20 ms on a desktop, more on a phone), so a run of changes (a
+       * slider dragged, the room's updates, clicks in a row) makes one save a moment later. The page flushes it as it is
+       * hidden or closed (mounted). */
+      save() { (this._saveLater || (this._saveLater = ST.later(() => this.saveNow(), SAVE_WAIT))).call(); },
+      flushSave() { if (this._saveLater) this._saveLater.flush(); },
+      saveNow() {
         const r = SAVER.save({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt });
         const fail = (e) => 'Could not save in this browser (' + ((e && e.name) || 'no room') + '). Export a backup before closing (Settings, Saving).';
         this.storeError = r.ok ? '' : fail(r.error);

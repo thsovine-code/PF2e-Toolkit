@@ -111,7 +111,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `useActivity`, which `use()` calls first. It passes `attacks: av.mapAdd` to O.use. Log entries carry
     `activityId`, and `attackResult` adds `outcome.activity`. `rollCheck`'s 6th argument rolls twice for fortune.
 - MAP: `O.attackCount(o)`: 1 for the attack trait, the Strikes an activity makes ("Make two Strikes" → 2), 0 for
-  reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes back the last used option's count. The app's
+  reactions. `use` adds it; `O.giveBackAction` (spent pip clicked) takes one action off the last option that cost one
+  (`turn.spent`, beside `turn.used`; worked out from costs for an old turn) and its count once all its actions are back. The app's
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, cardStyle, side, log, showText, hideBlocked,
   freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
@@ -207,7 +208,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   localStorage and (queued) to IndexedDB (`idbKv('bone-ledger')`, store 'kv', JSON text), records carry `savedAt`, and
   `load()` takes the newer (localStorage on a tie) and copies a localStorage-only record over. app.js mounts once
   `SAVER.load()` and `PORTRAIT_SAVER.load()` are read (`PRELOAD`; data() reads it via readStore/readPortraits).
-  `save()` shows storeError only when neither took it. Backups: `makeBackup` / `readBackup` / `applyBackup`
+  `save()` waits SAVE_WAIT (ST.later; flushed on pagehide and a hidden tab) and calls `saveNow()`, which shows storeError only when neither took it. Backups: `makeBackup` / `readBackup` / `applyBackup`
   ('merge' | 'replace'); app `exportBackup(only)`, importFile sends `app: 'bone-ledger-player'` files to
   `offerRestore` (the `.restore-veil` dialog; straight in with no characters) and `restoreFrom` (before-restore state
   kept for `undoRestore`, this session; also in IndexedDB under `bone-ledger.player.before-restore`), then

@@ -44,7 +44,16 @@
       let req;
       try { req = idb.open(name, 1); } catch (e) { reject(e); return; }
       req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const db = req.result;
+        // The browser can close the connection (storage cleared, another tab upgrading): the next use opens it again
+        // rather than failing every save until the page is reloaded.
+        const forget = () => { if (opening && opening.db === db) opening = null; };
+        db.onclose = forget;
+        db.onversionchange = () => { try { db.close(); } catch (e) { /* gone */ } forget(); };
+        opening.db = db;
+        resolve(db);
+      };
       req.onerror = () => reject(req.error || new Error('IndexedDB would not open'));
       req.onblocked = () => reject(new Error('IndexedDB is blocked by another tab'));
     }).catch((e) => { opening = null; throw e; }));
@@ -104,6 +113,21 @@
       },
       idle() { return Promise.resolve(flush()).then(() => (pending !== null ? flush() : undefined)); },
       state() { return { ls: lsOk, kv: !!kv && !kvError, kvError }; }
+    };
+  }
+
+  /* ---------- Saving a moment later ---------- */
+  /** Runs fn once, ms after the first call() since it last ran, however many calls come in between: a slider dragged or
+   * a run of clicks makes one save, not one each (a save writes every character, a few hundred KB). flush() runs a
+   * waiting one now (the page calls it as it is hidden or closed, so nothing is lost). timers: { set, clear } for tests. */
+  function later(fn, ms, timers) {
+    const set = (timers && timers.set) || setTimeout, clear = (timers && timers.clear) || clearTimeout;
+    let t = null;
+    const run = () => { t = null; fn(); };
+    return {
+      call() { if (t === null) t = set(run, ms); },
+      flush() { if (t !== null) { clear(t); run(); } },
+      pending: () => t !== null
     };
   }
 
@@ -194,5 +218,5 @@
     return bytes >= 1048576 ? (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
   }
 
-  return { APP, VERSION, BACKUP_DAYS, newer, idbKv, saver, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
+  return { APP, VERSION, BACKUP_DAYS, newer, idbKv, saver, later, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
 });

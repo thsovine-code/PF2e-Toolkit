@@ -875,7 +875,9 @@
     return s.on.some((id) => /^support:/.test(id)) ? Object.assign(s, { on: s.on.filter((id) => !/^support:/.test(id)) }) : raw;
   }
 
-  function freshTurn() { return { actionsUsed: 0, reactionUsed: false, attacks: 0, flourish: false, used: [], last: null, ended: false, struck: [] }; }
+  /* turn.spent runs beside turn.used: the actions each used option took (0 for a free action or a reaction), so a pip
+   * given back comes off the last thing that cost an action, a piece at a time. */
+  function freshTurn() { return { actionsUsed: 0, reactionUsed: false, attacks: 0, flourish: false, used: [], spent: [], last: null, ended: false, struck: [] }; }
   /** A tracker for a character; with one, its hands start with defaultLoadout. Without one, held is left out and
    * assess takes the character's default loadout. */
   function freshTracker(ch) {
@@ -907,6 +909,7 @@
     if (pool.total - tr.turn.actionsUsed < 1) return 'No actions left for Interact.';
     tr.turn.actionsUsed += 1;
     tr.turn.used.push('core:interact');
+    if (Array.isArray(tr.turn.spent)) tr.turn.spent.push(1);
     tr.turn.last = 'core:interact';
     tr.turn.lastHand = hand ? { what: hand.what, id: hand.id, at: tr.turn.actionsUsed } : null;
     return null;
@@ -1393,6 +1396,7 @@
     if (o.traits.includes('finisher')) tr.states.panache = false;
     if (frequencyOf(o.frequency)) tr.uses[o.id] = (tr.uses[o.id] || 0) + 1;
     turn.used.push(o.id);
+    if (Array.isArray(turn.spent)) turn.spent.push(typeof n === 'number' ? n : 0);
     turn.last = o.id;
     const cmd = commandOf(o, ch);
     if (cmd) { const p = petTurn(turn, cmd); p.commands += 1; p.after = turn.actionsUsed; turn.pets = Object.assign({}, turn.pets, { [cmd]: p }); }
@@ -1488,7 +1492,7 @@
           return { entry, o, view: ready() };
         }
         const forced = handChange(sim, ch, entry.hand, true);
-        if (forced.tracker) { sim = forced.tracker; if (o.cost === 1) { sim.turn.actionsUsed += 1; sim.turn.used.push('core:interact'); } }
+        if (forced.tracker) { sim = forced.tracker; if (o.cost === 1) { sim.turn.actionsUsed += 1; sim.turn.used.push('core:interact'); if (Array.isArray(sim.turn.spent)) sim.turn.spent.push(1); } }
         return { entry, o, view: { status: 'blocked', reasons: [res.error], checks: [], unlockedBy: null, roll: null } };
       }
       const o = byId.get(entry.id) || null;
@@ -1508,15 +1512,29 @@
   function giveBackAction(tracker, ch) {
     if (!(tracker.turn.actionsUsed > 0)) return tracker;
     const tr = JSON.parse(JSON.stringify(tracker));
-    tr.turn.actionsUsed -= 1;
-    const last = tr.turn.used.pop();
-    if (last && tr.turn.struck) { const k = tr.turn.struck.map((x) => x.by).lastIndexOf(last); if (k >= 0) tr.turn.struck = tr.turn.struck.filter((x, i) => i < k || x.by !== last); }
-    const o = last && (ch.options || []).find((x) => x.id === last);
-    if (o) tr.turn.attacks = Math.max(0, tr.turn.attacks - attackCount(o));
-    const cmd = o && commandOf(o, ch);
-    if (cmd) { const p = petTurn(tr.turn, cmd); p.commands = Math.max(0, p.commands - 1); tr.turn.pets = Object.assign({}, tr.turn.pets, { [cmd]: p }); }
-    tr.turn.last = tr.turn.used[tr.turn.used.length - 1] || null;
-    tr.turn.lastHand = null;
+    const turn = tr.turn, used = turn.used || (turn.used = []);
+    const byId = new Map((ch.options || []).map((x) => [x.id, x]));
+    // A turn saved before turn.spent existed: each option's own cost (an Interact for hands is 1).
+    const spent = Array.isArray(turn.spent) && turn.spent.length === used.length ? turn.spent.slice()
+      : used.map((id) => { const x = byId.get(id); return x ? (typeof x.cost === 'number' ? x.cost : 0) : 1; });
+    turn.actionsUsed -= 1;
+    // The last thing that cost an action, not a free action or reaction used after it; a 2-action activity goes only
+    // once both its actions are back.
+    let k = spent.length - 1;
+    while (k >= 0 && !(spent[k] > 0)) k--;
+    if (k >= 0 && --spent[k] === 0) {
+      const last = used[k];
+      used.splice(k, 1);
+      spent.splice(k, 1);
+      if (turn.struck) { const s = turn.struck.map((x) => x.by).lastIndexOf(last); if (s >= 0) turn.struck = turn.struck.filter((x, i) => i < s || x.by !== last); }
+      const o = byId.get(last);
+      if (o) turn.attacks = Math.max(0, turn.attacks - attackCount(o));
+      const cmd = o && commandOf(o, ch);
+      if (cmd) { const p = petTurn(turn, cmd); p.commands = Math.max(0, p.commands - 1); turn.pets = Object.assign({}, turn.pets, { [cmd]: p }); }
+    }
+    turn.spent = spent;
+    turn.last = used[used.length - 1] || null;
+    turn.lastHand = null;
     return tr;
   }
   /** The plan with step `key` moved to index `to`. */
