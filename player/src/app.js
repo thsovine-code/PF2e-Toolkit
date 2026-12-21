@@ -428,11 +428,11 @@
       turnDone() { return !!this.tracker && !this.tracker.turn.ended && this.actionsLeft <= 0 && !this.plan.some((p) => !p.done); },
       /** Someone else's turn (or yours is next): reactions are what you can use, so they go first and stand out. */
       reactionTime() { return this.turn.state === 'other' || this.turn.state === 'next'; },
-      /** The card sections, the reactions first while it isn't your turn. */
+      /** The card sections, the reactions first while it isn't your turn, and the ones with every card hidden last. */
       shownSections() {
-        if (!this.reactionTime || this.reactColOn) return this.sections;   // the column has them
+        if (!this.reactionTime || this.reactColOn) return O.hiddenLast(this.sections);   // the column has them
         const r = this.sections.filter((s) => s.group.key === 'reaction');
-        return r.concat(this.sections.filter((s) => s.group.key !== 'reaction'));
+        return O.hiddenLast(r.concat(this.sections.filter((s) => s.group.key !== 'reaction')));
       },
       /** Where Hit points, Hands, States and Spells are: the side panel, or the bar along the bottom (or neither). */
       sideOn() { return this.prefs.panels === 'side'; },

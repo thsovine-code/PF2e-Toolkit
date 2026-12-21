@@ -1781,6 +1781,12 @@
       : (a, b) => { const x = modifierOf(a), y = modifierOf(b); return (x === null) - (y === null) || (y || 0) - (x || 0) || name(a, b); };
     return list.slice().sort((a, b) => (statusFirst ? STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status] : 0) || cmp(a, b));
   }
+  /** Card sections ({ cards, hidden }) with the ones whose every card is hidden after those with a card on screen, each
+   * part keeping its order: a row that shows only its "n hidden" count is out of the way below the ones you can use. */
+  function hiddenLast(sections) {
+    const empty = (s) => !s.cards.length && s.hidden > 0;
+    return sections.filter((s) => !empty(s)).concat(sections.filter(empty));
+  }
   /** Where a spell card goes in the Spells section: { key, label, order }: cantrips, each rank, then focus spells. */
   function spellRankOf(o) {
     const s = o.spell || {};
@@ -1810,7 +1816,7 @@
   return { petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,

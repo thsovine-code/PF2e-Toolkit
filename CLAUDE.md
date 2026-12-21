@@ -186,7 +186,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - `moveSpeed(o)`: how far a move action goes (actions.json's distances, the sheet's Speeds), on line cards and in the
   card header (`.dist`); conditions from `ctx` (encumbered −10, immobile 0 ft), `speedNote`/`distCut` colour it.
 - sections(): `hide()` gives each section `why` ({ blocked, untrained, niche }), `hidden`, `reveal`
-  (`open['hid:' + key]`, toggled by the count button).
+  (`open['hid:' + key]`, toggled by the count button). `shownSections` puts a section with every card hidden last
+  (`O.hiddenLast`).
 - Quick chip (prefs.quickMoves, `.quick-moves` in the planbar): `quickMoves` (cards for the held weapons' Strikes,
   Stride, Step), `quickStrike` (`quickPick` lists the Strikes when there are two). Settings switches with `needs` show
   only when `optShown(o)` ('portrait', 'spells' or another pref on). prefs.hideNiche: NICHE_ACTIONS left out of

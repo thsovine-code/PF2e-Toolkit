@@ -892,6 +892,13 @@ test('sorting cards: by modifier (best first, nothing to roll last), A-Z, or lev
     ['Cantrips', 'Rank 2', 'Focus spells']);
 });
 
+test('sections with every card hidden go below the ones with a card on screen, each keeping its order', () => {
+  const sec = (key, cards, hidden) => ({ group: { key }, cards: Array(cards).fill({}), hidden });
+  const list = [sec('offense', 0, 3), sec('move', 2, 1), sec('skill', 0, 5), sec('passive', 4, 0), sec('reaction', 1, 0)];
+  assert.deepStrictEqual(O.hiddenLast(list).map((s) => s.group.key), ['move', 'passive', 'reaction', 'offense', 'skill']);
+  assert.strictEqual(O.hiddenLast(list).length, list.length);
+});
+
 test('off your turn: Strikes have no multiple attack penalty, except a readied one, which keeps the penalty from when you Readied', () => {
   const sw = character('swashbuckler');
   let tr = O.freshTracker(sw);
