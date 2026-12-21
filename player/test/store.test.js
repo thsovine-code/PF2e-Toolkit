@@ -212,12 +212,100 @@ test('backup: a reminder after two weeks, or none ever, with characters of your 
   assert.strictEqual(ST.sizeText(5.5 * 1048576), '5.5 MB');
 });
 
+/* A real character as the app keeps one, from a demo's file. */
+const H = require('./helpers');
+const C = require('../src/character');
+const json = (o) => JSON.parse(JSON.stringify(o));
+function kept(name, more) {
+  const source = { json: require('../data/examples/' + name + '.json') };
+  return json(Object.assign({}, C.buildCharacter(source.json, H.getLibs()), { importedAt: '2026-12-21T10:00:00.000Z', source }, more));
+}
+
+test('slim: a save holds the file, not the cards, and is a fraction of the size', () => {
+  const full = kept('bard', { demo: true }), s = ST.slim(full, C.BUILD);
+  assert.ok(ST.isSlim(s) && !ST.isSlim(full));
+  assert.deepStrictEqual(['options' in s, 'sheet' in s, 'built' in s], [false, false, false], 'no built: a page from before takes it for an old one and builds it again');
+  assert.ok(JSON.stringify(s).length * 10 < JSON.stringify(full).length);
+  // building it again from the slim save gives the very same character
+  const back = json(ST.keepOwn(C.buildCharacter(s.source.json, H.getLibs(), s.source.picks), s));
+  assert.deepStrictEqual(back, full);
+  assert.strictEqual(ST.slim(s, C.BUILD), s, 'already slim');
+});
+
+test('slim: saved whole when it could not be built again: no file kept, or an older version built it', () => {
+  const noFile = kept('bard'); delete noFile.source;
+  assert.strictEqual(ST.slim(noFile, C.BUILD), noFile);
+  const petOnly = kept('bard', { source: { pets: [] } });
+  assert.strictEqual(ST.slim(petOnly, C.BUILD), petOnly);
+  const old = kept('bard', { built: C.BUILD - 1 });
+  assert.strictEqual(ST.slim(old, C.BUILD), old);
+});
+
+test('slim: the cards kept in IndexedDB are put back, only when they came from the same file and picks', async () => {
+  const kv = fakeKv(), chars = { bard: kept('bard', { id: 'bard' }), rogue: kept('rogue', { id: 'rogue' }) };
+  const b = ST.builds('b', kv);
+  b.save(chars, C.BUILD);
+  await b.idle();
+  assert.ok(!kv.m.get('b').includes('"source":{'), 'the file is not kept twice');
+  const saved = json(ST.slimAll(chars, C.BUILD));
+  let r = ST.expandAll(saved, await ST.builds('b', kv).load());
+  assert.deepStrictEqual(json(r.characters), chars);
+  assert.deepStrictEqual(r.unbuilt, {});
+  // a class picked since: other cards
+  const picked = Object.assign({}, chars.bard, { source: Object.assign({}, chars.bard.source, { picks: { Muse: 'Maestro' } }) });
+  r = ST.expandAll(ST.slimAll({ bard: picked, rogue: chars.rogue }, C.BUILD), await ST.builds('b', kv).load());
+  assert.deepStrictEqual([Object.keys(r.characters), Object.keys(r.unbuilt)], [['rogue'], ['bard']]);
+  // none kept (IndexedDB cleared): all to be built again; whole ones, from before, need nothing
+  r = ST.expandAll(Object.assign({}, saved, { old: ch('old', 'Old') }), {});
+  assert.deepStrictEqual([Object.keys(r.characters), Object.keys(r.unbuilt)], [['old'], ['bard', 'rogue']]);
+  assert.deepStrictEqual(ST.expandAll(undefined, undefined), { characters: {}, unbuilt: {} });
+});
+
+test('slim: cards are written only when a character changes; a failed write is tried again', async () => {
+  let puts = 0, broken = false;
+  const m = new Map();
+  const kv = { get: async (k) => m.get(k), put: async (k, v) => { puts++; if (broken) throw new Error('full'); m.set(k, v); } };
+  const chars = { a: kept('bard', { id: 'a' }) };
+  const b = ST.builds('b', kv);
+  b.save(chars, C.BUILD); await b.idle();
+  b.save(chars, C.BUILD); await b.idle();
+  assert.strictEqual(puts, 1);
+  const next = ST.builds('b', kv);          // the page opened again
+  await next.load();
+  next.save(json(chars), C.BUILD); await next.idle();
+  assert.strictEqual(puts, 1, 'the same characters: nothing to write');
+  next.save({}, C.BUILD); await next.idle();
+  assert.deepStrictEqual([puts, JSON.parse(m.get('b')).builds], [2, {}], 'removed: its cards go');
+  broken = true;
+  next.save(chars, C.BUILD); await next.idle();
+  assert.strictEqual(next.ok(), false);
+  broken = false;
+  next.save(chars, C.BUILD); await next.idle();
+  assert.deepStrictEqual([puts, next.ok()], [4, true]);
+});
+
+test('slim: no IndexedDB, or a slow one: no cards kept, and the page is not held up', async () => {
+  const none = ST.builds('b', null);
+  assert.deepStrictEqual([await none.load(), none.ok()], [{}, false]);
+  none.save({ a: kept('bard') }, C.BUILD);
+  const slow = ST.builds('b', { get: () => new Promise(() => {}), put: async () => {} }, { openWait: 5 });
+  assert.deepStrictEqual(await slow.load(), {});
+  const bad = ST.builds('b', { get: async () => { throw new Error('no'); }, put: async () => {} });
+  assert.deepStrictEqual(await bad.load(), {});
+});
+
+test('slim: a backup or a late save with slim characters is read too', () => {
+  const s = json(ST.slim(kept('bard'), C.BUILD));
+  const b = ST.readBackup({ app: ST.APP, v: 2, characters: { [s.id]: s, wrong: s }, trackers: { [s.id]: tr() } });
+  assert.deepStrictEqual([b.names, b.skipped, Object.keys(b.trackers)], [[s.name], 1, [s.id]]);
+});
+
 test('page: store.js loads before app.js, and the page mounts only once saved data is read', () => {
   const fs = require('fs'), path = require('path');
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'app.js'), 'utf8');
   assert.ok(html.indexOf('src="src/store.js') > 0 && html.indexOf('src="src/store.js') < html.indexOf('src="src/app.js'));
-  assert.match(app, /Promise\.all\(\[SAVER\.load\(\), PORTRAIT_SAVER\.load\(\)\]\)[\s\S]*?app\.mount\('#app'\)/);
+  assert.match(app, /Promise\.all\(\[SAVER\.load\(\), PORTRAIT_SAVER\.load\(\), BUILDS\.load\(\)\]\)[\s\S]*?app\.mount\('#app'\)/);
   assert.doesNotMatch(app, /localStorage\.(get|set)Item\((STORE|PORTRAIT_STORE)\b/, 'saving goes through store.js');
   assert.match(app, /const backup = ST\.readBackup\(json\)/, 'Import restores backup files');
 });

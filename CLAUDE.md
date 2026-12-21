@@ -217,6 +217,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   rebuildOld. `backupAt` (saved with the store) and `backupInfo` (`backupDue`: 14 days, own = not `ch.demo` /
   `example-*`) put the dot on Export. `keepStorage()` (navigator.storage.persist) on a non-demo import and a restore.
   Settings page 'saving' (refreshStoreInfo on opening it). The Owlbear link code stays in localStorage only.
+- Slim saves (store.js): `saveNow` writes `ST.slimAll(savedCharacters(), C.BUILD)`: `{ id, name, level, className,
+  importedAt, demo, source, slim: stamp }`, no cards. stamp = hash of `source` + ':' + `built`, so never change a
+  `ch.source` in place (its hash is remembered per object): replace it. A character with no source or an old `built` is
+  saved whole. The cards are in IndexedDB under `bone-ledger.player.builds` (`BUILDS = ST.builds`), written only when
+  a stamp changes, and only a copy: `ST.expandAll` puts them back at load; the ones it can't are `unbuilt` (data), which
+  `rebuildOld` builds from their files (`unbuiltNames` notice, Try again). Use `savedCharacters()` / `storeState()`
+  for anything saved, exported or restored, so unbuilt ones aren't dropped. Anything the app puts on a character that
+  character.js doesn't build must be in `slim` and `keepOwn`, or a reload loses it. BUILDS not working: characters are
+  saved whole until localStorage is full. Export files stay whole; `readBackup` takes slim ones too.
 - Background portrait: `portraits` ({ character id: data: URL }) saved by PORTRAIT_SAVER as `{ portraits, savedAt }` under `bone-ledger.player.portraits`,
   apart from the main store; `pickPortrait` scales it (`shrinkPicture`, PORTRAIT_MAX px, WebP) and `savePortraits`
   catches a full store. The `portraitUrl` watcher sets `--portrait` and `html.has-portrait` (body goes see-through,

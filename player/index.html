@@ -198,6 +198,8 @@
       <div class="restore-foot"><button class="btn ghost" @click="restoreOffer = null">Cancel</button></div>
     </div>
   </div>
+  <p class="store-error stale" v-if="unbuiltNames.length && building">Building {{ unbuiltNames.join(', ') }} from the saved file...</p>
+  <p class="store-error stale" v-else-if="unbuiltNames.length">Could not build {{ unbuiltNames.join(', ') }}: the rules data didn't load, or the saved file couldn't be read. {{ unbuiltNames.length === 1 ? 'It is' : 'They are' }} still saved here. <button class="btn small" @click="rebuildOld">Try again</button></p>
   <p class="store-error stale" v-if="staleNames.length">Imported with an older version: {{ staleNames.join(', ') }}. Import {{ staleNames.length === 1 ? 'its' : 'their' }} Pathbuilder file again (or load the demo again) to get what was added since (weapon groups for critical specialization, class DC, Assurance). Your turn state stays.</p>
 
   <!-- class choices the Pathbuilder file doesn't name (a PDF that says only "Hybrid Study"): picked once, kept -->
@@ -1079,8 +1081,8 @@
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=cfb94ee7"></script>
 <script src="src/owlbear.js?v=e0f3b369"></script>
-<script src="src/store.js?v=c2369364"></script>
+<script src="src/store.js?v=9837b427"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=39bccf26"></script>
+<script src="src/app.js?v=809c0671"></script>
 </body>
 </html>

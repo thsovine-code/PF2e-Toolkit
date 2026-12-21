@@ -37,7 +37,8 @@
   const LS = (() => { try { return window.localStorage; } catch (e) { return null; } })();
   const KV = (() => { try { return ST.idbKv('bone-ledger'); } catch (e) { return null; } })();
   const BEFORE_RESTORE = 'bone-ledger.player.before-restore';   // IndexedDB: what the browser had before the last restore
-  let PRELOAD = { store: null, portraits: null };
+  const BUILDS = ST.builds('bone-ledger.player.builds', KV);    // IndexedDB: the characters' cards, kept apart from each save
+  let PRELOAD = { store: null, portraits: null, builds: {} };
   const DATA = '../shared/data/';
 
   /* has: the card groups a section shows, in this order (Offense is the Strikes, then the other attacks and maneuvers). */
@@ -70,7 +71,8 @@
   const HEAD_RE = /^(Critical Success|Success|Failure|Critical Failure|Special|Heightened \([^)]*\)|Heightened|Amp|Craft Requirements|Activate|Effect|Stage \d+|Saving Throw|Onset|Maximum Duration)\b:?\s*/;
 
   let libsPromise = null;
-  /** The reference lists, fetched once and only when a character is imported. A saved character needs none of them. */
+  /** The reference lists, fetched once and only when a character is built: imported, or saved by an older version, or
+   * its cards are missing from IndexedDB. Otherwise a saved character needs none of them. */
   function loadLibs() {
     if (!libsPromise) {
       const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); });
@@ -235,8 +237,11 @@
   const ROOT = {
     data() {
       const saved = readStore() || {};
+      const { characters, unbuilt } = ST.expandAll(saved.characters, PRELOAD.builds);
       return {
-        characters: saved.characters || {},
+        characters,
+        unbuilt,               // { id: slim character } whose cards weren't kept: built again from their files (rebuildOld)
+        building: false,       // ...while that is under way
         trackers: saved.trackers || {},
         activeId: saved.activeId || null,
         prefs: upgradePrefs(saved.prefs),
@@ -310,7 +315,7 @@
     },
     computed: {
       character() { return this.activeId ? this.characters[this.activeId] || null : null; },
-      tracker() { return this.activeId ? this.trackers[this.activeId] || null : null; },
+      tracker() { return this.character ? this.trackers[this.activeId] || null : null; },   // none while its character is unbuilt
       pool() { return O.actionPool(this.tracker ? this.tracker.conditions : []); },
       actionsLeft() { return this.tracker ? Math.max(0, this.pool.total - this.tracker.turn.actionsUsed) : 0; },
       pips() {
@@ -328,6 +333,7 @@
         if (!this.character || !this.tracker || !this.prefs.planTurn) return { steps: [], end: this.tracker };
         return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick });
       },
+      unbuiltNames() { return Object.values(this.unbuilt).map((ch) => ch.name); },
       /** Saved characters an older version built, with no file kept to build them again from. */
       // (before builds were numbered: one with no class DC was built before weapon groups and class DC came in)
       /** The class choices the file didn't name, and the ones picked here: [{ feature, options, picked, by }]. The ones the
@@ -967,18 +973,26 @@
       setCastRank(o, r) { this.castRank = Object.assign({}, this.castRank, { [o.id]: Number(r) === Number(o.spell.rank) ? undefined : Number(r) }); },
 
       /* ---------- Saving ---------- */
-      /* A save writes every character (a few hundred KB, 10-20 ms on a desktop, more on a phone), so a run of changes (a
-       * slider dragged, the room's updates, clicks in a row) makes one save a moment later. The page flushes it as it is
+      /* A save writes every character's file and turn state, so a run of changes (a slider dragged, the room's updates,
+       * clicks in a row) makes one save a moment later. The page flushes it as it is
        * hidden or closed (mounted). */
       save() { (this._saveLater || (this._saveLater = ST.later(() => this.saveNow(), SAVE_WAIT))).call(); },
       flushSave() { if (this._saveLater) this._saveLater.flush(); },
+      /* Characters are saved slim (store.js), with their cards in IndexedDB. Where those can't be kept, whole ones are
+       * saved so the page needn't build them at each visit, until local storage has no room for that. */
       saveNow() {
-        const r = SAVER.save({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt });
+        const all = this.savedCharacters();
+        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt });
+        BUILDS.save(this.characters, C.BUILD);
+        let r = write(BUILDS.ok() ? ST.slimAll(all, C.BUILD) : all);
+        if (!r.ls && !BUILDS.ok()) r = write(ST.slimAll(all, C.BUILD));
         const fail = (e) => 'Could not save in this browser (' + ((e && e.name) || 'no room') + '). Export a backup before closing (Settings, Saving).';
         this.storeError = r.ok ? '' : fail(r.error);
         // localStorage full: IndexedDB holds it, as long as its write works
         if (r.ok && !r.ls) SAVER.idle().then(() => { const st = SAVER.state(); if (!st.ls && !st.kv) this.storeError = fail(st.kvError); });
       },
+      /** Every character, with the ones still to be built as they were saved: nothing may drop those. */
+      savedCharacters() { return Object.assign({}, this.unbuilt, this.characters); },
       setTracker(tr) {
         this.undoStack.push(JSON.parse(JSON.stringify(this.tracker)));
         if (this.undoStack.length > 60) this.undoStack.shift();
@@ -1004,7 +1018,7 @@
           let ch = make(libs);
           if (ch.error) { this.flash(ch.error); return; }
           // Importing the file again keeps the class choices picked here for this character.
-          const was = this.characters[ch.id], picks = was && was.source && was.source.picks, pets = was && was.source && was.source.pets;
+          const was = this.characters[ch.id] || this.unbuilt[ch.id], picks = was && was.source && was.source.picks, pets = was && was.source && was.source.pets;
           if (picks) { ch = make(libs, picks); if (source) source = Object.assign({}, source, { picks }); }
           // and its pets
           if (pets && pets.length) { ch = this.withPets(ch, pets); if (source) source = Object.assign({}, source, { pets }); }
@@ -1013,8 +1027,9 @@
           if (label === 'the demo') ch.demo = true;
           else this.keepStorage();
           const old = this.trackers[ch.id];
-          const tr = old || Object.assign(O.freshTracker(ch), { hp: { current: ch.sheet.hp, temp: 0 } });
+          const tr = old || this.newTracker(ch);
           this.characters = Object.assign({}, this.characters, { [ch.id]: ch });
+          if (this.unbuilt[ch.id]) { const u = Object.assign({}, this.unbuilt); delete u[ch.id]; this.unbuilt = u; }
           this.trackers = Object.assign({}, this.trackers, { [ch.id]: tr });
           this.activeId = ch.id;
           this.undoStack = [];
@@ -1053,24 +1068,51 @@
         try { await this.addFromJson(await (await fetch('data/examples/' + key + '.json')).json(), 'the demo'); }
         catch (e) { this.flash('Could not load the demo: ' + e.message); }
       },
-      /** Saved characters built by an older version of character.js, built again from the file they came from; their
-       * turn state stays. Ones saved before the file was kept are listed (staleNames) to import again. */
+      /** Saved characters built by an older version of character.js, or whose cards weren't kept (unbuilt), built again
+       * from the file they came from; their turn state stays. Ones saved before the file was kept are listed (staleNames)
+       * to import again. An unbuilt one that can't be built now (no connection) stays saved, and is listed with Try again. */
       async rebuildOld() {
-        const old = Object.values(this.characters).filter((ch) => ch.built !== C.BUILD && ch.source);
-        if (!old.length) return;
-        let libs;
-        try { libs = await loadLibs(); } catch (e) { return; }
-        const chars = Object.assign({}, this.characters);
-        for (const ch of old) {
-          try {
-            const n = this.buildFrom(ch.source, libs);
-            if (n.error || n.id !== ch.id) continue;
-            chars[ch.id] = Object.assign(n, { importedAt: ch.importedAt, source: ch.source });
-          } catch (e) { /* keep the old build */ }
+        const isOld = (ch) => ch.built !== C.BUILD && ch.source;
+        if (this.building || !(Object.keys(this.unbuilt).length || Object.values(this.characters).some(isOld))) return;
+        this.building = true;
+        try {
+          // IndexedDB may have been too slow as the page opened, and have the cards after all
+          if (Object.keys(this.unbuilt).length) {
+            const kept = await BUILDS.load();
+            this.addBuilt(ST.expandAll(this.unbuilt, kept).characters);
+          }
+          const todo = () => Object.values(this.unbuilt).concat(Object.values(this.characters).filter(isOld));
+          if (todo().length) {
+            const libs = await loadLibs(), built = {};
+            for (const ch of todo()) {
+              try {
+                const n = this.buildFrom(ch.source, libs);
+                if (!n.error && n.id === ch.id) built[ch.id] = ST.keepOwn(n, ch);
+              } catch (e) { /* keep the old build, or the slim one */ }
+            }
+            this.addBuilt(built);
+          }
+          this.save();
+        } catch (e) { /* no rules data: as they were */ }
+        finally {
+          this.building = false;
+          if (!this.character && Object.keys(this.characters).length) this.activeId = Object.keys(this.characters)[0];
         }
-        this.characters = chars;
-        this.save();
       },
+      /** Characters built again: in place of what was there, and no longer unbuilt. */
+      addBuilt(built) {
+        const ids = Object.keys(built);
+        if (!ids.length) return;
+        const unbuilt = Object.assign({}, this.unbuilt), trackers = Object.assign({}, this.trackers);
+        for (const id of ids) {
+          delete unbuilt[id];
+          if (!trackers[id]) trackers[id] = this.newTracker(built[id]);
+        }
+        this.trackers = trackers;
+        this.characters = Object.assign({}, this.characters, built);
+        this.unbuilt = unbuilt;
+      },
+      newTracker(ch) { return Object.assign(O.freshTracker(ch), { hp: { current: ch.sheet.hp, temp: 0 } }); },
       /** The character built again from what it was imported from ({ json } or { pdf }), with its class picks. */
       buildFrom(source, libs) {
         const ch = source.json ? C.buildCharacter(source.json, libs, source.picks) : C.characterFromPdf(source.pdf, libs, source.picks);
@@ -1180,7 +1222,7 @@
       exportBackup(only) {
         const now = new Date(), ch = only && this.characters[only];
         if (only && !ch) return;
-        const data = ST.makeBackup({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }, only || null, now);
+        const data = ST.makeBackup(this.storeState(), only || null, now);
         const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
@@ -1195,7 +1237,7 @@
       offerRestore(b, file) {
         if (b.error) { this.flash(b.error); return; }
         const cur = this.storeState();
-        if (!Object.keys(this.characters).length) { this.restoreFrom(b, 'replace'); return; }
+        if (!Object.keys(cur.characters).length) { this.restoreFrom(b, 'replace'); return; }
         this.settingsOpen = false;
         this.restoreOffer = { b, file, merge: ST.applyBackup(cur, b, 'merge'), replace: b.kind === 'all' ? ST.applyBackup(cur, b, 'replace') : null };
       },
@@ -1207,7 +1249,7 @@
         if (!b || b.error) return;
         this.offerRestore(b, 'A newer save in this browser, read late');
       },
-      storeState() { return { characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }; },
+      storeState() { return { characters: this.savedCharacters(), trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }; },
       /** Restores a backup: mode 'merge' (added to what is here) or 'replace'. What was here is kept for Undo restore. */
       async restoreFrom(b, mode) {
         this.restoreOffer = null;
@@ -1221,15 +1263,14 @@
         this.flash('Restored ' + n + ' character' + (n === 1 ? '' : 's') + (b.savedAt ? ' from a backup of ' + new Date(b.savedAt).toLocaleDateString() : '') + '.'
           + (r.removed.length ? ' Removed: ' + r.removed.join(', ') + '.' : '') + (b.skipped ? ' ' + b.skipped + ' could not be read.' : '') + (this.beforeRestore ? ' Settings, Saving has Undo restore.' : ''));
         this.keepStorage();
-        await this.rebuildOld();   // built by an older version: built again from their files
+        await this.rebuildOld();   // built by an older version, or slim: built again from their files
       },
       /** The browser's characters, turn states, settings and portraits set at once (a restore, or its undo). */
       setStore(st) {
-        const trackers = Object.assign({}, st.trackers);
-        for (const [id, ch] of Object.entries(st.characters)) {
-          if (!trackers[id]) trackers[id] = Object.assign(O.freshTracker(ch), { hp: { current: ch.sheet.hp, temp: 0 } });
-        }
-        this.characters = st.characters;
+        const trackers = Object.assign({}, st.trackers), { characters, unbuilt } = ST.expandAll(st.characters, null);
+        for (const [id, ch] of Object.entries(characters)) if (!trackers[id]) trackers[id] = this.newTracker(ch);
+        this.characters = characters;
+        this.unbuilt = unbuilt;   // the caller builds these (rebuildOld)
         this.trackers = trackers;
         this.prefs = upgradePrefs(st.prefs);
         this.activeId = st.characters[st.activeId] ? st.activeId : (Object.keys(st.characters)[0] || null);
@@ -1242,6 +1283,7 @@
         if (!this.beforeRestore || !confirm('Put back the characters and settings this browser had before the restore?')) return;
         try { this.setStore(JSON.parse(this.beforeRestore)); } catch (e) { this.flash('Could not undo the restore: ' + e.message); return; }
         this.beforeRestore = false;
+        this.rebuildOld();
         this.flash('Back as it was before the restore.');
       },
       /** Ask the browser to keep this site's data when space runs low (Firefox asks the player). Done on an import. */
@@ -2796,7 +2838,7 @@
     }
   });
   // Mounted once the saved data is read from localStorage and IndexedDB (store.js), whichever is newer.
-  Promise.all([SAVER.load(), PORTRAIT_SAVER.load()])
-    .then(([store, portraits]) => { PRELOAD = { store, portraits }; }, () => {})
+  Promise.all([SAVER.load(), PORTRAIT_SAVER.load(), BUILDS.load()])
+    .then(([store, portraits, builds]) => { PRELOAD = { store, portraits, builds }; }, () => {})
     .then(() => app.mount('#app'));
 })();

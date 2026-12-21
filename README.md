@@ -34,6 +34,10 @@ Importing the same character again, from either kind of file, updates it and kee
   room), and the newer copy is read back. So a full local storage doesn't lose anything. On your first import the app
   asks the browser to keep the data rather than clear it when space runs low (Firefox asks you). Settings, **Saving &
   backups** says how much is kept, and whether it is kept for good (**Keep it** asks again).
+- **Room.** Each save holds the file a character came from and its turn state (5 to 45 KB), not its cards (some
+  130 KB), so local storage has room for a hundred characters or more. The cards are kept once, in IndexedDB. If the
+  browser clears those, the app builds them again from the file; should that fail (no connection), a note at the top
+  names the characters, still saved, with **Try again**.
 - **Backups.** **Export** saves a backup file (`bone-ledger-2026-12-21.json`): every character with its turn state
   and portrait, and your settings. **Import** brings one back, here or in another browser: **Add to this browser**
   (its characters join, or replace the ones of the same name; yours and your settings stay) or **Replace everything**

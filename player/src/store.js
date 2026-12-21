@@ -7,6 +7,12 @@
  * without IndexedDB (or with it blocked) keeps working as before. The first load after this change copies what
  * localStorage holds into IndexedDB.
  *
+ * What is kept of a character: its cards (some 130 KB) all come from the file it was imported from (5 to 45 KB), so a
+ * save holds the file and a few facts only: a slim character (slim). The cards go in a record of their own in
+ * IndexedDB (builds), written only when a character changes, so opening the page needs neither the rules data nor a
+ * rebuild. That record is only a copy to save time: with it gone, the app builds the characters again from their files.
+ * A character with no file kept, or built by an older version, is saved whole.
+ *
  * Backups: Export writes { app: 'bone-ledger-player', v: 2, kind: 'all' | 'character', savedAt (ISO), characters,
  * trackers, activeId, prefs, portraits }; a 'character' file has one character and no prefs. readBackup checks a file
  * (v 1 files, from before, had only characters and trackers) and applyBackup merges it into what the browser has, or
@@ -133,9 +139,104 @@
     };
   }
 
+  /* ---------- Slim characters, and their cards kept apart ---------- */
+  /** A short fingerprint of a text (cyrb53), to tell whether kept cards came from this very file. */
+  function hash(text) {
+    let a = 0xdeadbeef, b = 0x41c6ce57;
+    for (let i = 0; i < text.length; i++) {
+      const c = text.charCodeAt(i);
+      a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677);
+    }
+    a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+  }
+  const hasFile = (ch) => isObj(ch.source) && (isObj(ch.source.json) || Array.isArray(ch.source.pdf));
+  /** A saved character without its cards. */
+  const isSlim = (ch) => isObj(ch) && typeof ch.slim === 'string' && typeof ch.id === 'string' && typeof ch.name === 'string' && hasFile(ch);
+  /* The fingerprint of each source, worked out once: a source is never changed in place, only replaced (a class picked,
+   * a pet added). */
+  const prints = new WeakMap();
+  /** What a character's cards were built from: its file, picks and pets, and the version of character.js. */
+  function stampOf(ch) {
+    let p = prints.get(ch.source);
+    if (!p) prints.set(ch.source, p = hash(JSON.stringify(ch.source)));
+    return p + ':' + ch.built;
+  }
+  /** Whether a character can be saved slim: its file is kept and this version (build: C.BUILD) built it, so building it
+   * again gives the same one. One an older version built is still here because it couldn't be built again: kept whole. */
+  const canSlim = (ch, build) => isObj(ch) && !ch.slim && hasFile(ch) && ch.built === build;
+  /** The character as saved: slim when it can be, else as it is. No `built`, so a page from before slim saves, still in
+   * some browser's cache, takes it for an old one and builds it again. */
+  function slim(ch, build) {
+    if (!canSlim(ch, build)) return ch;
+    const out = { id: ch.id, name: ch.name, level: ch.level, className: ch.className, importedAt: ch.importedAt, source: ch.source, slim: stampOf(ch) };
+    if (ch.demo) out.demo = true;
+    return out;
+  }
+  function slimAll(characters, build) {
+    const out = {};
+    for (const [id, ch] of Object.entries(characters || {})) out[id] = slim(ch, build);
+    return out;
+  }
+  /** What is the player's rather than built, put back on a built character: when it was imported, its file. */
+  function keepOwn(built, ch) {
+    const out = Object.assign({}, built, { importedAt: ch.importedAt, source: ch.source });
+    if (ch.demo) out.demo = true;
+    return out;
+  }
+  /** Saved characters with their cards put back from kept ones: { characters, unbuilt }. unbuilt: the slim ones with no
+   * cards kept (or cards from another file), for the app to build again. */
+  function expandAll(saved, kept) {
+    const characters = {}, unbuilt = {};
+    for (const [id, ch] of Object.entries(isObj(saved) ? saved : {})) {
+      if (!isSlim(ch)) { characters[id] = ch; continue; }
+      const k = isObj(kept) ? kept[id] : null;
+      if (isObj(k) && k.stamp === ch.slim && looksBuilt(id, k.ch)) characters[id] = keepOwn(k.ch, ch);
+      else unbuilt[id] = ch;
+    }
+    return { characters, unbuilt };
+  }
+  /** The kept cards, one record under `key` in IndexedDB (kv, or null):
+   *   load(): { id: { stamp, ch } }, or {} when there are none or it is slow.
+   *   save(characters, build): writes those of the characters saved slim, when any changed since the last write.
+   *   ok(): whether they are being kept. When not, the app saves its characters whole while there is room.
+   *   idle(): resolves once they are written. */
+  function builds(key, kv, opts) {
+    const wait = (opts && opts.openWait) || OPEN_WAIT;
+    const sv = saver(key, null, kv);
+    let last = null;
+    return {
+      async load() {
+        if (!kv) return {};
+        let timer = null, text = null;
+        try {
+          text = await Promise.race([Promise.resolve().then(() => kv.get(key)), new Promise((resolve) => { timer = setTimeout(() => resolve(null), wait); })]);
+        } catch (e) { text = null; }
+        clearTimeout(timer);
+        const rec = parse(text), kept = rec && isObj(rec.builds) ? rec.builds : {};
+        if (rec) last = signature(Object.entries(kept).map(([id, k]) => [id, k && k.stamp]));
+        return kept;
+      },
+      save(characters, build) {
+        if (!kv) return;
+        const mine = Object.entries(characters || {}).filter(([, ch]) => canSlim(ch, build)).map(([id, ch]) => [id, stampOf(ch), ch]);
+        const now = signature(mine);
+        if (now === last && sv.state().kv) return;
+        last = now;
+        const out = {};
+        for (const [id, stamp, ch] of mine) out[id] = { stamp, ch: Object.assign({}, ch, { source: undefined }) };
+        sv.save({ builds: out });
+      },
+      ok: () => sv.state().kv,
+      idle: () => sv.idle()
+    };
+  }
+  const signature = (list) => list.map(([id, stamp]) => id + '=' + stamp).sort().join('\n');
+
   /* ---------- Saving a moment later ---------- */
   /** Runs fn once, ms after the first call() since it last ran, however many calls come in between: a slider dragged or
-   * a run of clicks makes one save, not one each (a save writes every character, a few hundred KB). flush() runs a
+   * a run of clicks makes one save, not one each (a save writes every character). flush() runs a
    * waiting one now (the page calls it as it is hidden or closed, so nothing is lost). timers: { set, clear } for tests. */
   function later(fn, ms, timers) {
     const set = (timers && timers.set) || setTimeout, clear = (timers && timers.clear) || clearTimeout;
@@ -182,7 +283,7 @@
     const characters = {}, trackers = {}, portraits = {};
     let skipped = 0;
     for (const [id, ch] of Object.entries(isObj(json.characters) ? json.characters : {})) {
-      if (!looksBuilt(id, ch)) { skipped++; continue; }
+      if (!looksBuilt(id, ch) && !(isSlim(ch) && ch.id === id)) { skipped++; continue; }
       characters[id] = ch;
       const tr = isObj(json.trackers) ? json.trackers[id] : null;
       if (isObj(tr) && isObj(tr.turn)) trackers[id] = tr;
@@ -235,5 +336,5 @@
     return bytes >= 1048576 ? (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
   }
 
-  return { APP, VERSION, BACKUP_DAYS, newer, idbKv, saver, later, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
+  return { APP, VERSION, BACKUP_DAYS, newer, idbKv, saver, later, isSlim, slim, slimAll, keepOwn, expandAll, builds, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
 });
