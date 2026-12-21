@@ -206,7 +206,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   every character can Draw / Stow / Drop one; `handOption` names its steps ("Draw an object").
 - Saving (`player/src/store.js`, `BLStore`, tested in store.test.js): `saver(key, ls, kv)` writes each save to
   localStorage and (queued) to IndexedDB (`idbKv('bone-ledger')`, store 'kv', JSON text), records carry `savedAt`, and
-  `load()` takes the newer (localStorage on a tie) and copies a localStorage-only record over. app.js mounts once
+  `load()` takes the newer (localStorage on a tie) and copies a localStorage-only record over. IndexedDB slower than
+  OPEN_WAIT: its writes are held until the read is in, and a newer record there comes from `late()` (also kept as
+  `<key>.late`); app `offerLate` puts it through offerRestore. app.js mounts once
   `SAVER.load()` and `PORTRAIT_SAVER.load()` are read (`PRELOAD`; data() reads it via readStore/readPortraits).
   `save()` waits SAVE_WAIT (ST.later; flushed on pagehide and a hidden tab) and calls `saveNow()`, which shows storeError only when neither took it. Backups: `makeBackup` / `readBackup` / `applyBackup`
   ('merge' | 'replace'); app `exportBackup(only)`, importFile sends `app: 'bone-ledger-player'` files to

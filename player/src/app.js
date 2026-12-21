@@ -841,6 +841,8 @@
         if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null;
         this.cardMenu = null;
       };
+      // IndexedDB too slow to be read before the page opened, and newer than what it opened with: offered as a restore.
+      SAVER.late().then((rec) => { if (rec) this.offerLate(rec); });
       // A save waiting (save()) is written before the tab goes: hidden first on a phone, closed or reloaded on a desktop.
       window.addEventListener('pagehide', () => this.flushSave());
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.flushSave(); });
@@ -1192,6 +1194,14 @@
         if (!Object.keys(this.characters).length) { this.restoreFrom(b, 'replace'); return; }
         this.settingsOpen = false;
         this.restoreOffer = { b, file, merge: ST.applyBackup(cur, b, 'merge'), replace: b.kind === 'all' ? ST.applyBackup(cur, b, 'replace') : null };
+      },
+      /** A newer save that IndexedDB gave up only after the page had opened (SAVER.late()): offered like a backup file
+       * (straight in when the page opened with no characters). It is kept in IndexedDB under `<store>.late` as well. */
+      offerLate(rec) {
+        const b = ST.readBackup({ app: ST.APP, v: ST.VERSION, kind: 'all', savedAt: new Date(Number(rec.savedAt) || Date.now()).toISOString(),
+          characters: rec.characters, trackers: rec.trackers, activeId: rec.activeId, prefs: rec.prefs, portraits: this.portraits });   // portraits are saved apart: keep this page's
+        if (!b || b.error) return;
+        this.offerRestore(b, 'A newer save in this browser, read late');
       },
       storeState() { return { characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }; },
       /** Restores a backup: mode 'merge' (added to what is here) or 'replace'. What was here is kept for Undo restore. */

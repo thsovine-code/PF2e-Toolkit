@@ -760,6 +760,16 @@ test('giving an action back gives back its attack too', () => {
   assert.strictEqual(O.giveBackAction(none, sw), none);
 });
 
+test('a new turn on a tracker with no states (an odd old save) gives it some, shield down and no Aid ready', () => {
+  const sw = character('swashbuckler');
+  const tr = O.freshTracker(sw);
+  delete tr.states;
+  const n = O.newTurn(tr, sw).tracker;
+  assert.deepStrictEqual([n.states.shieldRaised, n.states.aidReady], [false, false]);
+  const kept = O.newTurn(Object.assign(O.freshTracker(sw), { states: { panache: true, shieldRaised: true, aidReady: true } }), sw).tracker.states;
+  assert.deepStrictEqual(kept, { panache: true, shieldRaised: false, aidReady: false }, 'the others stay');
+});
+
 test('a pip given back skips free actions and reactions, and takes a 2-action activity a piece at a time', () => {
   const base = character('swashbuckler');
   const strike = opt(base, 'Bastard Sword');

@@ -1573,12 +1573,12 @@
     tr.turn = freshTurn();
     tr.extras = supportOff(tr.extras);                // a companion's Support lasts until the start of your next turn
     delete tr.readied;                                // a readied action not used by now is lost
-    if (tr.states) tr.states.aidReady = false;        // and so is a preparation to Aid
+    // A preparation to Aid is lost too, and a raised shield comes down (a tracker without states gets them here).
+    tr.states = Object.assign({}, tr.states, { aidReady: false, shieldRaised: false });
     const t = tick(tr.conditions, 'start');
     tr.conditions = t.conditions;
     notes.push(...t.notes);
     tickTargets(tr, 'start', notes);
-    tr.states.shieldRaised = false;
     tr.uses = resetUses(tr.uses, character, 'turn');
     tr.round = (tr.round || 1) + 1;
     const pool = actionPool(tr.conditions);

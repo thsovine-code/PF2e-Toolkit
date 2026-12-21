@@ -75,12 +75,16 @@
    *   save(record): writes { ...record, savedAt } to both; returns { ok, ls, kv, error } as far as is known now
    *     (ok: kept somewhere: localStorage took it, or IndexedDB is there and hasn't failed).
    *   idle(): resolves once IndexedDB has every save made so far (for tests, and before reading it back).
-   *   state(): { ls: last localStorage write worked, kv: IndexedDB in use, kvError }. */
+   *   late(): resolves to IndexedDB's record when it was too slow for load() and turned out newer than what load()
+   *     gave (localStorage had run out of room, say), else null. That record is also copied to `<key>.late`.
+   *   state(): { ls: last localStorage write worked, kv: IndexedDB in use, kvError }.
+   * While a slow IndexedDB is still being read, saves go to localStorage only: written to IndexedDB then, they could
+   * put an older record over a newer one before anyone saw it. They follow once the read is in. */
   function saver(key, ls, kv, opts) {
     const wait = (opts && opts.openWait) || OPEN_WAIT;
-    let lsOk = true, kvError = null, pending = null, writing = null;
+    let lsOk = true, kvError = null, pending = null, writing = null, holding = false, lateRead = null;
     const flush = () => {
-      if (writing || pending === null) return writing;
+      if (holding || writing || pending === null) return writing;
       const text = pending;
       pending = null;
       writing = kv.put(key, text).then(() => { kvError = null; }, (e) => { kvError = e || new Error('IndexedDB failed'); })
@@ -91,16 +95,29 @@
       async load() {
         let lsText = null;
         try { lsText = ls ? ls.getItem(key) : null; } catch (e) { lsText = null; }
-        let kvText = null;
+        let kvText = null, slow = false;
         if (kv) {
+          let timer = null;
+          const get = Promise.resolve().then(() => kv.get(key));
           try {
-            kvText = await Promise.race([kv.get(key), new Promise((resolve, reject) => setTimeout(() => reject(new Error('IndexedDB is slow to open')), wait))]);
-          } catch (e) { kvError = e; kvText = null; }
+            kvText = await Promise.race([get, new Promise((resolve, reject) => { timer = setTimeout(() => { slow = true; reject(new Error('IndexedDB is slow to open')); }, wait); })]);
+          } catch (e) { kvText = null; if (!slow) kvError = e; }
+          clearTimeout(timer);
+          if (slow) {
+            holding = true;
+            lateRead = get.then((text) => {
+              const rec = parse(text), had = parse(lsText);
+              if (!rec || !((Number(rec.savedAt) || 0) > (Number(had && had.savedAt) || 0))) return null;
+              return kv.put(key + '.late', text).then(() => rec, () => rec);
+            }, (e) => { kvError = e; return null; })
+              .then((rec) => { holding = false; flush(); return rec; });
+          }
         }
         const fromLs = parse(lsText), fromKv = parse(kvText);
-        if (kv && !kvError && fromLs && !fromKv) { pending = lsText; flush(); }   // the first time: copy it over
+        if (kv && !kvError && !slow && fromLs && !fromKv) { pending = lsText; flush(); }   // the first time: copy it over
         return newer(fromLs, fromKv);
       },
+      late() { return lateRead || Promise.resolve(null); },
       save(record) {
         const text = JSON.stringify(Object.assign({}, record, { savedAt: Date.now() }));
         let error = null;
@@ -111,7 +128,7 @@
         const kvUp = !!kv && !kvError;
         return { ok: lsOk || kvUp, ls: lsOk, kv: kvUp, error: lsOk || kvUp ? null : (error || kvError) };
       },
-      idle() { return Promise.resolve(flush()).then(() => (pending !== null ? flush() : undefined)); },
+      idle() { return Promise.resolve(lateRead).then(() => flush()).then(() => (pending !== null ? flush() : undefined)); },
       state() { return { ls: lsOk, kv: !!kv && !kvError, kvError }; }
     };
   }

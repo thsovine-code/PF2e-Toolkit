@@ -67,6 +67,39 @@ test('store: saves made while IndexedDB is writing end with the last one there',
   assert.strictEqual(JSON.parse(kv.m.get('k')).n, 5);
 });
 
+test('store: a slow IndexedDB is never written over before it is read; a newer copy there comes back from late()', async () => {
+  // localStorage ran out of room earlier, so it holds an older record than IndexedDB
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const kv = fakeKv(), ls = fakeLs();
+  ls.m.set('k', JSON.stringify({ who: 'old', savedAt: 5 }));
+  kv.m.set('k', JSON.stringify({ who: 'new', savedAt: 9 }));
+  const slowKv = Object.assign({}, kv, { get: async (k) => { await gate; return kv.m.get(k); } });
+  const sv = ST.saver('k', ls, slowKv, { openWait: 10 });
+  assert.strictEqual((await sv.load()).who, 'old', 'too slow: localStorage\'s for now');
+  assert.strictEqual(sv.save({ who: 'edit' }).ok, true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.strictEqual(JSON.parse(kv.m.get('k')).who, 'new', 'nothing written over it while it is unread');
+  assert.strictEqual(JSON.parse(ls.m.get('k')).who, 'edit', 'localStorage still saves');
+  release();
+  const late = await sv.late();
+  assert.strictEqual(late.who, 'new', 'the newer copy is handed back');
+  assert.strictEqual(JSON.parse(kv.m.get('k.late')).who, 'new', 'and kept aside');
+  await sv.idle();
+  assert.strictEqual(JSON.parse(kv.m.get('k')).who, 'edit', 'then the held save goes in');
+
+  // slow but older (or the same): nothing to offer
+  const kv2 = fakeKv(), ls2 = fakeLs();
+  ls2.m.set('k', JSON.stringify({ who: 'ls', savedAt: 9 }));
+  kv2.m.set('k', JSON.stringify({ who: 'kv', savedAt: 9 }));
+  const sv2 = ST.saver('k', ls2, Object.assign({}, kv2, { get: (k) => new Promise((r) => setTimeout(() => r(kv2.m.get(k)), 30)) }), { openWait: 5 });
+  await sv2.load();
+  assert.strictEqual(await sv2.late(), null);
+  assert.strictEqual(kv2.m.has('k.late'), false);
+  // quick: late() is null at once
+  assert.strictEqual(await ST.saver('k', fakeLs(), fakeKv()).late(), null);
+});
+
 test('store: a run of saves makes one, and flush makes a waiting one now', () => {
   const waiting = [];
   const timers = { set: (fn) => { waiting.push(fn); return waiting.length; }, clear: (id) => { waiting[id - 1] = null; } };
