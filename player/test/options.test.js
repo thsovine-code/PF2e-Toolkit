@@ -760,6 +760,30 @@ test('giving an action back gives back its attack too', () => {
   assert.strictEqual(O.giveBackAction(none, sw), none);
 });
 
+test('turns the GM Aid starts: once a round, and a new encounter\'s first turn whatever its round number', () => {
+  const T = O.turnStart;
+  // someone else's turn, or none
+  assert.deepStrictEqual(T({ state: 'other', round: 2, turnRound: 1 }), { saw: true });
+  assert.deepStrictEqual(T({ state: 'next', round: 2, turnRound: 1 }), { saw: true });
+  assert.strictEqual(T({ state: null, round: null, turnRound: 3 }), null, 'not over (the link is down, say): nothing changes');
+  // your turn in a new round: every action back; the same round again (a reload): nothing
+  assert.deepStrictEqual(T({ state: 'mine', round: 2, turnRound: 1 }), { start: 2 });
+  assert.strictEqual(T({ state: 'mine', round: 2, turnRound: 2, sawOther: true }), null);
+  // the encounter ends: turnRound goes to 0, and the next one's round 1 starts even after a round-1 encounter
+  assert.deepStrictEqual(T({ over: true, turnRound: 1 }), { reset: true });
+  assert.strictEqual(T({ over: true, turnRound: 0 }), null, 'once');
+  assert.strictEqual(T({ over: true }), null, 'never in a GM Aid encounter: nothing to reset');
+  assert.deepStrictEqual(T({ state: 'mine', round: 1, turnRound: 0 }), { start: 1 });
+  // End encounter pressed in an older version left null: the next turn starts
+  assert.deepStrictEqual(T({ state: 'mine', round: 1, turnRound: null }), { start: 1 });
+  // never seen a round (the GM Aid just updated, perhaps mid-turn): only an ended turn starts
+  assert.deepStrictEqual(T({ state: 'mine', round: 3 }), { mark: 3 });
+  assert.deepStrictEqual(T({ state: 'mine', round: 3, ended: true }), { start: 3 });
+  // no round (an older GM Aid): your turn starts once you ended the last or saw another's
+  assert.deepStrictEqual(T({ state: 'mine', round: null, sawOther: true }), { start: null });
+  assert.strictEqual(T({ state: 'mine', round: null }), null);
+});
+
 test('a new turn on a tracker with no states (an odd old save) gives it some, shield down and no Aid ready', () => {
   const sw = character('swashbuckler');
   const tr = O.freshTracker(sw);

@@ -424,7 +424,11 @@
       /** The GM Aid's round, off your token (bridge 18), or null: no live encounter, or an older GM Aid. */
       roomRound() { return this.turn.state && this.myToken ? OB.roundOf(this.myToken) : null; },
       /** Watched: a change of whose turn it is (or of the round) may start yours. */
-      turnKey() { return (this.turn.state || '') + ':' + (this.roomRound === null ? '' : this.roomRound) + ':' + (this.activeId || ''); },
+      turnKey() { return (this.turn.state || '') + ':' + (this.roomRound === null ? '' : this.roomRound) + ':' + (this.activeId || '') + (this.encounterOver ? ':over' : ''); },
+      /** The GM Aid has no encounter running: linked, your token in the room, no turn order and no round on it. */
+      encounterOver() {
+        return !this.turn.state && this.linkStatus.level === 'ok' && !!this.room && !!this.myToken && !this.turn.current && OB.roundOf(this.myToken) === null;
+      },
       /** Your actions are spent and nothing planned is left to do: End turn lights up. */
       turnDone() { return !!this.tracker && !this.tracker.turn.ended && this.actionsLeft <= 0 && !this.plan.some((p) => !p.done); },
       /** Someone else's turn (or yours is next): reactions are what you can use, so they go first and stand out. */
@@ -1773,20 +1777,18 @@
        * makes frightened drop, and "until your turn ends" effects stop, before the others act. */
       /** Starts your turn when Owlbear says it is yours. With the GM Aid's round on your token: once for each round
        * (tracker.turnRound). Without it (an older GM Aid, no live encounter): when you ended your last turn, or someone
-       * else's turn was seen since; so reloading the page in the middle of your turn doesn't start it again. */
+       * else's turn was seen since; so reloading the page in the middle of your turn doesn't start it again. Between
+       * encounters turnRound is 0, so the next encounter's first turn starts whatever its round (O.turnStart). */
       autoTurn() {
         if (!this.tracker || !this.character) return;
-        const state = this.turn.state, r = this.roomRound;
-        if (state === 'other' || state === 'next') { this._sawOther = true; return; }
-        if (state !== 'mine') return;
-        const seen = this.tracker.turn.ended || this._sawOther;
-        this._sawOther = false;
-        if (r !== null) {
-          if (this.tracker.turnRound === r) return;
-          // the first round seen (a GM Aid just updated): only a turn that had ended starts
-          if (!Number.isInteger(this.tracker.turnRound) && !seen) { this.writeTracker(Object.assign({}, this.tracker, { turnRound: r, round: r })); return; }
-          this.newTurn(r);
-        } else if (seen) this.newTurn();
+        const d = O.turnStart({ state: this.turn.state, round: this.roomRound, turnRound: this.tracker.turnRound,
+          ended: this.tracker.turn.ended, sawOther: this._sawOther, over: this.encounterOver });
+        if (this.turn.state === 'mine') this._sawOther = false;
+        if (!d) return;
+        if (d.saw) this._sawOther = true;
+        else if (d.reset) this.writeTracker(Object.assign({}, this.tracker, { turnRound: 0 }));
+        else if (d.mark) this.writeTracker(Object.assign({}, this.tracker, { turnRound: d.mark, round: d.mark }));
+        else if ('start' in d) this.newTurn(d.start === null ? undefined : d.start);
       },
       /** With no turn order of Owlbear's to go by, using something after End turn starts your next turn first. */
       startIfEnded(o) {
@@ -1849,7 +1851,7 @@
         this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (this.notes.length ? ' · ' + this.notes.join(' ') : ''), divider: true });
         this.recoveryCheck();
       },
-      endEncounter() { this.notes = []; this.setTracker(Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: null })); this.addLog({ title: 'Encounter over', divider: true }); },
+      endEncounter() { this.notes = []; this.setTracker(Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: 0 })); this.addLog({ title: 'Encounter over', divider: true }); },
       newDay() {
         const tr = O.newDay(this.tracker);
         // A night's rest and full HP: up from 0 if you were down, and wounded ends.

@@ -102,7 +102,8 @@ test('relay: a full channel lets a newcomer in in place of a stale connection, a
   const links = [];
   t.after(() => links.forEach((l) => l.close()));
   for (let i = 0; i < rules.MAX_PEERS; i++) links.push(LK.connect({ relay: 'ws://127.0.0.1:' + relay.port, code: CODE, role: i ? 'ledger' : 'owlbear' }));
-  await until(() => relay.peers(CODE).length === rules.MAX_PEERS && links.every((l) => l.status().state === 'open'));
+  // each link pings as it opens: wait for those, or a late one would make the sleeper below look awake again
+  await until(() => relay.peers(CODE).length === rules.MAX_PEERS && relay.peers(CODE).every((p) => p.lastPing > 0));
   // one ledger went to sleep long ago
   const sleeper = relay.peers(CODE).find((p) => p.role === 'ledger');
   sleeper.lastPing = Date.now() - rules.STALE_MS - 1000;

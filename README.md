@@ -549,7 +549,8 @@ Each spell card says what it draws on:
   counted, before the others act. It lights up (gold) once every action is spent and nothing planned is left.
 - **Your next turn starts by itself:** actions and reaction back, shield lowered, stunned paid off, and timers that
   run "until your next turn starts" or in rounds counted. Linked to Owlbear, it starts when the turn order reaches
-  your token, once a round: the GM Aid puts its round on your token, and the turn bar shows that round. Without a
+  your token, once a round: the GM Aid puts its round on your token, and the turn bar shows that round. A new
+  encounter's first turn always starts, even when its round number matches the last turn you had. Without a
   turn order, it starts the first time you use a card (not a reaction) after End turn. If you skip End turn, it is
   done for you when the next turn starts.
 - **End encounter:** per-minute uses come back; panache, rage and timed conditions end.

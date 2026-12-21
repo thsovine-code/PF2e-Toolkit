@@ -83,6 +83,28 @@
     return (conds || []).map((c) => { if (c.key !== key) return c; const n = Object.assign({}, c); if (until) n.until = Object.assign({}, until); else delete n.until; return n; });
   }
   const isMyTurn = (tracker) => !(tracker && tracker.turn && tracker.turn.ended);
+
+  /** What the app does when Owlbear's turn order (run by the GM Aid) changes. at: { state ('mine' | 'next' | 'other' |
+   * null), round (the GM Aid's round on your token, or null), turnRound (the round your last turn started in:
+   * undefined if no round was ever seen, 0 between encounters), ended (you pressed End turn), sawOther (someone
+   * else's turn was seen since), over (linked, and the GM Aid has no encounter running: no turn order, no round) }.
+   * Returns null, { saw: true }, { start: round | null } (a new turn: every action back), { mark: round } (only
+   * remember the round) or { reset: true } (turnRound to 0, so the next encounter's first turn starts whatever its
+   * round number; a round 1 matching the last encounter's round 1 used to be taken for a turn already started). */
+  function turnStart(at) {
+    const a = at || {}, r = Number.isInteger(a.round) ? a.round : null;
+    if (a.over) return Number.isInteger(a.turnRound) && a.turnRound !== 0 ? { reset: true } : null;
+    if (a.state === 'other' || a.state === 'next') return { saw: true };
+    if (a.state !== 'mine') return null;
+    const seen = !!(a.ended || a.sawOther);
+    if (r !== null) {
+      if (a.turnRound === r) return null;            // this round's turn has started already (a reload, the order redrawn)
+      // The first round ever seen (the GM Aid just updated, mid-turn perhaps): only a turn that had ended starts.
+      if (a.turnRound === undefined && !seen) return { mark: r };
+      return { start: r };
+    }
+    return seen ? { start: null } : null;
+  }
   /* One of the character's turns starting or ending: timers that run out end their condition. One that something else
    * still brings (prone's off-guard) only loses its timer. Returns { conditions, notes }. */
   function tick(conds, at) {
@@ -1831,7 +1853,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

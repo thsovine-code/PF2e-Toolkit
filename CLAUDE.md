@@ -287,7 +287,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `newTurn` calls `endTurn` first when the turn hasn't ended. The page has no New turn button: app.js `autoTurn`
   (watching `turnKey`) starts it when `turn.state` becomes 'mine', once per GM Aid round (`roomRound` =
   `OB.roundOf(myToken)`, the bridge-18 `com.pf2e-gm-aid/turn` metadata; `tracker.turnRound` remembers it; the first
-  round seen only starts an ended turn), or without a round after End turn or after seeing another's turn
+  round ever seen (turnRound undefined) only starts an ended turn; `encounterOver` (no turn order, no round on your
+  token, linked) and End encounter set turnRound 0, so a new encounter's round 1 always starts; the decision is
+  `O.turnStart`, tested), or without a round after End turn or after seeing another's turn
   (`_sawOther`). Not in a turn order: `act` calls `startIfEnded` before a non-reaction card. `turnDone` lights End turn. `isMyTurn(tracker)` is `!turn.ended`, and
   `untilFor(choice, inTurn)` uses it: "end of your next turn" is `left: 2` in your turn and 1 outside it.
   `removeCondition` keeps an auto (brought) condition that has a timer. When a timer runs out while something still
