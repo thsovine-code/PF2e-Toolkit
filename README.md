@@ -29,8 +29,19 @@ data from `shared/data` next to it.
 **Getting a character in.** **Import** takes a Pathbuilder 2e export: the JSON (in Pathbuilder: Menu, Export JSON) or
 the PDF stat block. Or pick a demo on the start page. **Pathbuilder 2e ↗** at the top opens Pathbuilder in a new tab.
 Characters and their turn state are saved in the browser and are there next time.
-Importing the same character again, from either kind of file, updates it and keeps its turn state. **Export** saves
-every character to a file.
+Importing the same character again, from either kind of file, updates it and keeps its turn state.
+- **Saving.** Each change is kept in the browser twice, in its local storage and its IndexedDB (which has far more
+  room), and the newer copy is read back. So a full local storage doesn't lose anything. On your first import the app
+  asks the browser to keep the data rather than clear it when space runs low (Firefox asks you). Settings, **Saving &
+  backups** says how much is kept, and whether it is kept for good (**Keep it** asks again).
+- **Backups.** **Export** saves a backup file (`bone-ledger-2026-12-21.json`): every character with its turn state
+  and portrait, and your settings. **Import** brings one back, here or in another browser: **Add to this browser**
+  (its characters join, or replace the ones of the same name; yours and your settings stay) or **Replace everything**
+  (the browser becomes the backup). **Undo restore** in Settings puts back what was there, until you reload. With no
+  characters yet, a backup goes straight in. Settings, Saving & backups also exports the character on screen alone
+  (no settings), to move one character. Older Export files (from before) restore too.
+- **Reminder.** With characters of your own (not the demos), a dot on Export says it's been two weeks since the last
+  backup, or there's never been one.
 - **After an update:** the file a character came from is kept with it, so when a new version of the app builds
   characters differently, saved ones are built again by themselves.
 - **Older imports:** characters imported before the file was kept show a note at the top asking you to import them

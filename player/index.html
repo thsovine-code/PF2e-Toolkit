@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=0a7589b0">
+<link rel="stylesheet" href="src/styles.css?v=666eed32">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -28,7 +28,8 @@
       <!-- Pathbuilder 2e, where characters are made and exported (demos load from the start page) -->
       <a class="pb-link" href="https://pathbuilder2e.com/" target="_blank" rel="noopener noreferrer" title="Open Pathbuilder 2e in a new tab">Pathbuilder 2e &#8599;</a>
       <label class="btn gold" :class="{ busy }">{{ busy ? 'Loading...' : 'Import' }}<input type="file" accept=".json,application/json,.pdf" @change="importFile" hidden></label>
-      <button class="btn" v-if="characterList.length" @click="exportAll" title="Save every character and its state to a file">Export</button>
+      <button class="btn export-btn" v-if="characterList.length" @click="exportAll" :class="{ due: backupInfo.due }"
+        :title="'Save every character, its turn state and portrait, and your settings to a backup file that Import brings back. ' + backupText + (backupInfo.due ? ': time for a new one.' : '.')">Export<i class="due-dot" v-if="backupInfo.due" aria-hidden="true"></i></button>
       <button class="btn ghost" v-if="character" @click="removeCharacter" title="Remove this character from this browser">&times;</button>
       <button class="link-chip" v-if="linkCode" :class="linkStatus.level" @click.stop="settingsOpen = true" :title="linkStatus.text">&#9679; Owlbear</button>
       <!-- My turn only: in Owlbear's turn order, only your turn's rolls (and reactions, saves, flat checks) go to Dice+ -->
@@ -96,6 +97,32 @@
                       </button>
                     </div>
                   </div>
+                  <template v-if="p.key === 'saving'">
+                    <p class="opt-hint set-note">Your characters, their turn state and your settings are kept in this browser, on this device{{ storeInfo.kv ? ' (in its IndexedDB and local storage)' : ' (in its local storage)' }}<span v-if="storeSize">: {{ storeSize }} in all</span>. Another browser or device has its own: move them with a backup.</p>
+                    <div class="opt">
+                      <span class="opt-text"><span class="opt-label">Kept for good</span>
+                        <span class="opt-hint" v-if="storeInfo.persisted">Yes: the browser won't clear it to make room. Clearing site data, or private windows, still do.</span>
+                        <span class="opt-hint" v-else-if="storeInfo.persisted === false">Not yet: the browser may clear it when space runs low, or after weeks without a visit. Ask it to keep it (Firefox asks you).</span>
+                        <span class="opt-hint" v-else>This browser doesn't say.</span></span>
+                      <button class="btn small" v-if="storeInfo.persisted === false" @click="keepStorage">Keep it</button>
+                    </div>
+                    <div class="opt">
+                      <span class="opt-text"><span class="opt-label">Back up</span>
+                        <span class="opt-hint" :class="{ due: backupInfo.due }">{{ backupText }}. A backup file has every character, its turn state and portrait, and your settings; Import brings it back here or in another browser.</span></span>
+                      <span class="portrait-btns">
+                        <button class="btn small" :class="{ gold: backupInfo.due }" v-if="characterList.length" @click="exportBackup(null)">Back up everything</button>
+                        <button class="btn small ghost" v-if="character" @click="exportBackup(activeId)" :title="'Only ' + character.name + ', to move to another browser or share; no settings'">{{ character.name }} only</button>
+                      </span>
+                    </div>
+                    <div class="opt">
+                      <span class="opt-text"><span class="opt-label">Restore</span><span class="opt-hint">Pick a backup file (Import takes them too). You can add its characters, or replace everything here.</span></span>
+                      <span class="portrait-btns">
+                        <label class="btn small">Restore a backup<input type="file" accept=".json,application/json" @change="importFile" hidden></label>
+                        <button class="btn small ghost" v-if="beforeRestore" @click="undoRestore">Undo restore</button>
+                      </span>
+                    </div>
+                    <p class="store-error" v-if="storeError">{{ storeError }}</p>
+                  </template>
                   <template v-if="p.key === 'owlbear'">
                     <template v-if="linkCode">
                       <p class="link-status" :class="linkStatus.level">{{ linkStatus.text }}</p>
@@ -153,6 +180,24 @@
   </header>
 
   <p class="store-error" v-if="storeError">{{ storeError }}</p>
+  <!-- A backup file from Import, while the browser already has characters: add its characters, or replace everything. -->
+  <div class="restore-veil" v-if="restoreOffer" @click.self="restoreOffer = null">
+    <div class="restore-box" role="dialog" aria-modal="true" aria-labelledby="restore-title">
+      <h3 id="restore-title">Restore a backup</h3>
+      <p class="restore-from">{{ restoreOffer.file }}<span v-if="restoreOffer.b.savedAt"> &middot; saved {{ new Date(restoreOffer.b.savedAt).toLocaleString() }}</span>
+        <span v-if="restoreOffer.b.skipped"> &middot; {{ restoreOffer.b.skipped }} character{{ restoreOffer.b.skipped === 1 ? '' : 's' }} could not be read</span></p>
+      <p>It has <b>{{ restoreOffer.b.names.join(', ') }}</b><span v-if="restoreOffer.b.kind === 'all'">, with turn states, portraits and settings</span><span v-else>, with its turn state and portrait</span>.</p>
+      <div class="restore-choice">
+        <button class="btn gold" @click="restoreFrom(restoreOffer.b, 'merge')">Add to this browser</button>
+        <span class="opt-hint"><template v-if="restoreOffer.merge.added.length">Adds {{ restoreOffer.merge.added.join(', ') }}. </template><template v-if="restoreOffer.merge.updated.length">Replaces {{ restoreOffer.merge.updated.join(', ') }} with the backup's. </template>Your other characters and your settings stay.</span>
+      </div>
+      <div class="restore-choice" v-if="restoreOffer.replace">
+        <button class="btn" @click="restoreFrom(restoreOffer.b, 'replace')">Replace everything</button>
+        <span class="opt-hint">This browser ends up exactly as the backup<template v-if="restoreOffer.replace.removed.length">: <b>{{ restoreOffer.replace.removed.join(', ') }}</b> {{ restoreOffer.replace.removed.length === 1 ? 'goes' : 'go' }}</template>. Undo restore puts it back until you reload.</span>
+      </div>
+      <div class="restore-foot"><button class="btn ghost" @click="restoreOffer = null">Cancel</button></div>
+    </div>
+  </div>
   <p class="store-error stale" v-if="staleNames.length">Imported with an older version: {{ staleNames.join(', ') }}. Import {{ staleNames.length === 1 ? 'its' : 'their' }} Pathbuilder file again (or load the demo again) to get what was added since (weapon groups for critical specialization, class DC, Assurance). Your turn state stays.</p>
 
   <!-- class choices the Pathbuilder file doesn't name (a PDF that says only "Hybrid Study"): picked once, kept -->
@@ -1034,7 +1079,8 @@
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=e0f3b369"></script>
+<script src="src/store.js?v=35839e8a"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=c5fd2afb"></script>
+<script src="src/app.js?v=2bcf3f10"></script>
 </body>
 </html>

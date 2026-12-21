@@ -1159,3 +1159,16 @@ header.top { z-index: 30; }
 .btn.end-turn.gold { animation: end-turn-glow 1.8s ease-in-out infinite; }
 @keyframes end-turn-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 0%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 35%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .btn.end-turn.gold { animation: none; } }
+
+/* Saving: the reminder dot on Export, and the restore dialog. */
+.export-btn { position: relative; }
+.export-btn .due-dot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.opt-hint.due { color: var(--amber); }
+.restore-veil { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }
+.restore-box { width: min(520px, 92vw); display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border: 1px solid var(--surface-line); border-top: 3px solid var(--gold); border-radius: 8px; background: var(--surface); color: var(--bone); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.restore-box h3 { margin: 0; }
+.restore-box p { margin: 0; }
+.restore-from { color: var(--bone-faint); font-size: 12px; word-break: break-all; }
+.restore-choice { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: start; }
+.restore-choice .btn { width: 100%; }
+.restore-foot { display: flex; justify-content: flex-end; }

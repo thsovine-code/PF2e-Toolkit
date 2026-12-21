@@ -31,6 +31,13 @@
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
   const STORE = 'bone-ledger.player.v1';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
+  /* Saving (store.js): each save goes to localStorage and to IndexedDB, and a load takes the newer; the page mounts once
+   * both are read (PRELOAD). */
+  const ST = window.BLStore;
+  const LS = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+  const KV = (() => { try { return ST.idbKv('bone-ledger'); } catch (e) { return null; } })();
+  const BEFORE_RESTORE = 'bone-ledger.player.before-restore';   // IndexedDB: what the browser had before the last restore
+  let PRELOAD = { store: null, portraits: null };
   const DATA = '../shared/data/';
 
   /* has: the card groups a section shows, in this order (Offense is the Strikes, then the other attacks and maneuvers). */
@@ -82,9 +89,7 @@
     return libsPromise;
   }
 
-  function readStore() {
-    try { return JSON.parse(localStorage.getItem(STORE)) || null; } catch (e) { return null; }
-  }
+  function readStore() { return PRELOAD.store; }
 
   /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
   /* sortBy: the cards' order in each section (O.SORTS). spellRows: spells as rows, not cards. hideUntrained: skill actions
@@ -130,9 +135,16 @@
   }
   /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
   const PORTRAIT_STORE = 'bone-ledger.player.portraits';
+  const SAVER = ST.saver(STORE, LS, KV), PORTRAIT_SAVER = ST.saver(PORTRAIT_STORE, LS, KV);
   const PORTRAIT_MAX = 1100;     // px: an uploaded picture is scaled down to this on its longer side
+  /** Saved as { portraits, savedAt }; before IndexedDB, the map itself. */
   function readPortraits() {
-    try { return JSON.parse(localStorage.getItem(PORTRAIT_STORE)) || {}; } catch (e) { return {}; }
+    const rec = PRELOAD.portraits;
+    if (!rec) return {};
+    if (rec.portraits && typeof rec.portraits === 'object') return rec.portraits;
+    const map = Object.assign({}, rec);
+    delete map.savedAt;
+    return map;
   }
   /** A picture file as a data: URL, scaled down to max px on its longer side: WebP where the browser can write it (it
    * keeps a cut-out's see-through background), else PNG, or JPEG when the PNG would be large. */
@@ -197,6 +209,7 @@
     { key: 'portrait', icon: '▣', label: 'Portrait', options: [
       { key: 'portraitOpacity', type: 'range', needs: 'portrait', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
     ] },
+    { key: 'saving', icon: '⛁', label: 'Saving & backups', options: [] },
     { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'turnRollsOnly', 'critDoubleDice', 'targetSaves'], options: [] }
   ];
   /* Damage types as a Strike's line card writes them: "2d8+7s". */
@@ -226,8 +239,12 @@
         trackers: saved.trackers || {},
         activeId: saved.activeId || null,
         prefs: upgradePrefs(saved.prefs),
+        backupAt: saved.backupAt || null,   // when the last whole backup was exported (ISO)
+        storeInfo: { persisted: null, usage: null, kv: !!KV },   // Settings, Saving: what the browser says
+        restoreOffer: null,    // a backup file read, waiting for Add or Replace: { b, merge, replace, file }
+        beforeRestore: false,  // this session restored a backup: Undo restore is offered
         settingsOpen: false,
-        settingsTab: 'turn',   // the Settings page shown
+        settingsTab: 'turn',   // the Settings page shown (watched: Saving reads the browser's storage figures)
         settingsPages: SETTINGS_PAGES,
         cardStyles: CARD_STYLES,
         panelChoices: PANEL_CHOICES,
@@ -743,6 +760,16 @@
         return Math.max(1, this.character.sheet.hp - R.drainedHpLoss(this.conditionMods, this.character.level));
       },
       characterList() { return Object.values(this.characters).sort((a, b) => a.name.localeCompare(b.name)); },
+      /** { days, due }: since the last whole backup; due after ST.BACKUP_DAYS with characters of your own (not demos). */
+      backupInfo() {
+        const own = Object.values(this.characters).filter((ch) => !ch.demo && !/^example-/.test(ch.id)).length;
+        return ST.backupDue(this.backupAt, own);
+      },
+      backupText() {
+        const d = this.backupInfo.days;
+        return d === null ? 'Never backed up' : d === 0 ? 'Backed up today' : d === 1 ? 'Backed up yesterday' : 'Backed up ' + d + ' days ago';
+      },
+      storeSize() { return ST.sizeText(this.storeInfo.usage); },
       mapLine() {
         if (!this.tracker) return '';
         const n = this.tracker.turn.attacks;
@@ -752,6 +779,7 @@
     watch: {
       prefs: { deep: true, handler() { this.save(); } },
       turnKey() { this.autoTurn(); },
+      settingsTab(t) { if (t === 'saving') this.refreshStoreInfo(); },
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
       /* The Exploration tab goes away while an encounter is live: a page left on it goes back to Now. */
       liveEncounter(live) { if (live && this.prefs.view === 'exploration') this.prefs.view = 'now'; },
@@ -803,6 +831,7 @@
     mounted() {
       this.rebuildOld();
       this.startLink();
+      if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((v) => { this.storeInfo.persisted = v; }, () => {});
       this.watchFoot();
       this.watchFavRow();
       document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; });
@@ -814,7 +843,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
+        if (e.key === 'Escape') { this.restoreOffer = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -929,10 +958,11 @@
 
       /* ---------- Saving ---------- */
       save() {
-        try {
-          localStorage.setItem(STORE, JSON.stringify({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs }));
-          this.storeError = '';
-        } catch (e) { this.storeError = 'Could not save in this browser (' + e.name + '). Export your characters before closing.'; }
+        const r = SAVER.save({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt });
+        const fail = (e) => 'Could not save in this browser (' + ((e && e.name) || 'no room') + '). Export a backup before closing (Settings, Saving).';
+        this.storeError = r.ok ? '' : fail(r.error);
+        // localStorage full: IndexedDB holds it, as long as its write works
+        if (r.ok && !r.ls) SAVER.idle().then(() => { const st = SAVER.state(); if (!st.ls && !st.kv) this.storeError = fail(st.kvError); });
       },
       setTracker(tr) {
         this.undoStack.push(JSON.parse(JSON.stringify(this.tracker)));
@@ -965,6 +995,8 @@
           if (pets && pets.length) { ch = this.withPets(ch, pets); if (source) source = Object.assign({}, source, { pets }); }
           ch.importedAt = new Date().toISOString();
           if (source) ch.source = source;
+          if (label === 'the demo') ch.demo = true;
+          else this.keepStorage();
           const old = this.trackers[ch.id];
           const tr = old || Object.assign(O.freshTracker(ch), { hp: { current: ch.sheet.hp, temp: 0 } });
           this.characters = Object.assign({}, this.characters, { [ch.id]: ch });
@@ -995,8 +1027,11 @@
           await this.addCharacter((libs, picks) => C.characterFromPdf(lines, libs, picks), file.name, { pdf: lines });
           return;
         }
-        try { await this.addFromJson(JSON.parse(await file.text()), file.name); }
-        catch (e) { this.flash('That file is not JSON: ' + e.message); }
+        let json;
+        try { json = JSON.parse(await file.text()); } catch (e) { this.flash('That file is not JSON: ' + e.message); return; }
+        const backup = ST.readBackup(json);   // a Bone Ledger backup (Export), not a Pathbuilder file
+        if (backup) { this.offerRestore(backup, file.name); return; }
+        await this.addFromJson(json, file.name);
       },
       async loadDemo(key) {
         if (!key) return;
@@ -1125,13 +1160,80 @@
         this.activeId = Object.keys(chars)[0] || null;
         this.save();
       },
-      exportAll() {
-        const blob = new Blob([JSON.stringify({ app: 'bone-ledger-player', v: 1, characters: this.characters, trackers: this.trackers }, null, 1)], { type: 'application/json' });
+      /* ---------- Backups (store.js): a file that Import restores ---------- */
+      /** Every character, its turn state and portrait, and the settings; only: one character's id (no settings). */
+      exportBackup(only) {
+        const now = new Date(), ch = only && this.characters[only];
+        if (only && !ch) return;
+        const data = ST.makeBackup({ characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }, only || null, now);
+        const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
-        a.download = 'bone-ledger-characters.json';
+        a.download = ST.backupName(now, ch ? ch.name : null);
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        if (!only) { this.backupAt = now.toISOString(); this.save(); }
+        this.flash((ch ? ch.name : 'Every character') + ' saved to ' + a.download + '. Import it to bring ' + (ch ? 'it' : 'them') + ' back, here or in another browser.');
+      },
+      exportAll() { this.exportBackup(null); },
+      /** A backup file read (ST.readBackup): straight in when the browser has no characters, else Add or Replace is asked. */
+      offerRestore(b, file) {
+        if (b.error) { this.flash(b.error); return; }
+        const cur = this.storeState();
+        if (!Object.keys(this.characters).length) { this.restoreFrom(b, 'replace'); return; }
+        this.settingsOpen = false;
+        this.restoreOffer = { b, file, merge: ST.applyBackup(cur, b, 'merge'), replace: b.kind === 'all' ? ST.applyBackup(cur, b, 'replace') : null };
+      },
+      storeState() { return { characters: this.characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }; },
+      /** Restores a backup: mode 'merge' (added to what is here) or 'replace'. What was here is kept for Undo restore. */
+      async restoreFrom(b, mode) {
+        this.restoreOffer = null;
+        const was = this.storeState(), r = ST.applyBackup(was, b, mode);
+        if (Object.keys(was.characters).length) {
+          this.beforeRestore = JSON.stringify(was);
+          if (KV) KV.put(BEFORE_RESTORE, this.beforeRestore).catch(() => {});
+        }
+        this.setStore(r.state);
+        const n = r.added.length + r.updated.length;
+        this.flash('Restored ' + n + ' character' + (n === 1 ? '' : 's') + (b.savedAt ? ' from a backup of ' + new Date(b.savedAt).toLocaleDateString() : '') + '.'
+          + (r.removed.length ? ' Removed: ' + r.removed.join(', ') + '.' : '') + (b.skipped ? ' ' + b.skipped + ' could not be read.' : '') + (this.beforeRestore ? ' Settings, Saving has Undo restore.' : ''));
+        this.keepStorage();
+        await this.rebuildOld();   // built by an older version: built again from their files
+      },
+      /** The browser's characters, turn states, settings and portraits set at once (a restore, or its undo). */
+      setStore(st) {
+        const trackers = Object.assign({}, st.trackers);
+        for (const [id, ch] of Object.entries(st.characters)) {
+          if (!trackers[id]) trackers[id] = Object.assign(O.freshTracker(ch), { hp: { current: ch.sheet.hp, temp: 0 } });
+        }
+        this.characters = st.characters;
+        this.trackers = trackers;
+        this.prefs = upgradePrefs(st.prefs);
+        this.activeId = st.characters[st.activeId] ? st.activeId : (Object.keys(st.characters)[0] || null);
+        this.undoStack = [];
+        this.log = [];
+        this.savePortraits(st.portraits || {});
+        this.save();
+      },
+      undoRestore() {
+        if (!this.beforeRestore || !confirm('Put back the characters and settings this browser had before the restore?')) return;
+        try { this.setStore(JSON.parse(this.beforeRestore)); } catch (e) { this.flash('Could not undo the restore: ' + e.message); return; }
+        this.beforeRestore = false;
+        this.flash('Back as it was before the restore.');
+      },
+      /** Ask the browser to keep this site's data when space runs low (Firefox asks the player). Done on an import. */
+      keepStorage() {
+        const s = navigator.storage;
+        if (!s || !s.persist || this.storeInfo.persisted) return;
+        s.persist().then((v) => { this.storeInfo.persisted = v; }, () => {});
+      },
+      /** Settings, Saving: how much is kept, and whether it is kept for good. */
+      refreshStoreInfo() {
+        const s = navigator.storage;
+        this.storeInfo.kv = SAVER.state().kv;
+        if (!s) return;
+        if (s.estimate) s.estimate().then((e) => { this.storeInfo.usage = e.usage; }, () => {});
+        if (s.persisted) s.persisted().then((v) => { this.storeInfo.persisted = v; }, () => {});
       },
 
       /* ---------- This turn: the planned turn ---------- */
@@ -1281,8 +1383,8 @@
         this.savePortraits(next);
       },
       savePortraits(next) {
-        try { localStorage.setItem(PORTRAIT_STORE, JSON.stringify(next)); }
-        catch (e) { this.flash('No room in this browser for that picture (' + e.name + '): try a smaller one.'); return; }
+        const r = PORTRAIT_SAVER.save({ portraits: next });
+        if (!r.ok) { this.flash('No room in this browser for that picture (' + ((r.error && r.error.name) || 'no room') + '): try a smaller one.'); return; }
         this.portraits = next;
       },
       /** A Settings page with a setting changed from its default (a dot beside it). */
@@ -2672,5 +2774,8 @@
       }
     }
   });
-  app.mount('#app');
+  // Mounted once the saved data is read from localStorage and IndexedDB (store.js), whichever is newer.
+  Promise.all([SAVER.load(), PORTRAIT_SAVER.load()])
+    .then(([store, portraits]) => { PRELOAD = { store, portraits }; }, () => {})
+    .then(() => app.mount('#app'));
 })();

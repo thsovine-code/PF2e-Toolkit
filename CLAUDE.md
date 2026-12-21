@@ -202,7 +202,18 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   the tab. Trait tooltips: character.js looks a trait up without its die ("deadly-d10" → Deadly); BUILD 4.
 - Hands: `O.itemsOf` always ends with the generic object (`O.OBJECT_ID` 'item:object', kind 'object', one hand), so
   every character can Draw / Stow / Drop one; `handOption` names its steps ("Draw an object").
-- Background portrait: `portraits` ({ character id: data: URL }) in localStorage `bone-ledger.player.portraits`,
+- Saving (`player/src/store.js`, `BLStore`, tested in store.test.js): `saver(key, ls, kv)` writes each save to
+  localStorage and (queued) to IndexedDB (`idbKv('bone-ledger')`, store 'kv', JSON text), records carry `savedAt`, and
+  `load()` takes the newer (localStorage on a tie) and copies a localStorage-only record over. app.js mounts once
+  `SAVER.load()` and `PORTRAIT_SAVER.load()` are read (`PRELOAD`; data() reads it via readStore/readPortraits).
+  `save()` shows storeError only when neither took it. Backups: `makeBackup` / `readBackup` / `applyBackup`
+  ('merge' | 'replace'); app `exportBackup(only)`, importFile sends `app: 'bone-ledger-player'` files to
+  `offerRestore` (the `.restore-veil` dialog; straight in with no characters) and `restoreFrom` (before-restore state
+  kept for `undoRestore`, this session; also in IndexedDB under `bone-ledger.player.before-restore`), then
+  rebuildOld. `backupAt` (saved with the store) and `backupInfo` (`backupDue`: 14 days, own = not `ch.demo` /
+  `example-*`) put the dot on Export. `keepStorage()` (navigator.storage.persist) on a non-demo import and a restore.
+  Settings page 'saving' (refreshStoreInfo on opening it). The Owlbear link code stays in localStorage only.
+- Background portrait: `portraits` ({ character id: data: URL }) saved by PORTRAIT_SAVER as `{ portraits, savedAt }` under `bone-ledger.player.portraits`,
   apart from the main store; `pickPortrait` scales it (`shrinkPicture`, PORTRAIT_MAX px, WebP) and `savePortraits`
   catches a full store. The `portraitUrl` watcher sets `--portrait` and `html.has-portrait` (body goes see-through,
   cards a little); `.portrait-bg` is fixed at z-index -1.
@@ -301,7 +312,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - Requirements are checked sentence by sentence. A rule's `check` returns null (met), a reason (blocked), or
   `{ check }` (the app knows part of it and leaves the rest to the player). A sentence about the target is left on the
   card and not turned into a check.
-- `player/src/app.js`: the Vue app. Screen wiring and localStorage only (`bone-ledger.player.v1`); rules go in
+- `player/src/app.js`: the Vue app. Screen wiring and saving (through store.js: `bone-ledger.player.v1`); rules go in
   character.js / options.js so they can be tested.
 - `player/data/core-actions.json`: which basic actions everyone has, their group, skill and whether training is
   needed. Text, cost and traits come from `shared/data/reference/actions.json`. A test checks that every name resolves.

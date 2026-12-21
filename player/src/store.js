@@ -1,0 +1,198 @@
+/* Bone Ledger player app: where a player's characters are kept, and their backup files. No page here, so it is tested
+ * in Node.
+ *
+ * Keeping: each save goes to localStorage (written at once, so closing the tab straight after an action loses nothing)
+ * and to IndexedDB (far more room; written a moment later). Every record carries savedAt (ms), and loading takes the
+ * newer of the two, localStorage on a tie. So a browser whose localStorage is full keeps saving to IndexedDB, and one
+ * without IndexedDB (or with it blocked) keeps working as before. The first load after this change copies what
+ * localStorage holds into IndexedDB.
+ *
+ * Backups: Export writes { app: 'bone-ledger-player', v: 2, kind: 'all' | 'character', savedAt (ISO), characters,
+ * trackers, activeId, prefs, portraits }; a 'character' file has one character and no prefs. readBackup checks a file
+ * (v 1 files, from before, had only characters and trackers) and applyBackup merges it into what the browser has, or
+ * replaces it. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BLStore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const APP = 'bone-ledger-player';
+  const VERSION = 2;
+  const DAY = 864e5;
+  const BACKUP_DAYS = 14;          // a reminder to back up after this many days without one
+  const OPEN_WAIT = 2000;          // ms: IndexedDB slower than this to open (blocked, say) is left out of this load
+
+  const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+  function parse(text) {
+    if (typeof text !== 'string' || !text) return null;
+    try { const v = JSON.parse(text); return isObj(v) ? v : null; } catch (e) { return null; }
+  }
+  /** The newer of two saved records (savedAt, ms); a on a tie or when neither says. */
+  function newer(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    return (Number(b.savedAt) || 0) > (Number(a.savedAt) || 0) ? b : a;
+  }
+
+  /* ---------- IndexedDB, as a key-value store of strings ---------- */
+  /** { get(key), put(key, text), del(key) }, each a promise, on the database `name`; null where there is no IndexedDB.
+   * The database opens on first use. A value is kept as JSON text, as in localStorage (Vue's proxies can't be cloned). */
+  function idbKv(name, idb) {
+    idb = idb || (typeof indexedDB !== 'undefined' ? indexedDB : null);
+    if (!idb) return null;
+    let opening = null;
+    const open = () => opening || (opening = new Promise((resolve, reject) => {
+      let req;
+      try { req = idb.open(name, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('kv')) req.result.createObjectStore('kv'); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error('IndexedDB would not open'));
+      req.onblocked = () => reject(new Error('IndexedDB is blocked by another tab'));
+    }).catch((e) => { opening = null; throw e; }));
+    const run = (mode, fn) => open().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', mode), req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error('IndexedDB failed'));
+    }));
+    return {
+      get: (key) => run('readonly', (s) => s.get(key)),
+      put: (key, text) => run('readwrite', (s) => s.put(text, key)).then(() => undefined),
+      del: (key) => run('readwrite', (s) => s.delete(key)).then(() => undefined)
+    };
+  }
+
+  /* ---------- Keeping one record in both ---------- */
+  /** A saver for one record under `key`: ls is localStorage (or null), kv an idbKv (or null).
+   *   load(): the newer saved record, or null. It also copies a record found only in localStorage into IndexedDB.
+   *   save(record): writes { ...record, savedAt } to both; returns { ok, ls, kv, error } as far as is known now
+   *     (ok: kept somewhere: localStorage took it, or IndexedDB is there and hasn't failed).
+   *   idle(): resolves once IndexedDB has every save made so far (for tests, and before reading it back).
+   *   state(): { ls: last localStorage write worked, kv: IndexedDB in use, kvError }. */
+  function saver(key, ls, kv, opts) {
+    const wait = (opts && opts.openWait) || OPEN_WAIT;
+    let lsOk = true, kvError = null, pending = null, writing = null;
+    const flush = () => {
+      if (writing || pending === null) return writing;
+      const text = pending;
+      pending = null;
+      writing = kv.put(key, text).then(() => { kvError = null; }, (e) => { kvError = e || new Error('IndexedDB failed'); })
+        .then(() => { writing = null; return flush(); });
+      return writing;
+    };
+    return {
+      async load() {
+        let lsText = null;
+        try { lsText = ls ? ls.getItem(key) : null; } catch (e) { lsText = null; }
+        let kvText = null;
+        if (kv) {
+          try {
+            kvText = await Promise.race([kv.get(key), new Promise((resolve, reject) => setTimeout(() => reject(new Error('IndexedDB is slow to open')), wait))]);
+          } catch (e) { kvError = e; kvText = null; }
+        }
+        const fromLs = parse(lsText), fromKv = parse(kvText);
+        if (kv && !kvError && fromLs && !fromKv) { pending = lsText; flush(); }   // the first time: copy it over
+        return newer(fromLs, fromKv);
+      },
+      save(record) {
+        const text = JSON.stringify(Object.assign({}, record, { savedAt: Date.now() }));
+        let error = null;
+        if (ls) {
+          try { ls.setItem(key, text); lsOk = true; } catch (e) { lsOk = false; error = e; }
+        } else lsOk = false;
+        if (kv) { pending = text; flush(); }
+        const kvUp = !!kv && !kvError;
+        return { ok: lsOk || kvUp, ls: lsOk, kv: kvUp, error: lsOk || kvUp ? null : (error || kvError) };
+      },
+      idle() { return Promise.resolve(flush()).then(() => (pending !== null ? flush() : undefined)); },
+      state() { return { ls: lsOk, kv: !!kv && !kvError, kvError }; }
+    };
+  }
+
+  /* ---------- Backup files ---------- */
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'character';
+  /** "bone-ledger-2026-12-21.json", or "bone-ledger-valeros-2026-12-21.json" for one character. */
+  function backupName(now, name) { return 'bone-ledger-' + (name ? slug(name) + '-' : '') + day(now || new Date()) + '.json'; }
+
+  /** The backup file's contents. state: { characters, trackers, activeId, prefs, portraits }; only: one character's id. */
+  function makeBackup(state, only, now) {
+    const pick = (map) => {
+      if (!isObj(map)) return {};
+      if (!only) return map;
+      return map[only] !== undefined ? { [only]: map[only] } : {};
+    };
+    const out = { app: APP, v: VERSION, kind: only ? 'character' : 'all', savedAt: (now || new Date()).toISOString(),
+      characters: pick(state.characters), trackers: pick(state.trackers), portraits: pick(state.portraits) };
+    if (!only) Object.assign(out, { activeId: state.activeId || null, prefs: state.prefs || null });
+    return out;
+  }
+
+  /** A character as the app keeps one: enough of it to be shown, the rest is built again when it is old (rebuildOld). */
+  const looksBuilt = (id, ch) => isObj(ch) && typeof ch.id === 'string' && ch.id === id && typeof ch.name === 'string' && Array.isArray(ch.options) && isObj(ch.sheet);
+  /** A portrait is a picture's data: URL; anything else (a web address, a script) is left out. */
+  const looksPicture = (url) => typeof url === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(url);
+
+  /** A file's JSON read as a backup: null when it isn't one of ours (a Pathbuilder export, say), { error } when it is
+   * but has nothing to restore, else { kind, savedAt, characters, trackers, prefs, portraits, activeId, names, skipped }.
+   * Characters that don't look like the app's are skipped (counted); portraits that aren't pictures are dropped. */
+  function readBackup(json) {
+    if (!isObj(json) || json.app !== APP) return null;
+    if (Number(json.v) > VERSION) return { error: 'That backup is from a newer Bone Ledger: reload the page to update it, then try again.' };
+    const characters = {}, trackers = {}, portraits = {};
+    let skipped = 0;
+    for (const [id, ch] of Object.entries(isObj(json.characters) ? json.characters : {})) {
+      if (!looksBuilt(id, ch)) { skipped++; continue; }
+      characters[id] = ch;
+      const tr = isObj(json.trackers) ? json.trackers[id] : null;
+      if (isObj(tr) && isObj(tr.turn)) trackers[id] = tr;
+      const pic = isObj(json.portraits) ? json.portraits[id] : null;
+      if (looksPicture(pic)) portraits[id] = pic;
+    }
+    const ids = Object.keys(characters);
+    if (!ids.length) return { error: skipped ? 'None of the characters in that backup could be read.' : 'That backup has no characters in it.' };
+    const kind = json.kind === 'character' ? 'character' : 'all';
+    return { kind, savedAt: typeof json.savedAt === 'string' ? json.savedAt : null, characters, trackers, portraits,
+      prefs: kind === 'all' && isObj(json.prefs) ? json.prefs : null,
+      activeId: typeof json.activeId === 'string' && characters[json.activeId] ? json.activeId : ids[0],
+      names: ids.map((id) => characters[id].name), skipped };
+  }
+
+  /** What restoring a backup does to the browser's state ({ characters, trackers, activeId, prefs, portraits }).
+   * mode 'merge': the backup's characters are added, or replace the ones with the same id (with their turn state and
+   * portrait); the others and the settings stay. 'replace' (a whole backup only): the browser's characters become the
+   * backup's, and its settings too when it has them. Returns { state, added, updated, removed } (names). */
+  function applyBackup(current, backup, mode) {
+    const cur = { characters: current.characters || {}, trackers: current.trackers || {}, portraits: current.portraits || {} };
+    const replace = mode === 'replace' && backup.kind === 'all';
+    const added = [], updated = [], removed = [];
+    for (const [id, ch] of Object.entries(backup.characters)) (cur.characters[id] ? updated : added).push(ch.name);
+    if (replace) for (const [id, ch] of Object.entries(cur.characters)) if (!backup.characters[id]) removed.push(ch.name);
+    const base = (map) => (replace ? {} : Object.assign({}, map));
+    const characters = Object.assign(base(cur.characters), backup.characters);
+    const trackers = base(cur.trackers);
+    for (const id of Object.keys(backup.characters)) {
+      if (backup.trackers[id]) trackers[id] = backup.trackers[id];
+      else if (replace || !cur.characters[id]) delete trackers[id];   // the app gives it a fresh one
+    }
+    const portraits = Object.assign(base(cur.portraits), backup.portraits);
+    if (replace) for (const id of Object.keys(portraits)) if (!characters[id]) delete portraits[id];
+    const prefs = replace && backup.prefs ? backup.prefs : current.prefs;
+    return { state: { characters, trackers, portraits, prefs, activeId: backup.activeId }, added, updated, removed };
+  }
+
+  /** Days since the last backup (whole days), or null for never; due when there are characters of the player's own
+   * (not the demos) and none was made in BACKUP_DAYS. */
+  function backupDue(backupAt, ownCount, now) {
+    const t = backupAt ? Date.parse(backupAt) : NaN;
+    const days = Number.isFinite(t) ? Math.max(0, Math.floor(((now || new Date()).getTime() - t) / DAY)) : null;
+    return { days, due: ownCount > 0 && (days === null || days >= BACKUP_DAYS) };
+  }
+
+  /** "0.4 MB", "820 KB". */
+  function sizeText(bytes) {
+    if (!Number.isFinite(bytes)) return '';
+    return bytes >= 1048576 ? (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  return { APP, VERSION, BACKUP_DAYS, newer, idbKv, saver, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
+});
