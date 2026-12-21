@@ -8,6 +8,12 @@ connect here instead and the relay passes messages between them.
   code share a channel: in practice one player's companion and their Bone Ledger tabs.
 - The relay reads nothing in the messages and stores nothing. It checks their size (64 KB) and rate (60 per 10
   seconds per page), lets six pages into a channel at most, and tells each page who else is there.
+- Heartbeat: each page sends the bare text `ping` every 25 seconds and the relay answers `pong`. On Cloudflare the
+  answer is an auto-response, so it doesn't wake the channel or cost anything; it's never passed on and doesn't count
+  against the rate. A page whose pings stop being answered makes a new connection (a phone that slept, a changed
+  network). A full channel makes room by closing connections that pinged once and then went silent for 75 seconds;
+  those aren't counted in "who is there" either. Pages from before the heartbeat keep working: they never ping, so
+  they're never called stale, and an old relay's silence never makes a new page drop its connection.
 - `rules.js` holds those rules, shared by the Cloudflare Worker (`worker.js`) and the local stand-in (`dev-server.js`).
 
 ## On this computer

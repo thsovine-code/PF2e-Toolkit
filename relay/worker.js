@@ -17,12 +17,21 @@ export default {
 };
 
 export class Room {
-  constructor(state) { this.state = state; }
+  constructor(state) {
+    this.state = state;
+    // The heartbeat's "ping" is answered by Cloudflare itself, without waking this object (rules.js, PING).
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair(rules.PING, rules.PONG));
+  }
 
   async fetch(request) {
     const ask = rules.parseRequest(request.url);
     if (ask.error) return new Response(ask.error, { status: 400 });
-    if (this.state.getWebSockets().length >= rules.MAX_PEERS) return new Response('Channel full', { status: 429 });
+    // Full: dead connections left behind (a phone that slept) make room; live ones keep their places.
+    const now = Date.now();
+    const peers = this.state.getWebSockets().map((ws) => ({ id: ws, lastPing: this.lastPing(ws) }));
+    for (const ws of rules.evictFor(peers, now)) { try { ws.close(1001, 'stale'); } catch (e) { /* gone */ } }
+    const live = this.state.getWebSockets().filter((ws) => !rules.isStale(this.lastPing(ws), now));
+    if (live.length >= rules.MAX_PEERS) return new Response('Channel full', { status: 429 });
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.state.acceptWebSocket(server, [ask.role]);
@@ -32,9 +41,12 @@ export class Room {
   }
 
   roleOf(ws) { const a = ws.deserializeAttachment(); return a && a.role; }
+  /** When this connection last pinged (ms), or null if it never has. */
+  lastPing(ws) { const t = this.state.getWebSocketAutoResponseTimestamp(ws); return t ? t.getTime() : null; }
 
-  announce() {
-    const all = this.state.getWebSockets();
+  /** Who is here, to everyone; gone: a connection closing, left out though it may still be listed. */
+  announce(gone) {
+    const all = this.state.getWebSockets().filter((ws) => ws !== gone && !rules.isStale(this.lastPing(ws), Date.now()));
     const msg = rules.peersMessage(all.map((ws) => this.roleOf(ws)));
     for (const ws of all) { try { ws.send(msg); } catch (e) { /* closing */ } }
   }
@@ -51,8 +63,8 @@ export class Room {
 
   async webSocketClose(ws, code) {
     try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch (e) { /* already closed */ }
-    this.announce();
+    this.announce(ws);
   }
 
-  async webSocketError() { this.announce(); }
+  async webSocketError(ws) { this.announce(ws); }
 }

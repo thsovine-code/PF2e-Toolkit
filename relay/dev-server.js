@@ -54,15 +54,16 @@ function wrap(socket, onText, onClose) {
   return conn;
 }
 
-/** Starts the relay. opts: { port, allowedOrigins }. Resolves { port, close() }. */
+/** Starts the relay. opts: { port, allowedOrigins }. Resolves { port, close(), peers(code) } (peers: for tests). */
 function startRelay(opts) {
   const o = opts || {};
   const channels = new Map();                 // code -> Set of { role, conn, rate }
   const announce = (code) => {
     const set = channels.get(code);
     if (!set) return;
-    const msg = rules.peersMessage([...set].map((p) => p.role));
-    for (const p of set) p.conn.send(msg);
+    const now = Date.now(), live = [...set].filter((p) => !rules.isStale(p.lastPing, now));
+    const msg = rules.peersMessage(live.map((p) => p.role));
+    for (const p of live) p.conn.send(msg);
   };
   const server = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('Bone Ledger relay (local)'); });
   server.on('upgrade', (req, socket) => {
@@ -72,12 +73,17 @@ function startRelay(opts) {
     const ask = rules.parseRequest(req.url);
     if (ask.error) return refuse(400, 'Bad Request');
     const set = channels.get(ask.code) || new Set();
-    if (set.size >= rules.MAX_PEERS) return refuse(429, 'Too Many Requests');
+    // Full: dead connections left behind make room (as worker.js does)
+    const now = Date.now();
+    for (const p of rules.evictFor([...set].map((x) => ({ id: x, lastPing: x.lastPing })), now)) p.conn.close(1001);
+    if ([...set].filter((x) => !rules.isStale(x.lastPing, now)).length >= rules.MAX_PEERS) return refuse(429, 'Too Many Requests');
     const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + GUID).digest('base64');
     socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
     channels.set(ask.code, set);
-    const peer = { role: ask.role, rate: null };
+    const peer = { role: ask.role, rate: null, lastPing: null };
     peer.conn = wrap(socket, (text) => {
+      // the heartbeat, answered as Cloudflare's auto-response does: not passed on, not counted
+      if (text === rules.PING) { peer.lastPing = Date.now(); peer.conn.send(rules.PONG); return; }
       const counted = rules.countMessage(peer.rate, Date.now());
       peer.rate = counted.rate;
       if (!counted.ok || !rules.messageOk(text)) return;
@@ -92,7 +98,7 @@ function startRelay(opts) {
   return new Promise((resolve, reject) => {
     server.on('error', reject);
     server.listen(o.port === undefined ? 8771 : o.port, '127.0.0.1', () => {
-      resolve({ port: server.address().port, close: () => new Promise((r) => { for (const set of channels.values()) for (const p of set) p.conn.close(1001); server.close(() => r()); }) });
+      resolve({ port: server.address().port, peers: (code) => [...(channels.get(code) || [])], close: () => new Promise((r) => { for (const set of channels.values()) for (const p of set) p.conn.close(1001); server.close(() => r()); }) });
     });
   });
 }

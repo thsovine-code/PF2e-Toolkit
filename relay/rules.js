@@ -12,6 +12,12 @@ const ROLES = ['owlbear', 'ledger'];
 const MAX_MESSAGE = 64 * 1024;          // a room's state is a few KB; this is far more than one ever needs
 const MAX_PEERS = 6;                    // one companion and a Bone Ledger or two, with room for a reload's overlap
 const RATE_WINDOW_MS = 10000, RATE_MAX = 60;   // messages a page may send in each window; more are dropped
+/* Heartbeat: a page sends the bare text "ping" every PING_MS and the relay answers "pong" (on Cloudflare without waking
+ * the channel's Durable Object, so it costs nothing). A ping is never passed on and never counts against the rate. A
+ * page that hears no pong in time drops the connection and makes a new one (a phone that slept, a changed network). */
+const PING = 'ping', PONG = 'pong';
+const PING_MS = 25000;
+const STALE_MS = 3 * PING_MS;          // a page that pinged once and then went quiet this long is gone
 
 /** The channel and role a connection asks for, from its URL path and query: /link/<code>?role=<role>.
  * Returns { code, role } or { error }. */
@@ -50,4 +56,18 @@ function peersMessage(roles) {
   return JSON.stringify({ type: 'peers', owlbear: roles.filter((r) => r === 'owlbear').length, ledger: roles.filter((r) => r === 'ledger').length });
 }
 
-module.exports = { CODE_RE, ROLES, MAX_MESSAGE, MAX_PEERS, RATE_WINDOW_MS, RATE_MAX, parseRequest, originAllowed, countMessage, messageOk, peersMessage };
+/** Whether a connection is a dead one left behind: it pinged (lastPing, ms) and has been silent for STALE_MS since. One
+ * that never pinged (a page from before the heartbeat) is never called stale: it may be alive. */
+function isStale(lastPing, now) {
+  return Number.isFinite(lastPing) && lastPing > 0 && now - lastPing > STALE_MS;
+}
+
+/** The connections to close so a new one fits in a full channel: the stale ones, oldest ping first. peers:
+ * [{ id, lastPing }]. Returns the ids (empty when none is stale, and the newcomer is refused). */
+function evictFor(peers, now) {
+  if (peers.length < MAX_PEERS) return [];
+  return peers.filter((p) => isStale(p.lastPing, now)).sort((a, b) => a.lastPing - b.lastPing).map((p) => p.id);
+}
+
+module.exports = { CODE_RE, ROLES, MAX_MESSAGE, MAX_PEERS, RATE_WINDOW_MS, RATE_MAX, PING, PONG, PING_MS, STALE_MS,
+  parseRequest, originAllowed, countMessage, messageOk, peersMessage, isStale, evictFor };

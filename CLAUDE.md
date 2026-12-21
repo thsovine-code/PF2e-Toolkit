@@ -368,6 +368,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     target's save is the GM's unless `prefs.targetSaves`.
   - `relay/`: `rules.js` shared by `worker.js` (Cloudflare Worker + one Durable Object per channel, hibernating
     WebSockets) and `dev-server.js` (plain Node WebSocket server, also used by the tests). Tests need Node 22+.
+    Heartbeat: link.js sends text `ping` (rules.PING_MS), answered `pong` (worker: setWebSocketAutoResponse; dev
+    server: by hand); a link drops a silent connection only once its relay has answered (`answers`), and `wake()`
+    runs on visibilitychange / online. `rules.isStale` / `evictFor` (lastPing from getWebSocketAutoResponseTimestamp)
+    free a full channel; `announce(gone)` leaves the closing socket and stale ones out of peers.
   - app.js: room changes go through `writeTracker` (saved, not on the undo list). `linkSynced` holds the HP each
     token and the page last agreed on; the `hpSignature` watcher sends local changes, `syncFromRoom` takes the
     token's when it changed there. Live targets have no HP controls (the GM's HP).

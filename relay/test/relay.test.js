@@ -70,6 +70,70 @@ test('relay: refuses other sites when it has a list, and a full channel', async 
   assert.strictEqual(refused, true);
 });
 
+test('relay rules: a connection is stale only once it has pinged and gone quiet; a full channel makes room from those', () => {
+  const now = 1e7;
+  assert.strictEqual(rules.isStale(null, now), false, 'never pinged (a page from before the heartbeat)');
+  assert.strictEqual(rules.isStale(now - rules.PING_MS, now), false);
+  assert.strictEqual(rules.isStale(now - rules.STALE_MS - 1, now), true);
+  const peers = (stale) => Array.from({ length: rules.MAX_PEERS }, (_, i) => ({ id: i, lastPing: stale.includes(i) ? now - rules.STALE_MS - 10 * (i + 1) : now }));
+  assert.deepStrictEqual(rules.evictFor(peers([]), now), [], 'all alive: the newcomer is refused');
+  assert.deepStrictEqual(rules.evictFor(peers([1, 4]), now), [4, 1], 'oldest ping first');
+  assert.deepStrictEqual(rules.evictFor(peers([1]).slice(1), now), [], 'not full: nobody goes');
+});
+
+test('relay: answers the heartbeat itself, never passing it on or counting it', async (t) => {
+  const relay = await startRelay({ port: 0 });
+  t.after(() => relay.close());
+  const url = 'ws://127.0.0.1:' + relay.port + '/link/' + CODE;
+  const open = (role) => new Promise((resolve) => { const ws = new WebSocket(url + '?role=' + role); const got = []; ws.onmessage = (e) => got.push(e.data); ws.onopen = () => resolve({ ws, got }); });
+  const a = await open('owlbear'), b = await open('ledger');
+  t.after(() => { a.ws.close(); b.ws.close(); });
+  for (let i = 0; i < rules.RATE_MAX + 5; i++) a.ws.send(rules.PING);
+  await until(() => a.got.filter((m) => m === rules.PONG).length === rules.RATE_MAX + 5);
+  a.ws.send(JSON.stringify({ type: 'room', tokens: [] }));
+  await until(() => b.got.some((m) => m.includes('"room"')));
+  assert.ok(!b.got.includes(rules.PING), 'pings stay with the relay');
+  assert.ok(relay.peers(CODE).some((p) => p.lastPing > 0));
+});
+
+test('relay: a full channel lets a newcomer in in place of a stale connection, and stale ones aren\'t counted', async (t) => {
+  const relay = await startRelay({ port: 0 });
+  t.after(() => relay.close());
+  const links = [];
+  t.after(() => links.forEach((l) => l.close()));
+  for (let i = 0; i < rules.MAX_PEERS; i++) links.push(LK.connect({ relay: 'ws://127.0.0.1:' + relay.port, code: CODE, role: i ? 'ledger' : 'owlbear' }));
+  await until(() => relay.peers(CODE).length === rules.MAX_PEERS && links.every((l) => l.status().state === 'open'));
+  // one ledger went to sleep long ago
+  const sleeper = relay.peers(CODE).find((p) => p.role === 'ledger');
+  sleeper.lastPing = Date.now() - rules.STALE_MS - 1000;
+  const late = LK.connect({ relay: 'ws://127.0.0.1:' + relay.port, code: CODE, role: 'ledger' });
+  links.push(late);
+  await until(() => late.status().state === 'open' && !relay.peers(CODE).includes(sleeper));
+  assert.strictEqual(relay.peers(CODE).length, rules.MAX_PEERS);
+});
+
+test('link: a relay that answered pings and then goes silent is dropped and dialled again; one that never answers is kept', async () => {
+  const made = [];
+  class FakeWS {
+    constructor(url) { this.url = url; this.readyState = 0; this.sent = []; made.push(this); setTimeout(() => { this.readyState = 1; this.onopen && this.onopen(); }, 0); }
+    send(t) { this.sent.push(t); if (t === LK.PING && this.answer) setTimeout(() => this.onmessage && this.onmessage({ data: LK.PONG }), 0); }
+    close() { this.readyState = 3; }
+  }
+  const states = [];
+  const link = LK.connect({ relay: 'ws://x', code: CODE, role: 'ledger', WebSocket: FakeWS, pingMs: 40, pongWait: 20, onStatus: (s) => states.push(s.state) });
+  made[0].answer = true;
+  await until(() => made[0].sent.filter((t) => t === LK.PING).length >= 2);
+  assert.strictEqual(link.status().state, 'open', 'answering: kept');
+  made[0].answer = false;                     // the network went away without a close
+  await until(() => made.length === 2, 3000);
+  assert.ok(states.includes('closed'));
+  assert.strictEqual(made[0].onmessage, null, 'the old one is let go of');
+  // the new connection's relay never answers (one from before the heartbeat): it stays
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepStrictEqual([made.length, link.status().state], [2, 'open']);
+  link.close();
+});
+
 /* An Owlbear room stand-in: items, the scene, the player, and permission to change only some tokens. */
 function fakeRoom(items, opts) {
   const o = opts || {};
