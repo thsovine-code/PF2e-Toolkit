@@ -788,6 +788,83 @@
   /** The flags that open or close options this turn. */
   /* struck: this turn's Strikes, [{ id: the weapon's Strike, name, target: the picked target's id or null, by: the option
    * used (a Strike, or an activity that made it) }], for sweep and twin. */
+  /* ---------- Companions (character.js attachCompanions) ----------
+   * A minion acts on its owner's turn with the actions their commands give it: 2 for each Command (1 action of yours,
+   * auditory and concentrate). A mature animal companion not commanded can still use 1 action on your turn to Stride or
+   * Strike (or Fly, Swim, Climb or Burrow); then it does nothing else that round and can't be commanded. Its attacks
+   * have their own multiple attack penalty. The turn keeps each one's round in turn.pets: { [companion id]:
+   * { commands, used, mature, attacks, acted } }. acted: what it did, in order ('support' for Support). */
+  const PET_ACTIONS = 2;
+  function petTurn(turn, id) {
+    const p = ((turn && turn.pets) || {})[id] || {};
+    return { commands: p.commands || 0, used: p.used || 0, mature: !!p.mature, attacks: p.attacks || 0, acted: Array.isArray(p.acted) ? p.acted.slice() : [] };
+  }
+  function companionOf(ch, id) { return ((ch && ch.companions) || []).find((c) => c.id === id) || null; }
+  const petName = (ch, id) => { const c = companionOf(ch, id); return c ? c.name : 'Your companion'; };
+  /** The companion an option commands: Command <name>'s own, or the basic Command an Animal when there is just one
+   * animal companion to command. null for anything else. */
+  function commandOf(o, ch) {
+    if (o.command) return o.command;
+    if (C.key(o.name) !== 'command an animal' || !ch) return null;
+    const animals = (ch.companions || []).filter((c) => (c.sheet.traits || []).includes('animal'));
+    return animals.length === 1 ? animals[0].id : null;
+  }
+  /** Whether using this companion option now would be its mature action (no command yet, nothing done yet). */
+  function matureAction(o, comp, p) { return !!comp && comp.mature && !p.commands && !p.mature && !p.used && o.cost === 1 && !!(o.strike || o.matureOk); }
+  /**
+   * How a companion stands this turn: { id, name, mature (it can act without a command), commands, granted, used,
+   * left, matureUsed, attacks, supported, over (actions spent past what it was given) }.
+   */
+  function petStatus(ch, turn, id) {
+    const comp = companionOf(ch, id), p = petTurn(turn, id), granted = p.commands * PET_ACTIONS;
+    return { id, name: comp ? comp.name : 'Companion', mature: !!(comp && comp.mature), commands: p.commands, granted, used: p.used,
+      left: Math.max(0, granted - p.used), over: Math.max(0, p.used - granted), matureUsed: p.mature, attacks: p.attacks, supported: p.acted.includes('support') };
+  }
+  /** assess for a companion's card: its actions, not yours; its multiple attack penalty; no hands or conditions of yours. */
+  function assessPet(o, ctx) {
+    const comp = companionOf(ctx.character, o.pet), p = petTurn(ctx.turn, o.pet), name = comp ? comp.name : 'Your companion';
+    const reasons = [], checks = [], cost = typeof o.cost === 'number' ? o.cost : 0;
+    const granted = p.commands * PET_ACTIONS, left = granted - p.used;
+    const mature = matureAction(o, comp, p);
+    if (p.mature) reasons.push(name + ' used its one action without a command this round.');
+    else if (granted) { if (cost > left) reasons.push(left <= 0 ? name + ' has no actions left: command it again.' : 'Needs ' + cost + ' actions; ' + name + ' has ' + left + ' left.'); }
+    else if (mature) checks.push('Mature: its one action this round without a command. You can\'t command it after.');
+    else if (cost && comp && comp.mature && !p.used) reasons.push('Command it first: without a command it can only Stride or Strike.');
+    else if (cost) reasons.push('Command ' + name + ' first.');
+    // Support: only moves come with it, and it has to come first.
+    if (o.support && p.acted.length) reasons.push('Support has to be its first action this turn.');
+    if (!o.support && p.acted.includes('support') && !(o.traits || []).includes('move')) reasons.push('After Support it can only move.');
+    let roll = null;
+    if (o.strike) {
+      const res = R.resolveModifiers(R.multipleAttackPenalty(p.attacks + 1, o.strike.agile));
+      roll = { bonus: o.strike.bonus + res.total, base: o.strike.bonus, mods: res.modifiers };
+    }
+    const status = reasons.length ? 'blocked' : checks.length ? 'check' : 'ready';
+    return { status, reasons, checks, unlockedBy: null, roll, frequency: null, spell: null, mature };
+  }
+  /** use for a companion's card: spent from its actions (or as its mature action), its attack counted on its own. */
+  function usePet(tracker, o, ch) {
+    const tr = JSON.parse(JSON.stringify(tracker));
+    const p = petTurn(tr.turn, o.pet), comp = companionOf(ch, o.pet);
+    if (matureAction(o, comp, p)) p.mature = true;
+    else p.used += typeof o.cost === 'number' ? o.cost : 0;
+    p.attacks += attackCount(o);
+    p.acted.push(o.support ? 'support' : o.id);
+    tr.turn.pets = Object.assign({}, tr.turn.pets, { [o.pet]: p });
+    // Support switches its extra damage on your Strikes on, until the start of your next turn.
+    if (o.support && comp) {
+      const s = SE.state(tr.extras), id = 'support:' + comp.id;
+      if (extrasOf(ch).some((x) => x.id === id) && !s.on.includes(id)) tr.extras = Object.assign(s, { on: s.on.concat(id) });
+    }
+    return tr;
+  }
+  /** The extras state with every companion's Support switched off. */
+  function supportOff(raw) {
+    if (!raw) return raw;
+    const s = SE.state(raw);
+    return s.on.some((id) => /^support:/.test(id)) ? Object.assign(s, { on: s.on.filter((id) => !/^support:/.test(id)) }) : raw;
+  }
+
   function freshTurn() { return { actionsUsed: 0, reactionUsed: false, attacks: 0, flourish: false, used: [], last: null, ended: false, struck: [] }; }
   /** A tracker for a character; with one, its hands start with defaultLoadout. Without one, held is left out and
    * assess takes the character's default loadout. */
@@ -895,7 +972,7 @@
    * are switched by it and not by hand: Precise Strike with panache, Rage while raging. Activities that are cards of
    * their own here (Vicious Swing, Double Slice, Flurry of Blows, Spellstrike) are left out of the switches. */
   const AUTO_EXTRAS = { precise: { state: 'panache', label: 'while you have panache' }, rage: { state: 'rage', label: 'while you are raging' } };
-  function extrasOf(ch) { return SE.known(ch.sheet || {}).filter((x) => !x.kind && !x.d20 && x.group !== 'activity'); }
+  function extrasOf(ch) { return SE.known(ch.sheet || {}, ch.companions || []).filter((x) => !x.kind && !x.d20 && x.group !== 'activity'); }
   /* Extras that come on by themselves against an off-guard target (and stay a switch otherwise): Sneak Attack. Its
    * weapons (agile, finesse, ranged) are still its own to pick. */
   const OFF_GUARD_EXTRAS = { sneak: 'against an off-guard target' };
@@ -913,13 +990,14 @@
    * extra switched on are in damage; auto: the state it follows, for extras the player can't switch by hand.
    */
   function strikeView(o, ch, tracker, lo) {
+    if (o.strike.pet) return { damage: (o.strike.damage || []).map((d) => Object.assign({}, d)), extras: [], spent: [] };   // a companion's: its own damage
     const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, damage: strikeDamage(o, lo) };
     const list = extrasOf(ch), byTrait = traitDamage(o, tracker, base.damage);
     if (!list.length) return { damage: base.damage.concat(byTrait.damage), extras: byTrait.extras, spent: [] };
     // Players often type Sneak Attack into a weapon's extra damage in Pathbuilder ("2d6 precision"). With a switch for
     // precision damage, that always-on copy goes, or it would be counted twice.
     if (list.some((x) => x.precision)) base.damage = base.damage.filter((d, i) => i === 0 || !(d.precision || /^precision$/i.test(d.type || '')));
-    const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker) })[0];
+    const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker) }, ch.companions || [])[0];
     const mine = new Set(list.map((x) => x.id));
     const og = targetOffGuard(tracker);
     const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : og && OFF_GUARD_EXTRAS[x.id] ? { auto: OFF_GUARD_EXTRAS[x.id] } : null));
@@ -961,20 +1039,20 @@
   /** Switches an extra on or off by hand (one of a group switches off the rest: Finisher and Precise Strike). */
   function toggleExtra(tracker, ch, id) {
     const tr = JSON.parse(JSON.stringify(tracker));
-    tr.extras = SE.toggle(ch.sheet, tr.extras, id);
+    tr.extras = SE.toggle(ch.sheet, tr.extras, id, ch.companions || []);
     return tr;
   }
   /** After a Strike: what lasts one attack is switched off, and on a hit what lasts until one (a precision edge).
    * hit: true, false, or null when the result is not known (then only the one-attack extras go). */
   /** A hit told after the roll (no DC was typed): what lasts until a hit goes now. */
   function afterHit(tracker, ch, o, lo) {
-    if (!o.strike) return tracker;
+    if (!o.strike || o.strike.pet) return tracker;
     const spent = strikeView(o, ch, tracker, lo).spent.filter((x) => x.until === 'hit');
     const next = SE.spend(tracker.extras, { spent }, true);
     return next ? Object.assign({}, tracker, { extras: next }) : tracker;
   }
   function afterStrike(tracker, ch, o, lo, hit) {
-    if (!o.strike) return tracker;
+    if (!o.strike || o.strike.pet) return tracker;
     const view = strikeView(o, ch, tracker, lo);
     const next = SE.spend(tracker.extras, { spent: view.spent }, hit === true);
     if (!next) return tracker;
@@ -1023,7 +1101,7 @@
    * each weapon), extraDice, rollTwice (fortune), finisher, hit, crit (sentences for a hit and a critical hit) }.
    */
   function strikeActivity(o, ch) {
-    if (!o || o.strike || o.spell || o.skill || o.cost === 'reaction' || isAttack(o)) return null;
+    if (!o || o.pet || o.strike || o.spell || o.skill || o.cost === 'reaction' || isAttack(o)) return null;
     const text = o.text || '', m = MAKES_STRIKES.exec(text);
     if (!m) return null;
     const req = o.requirements || '', both = text + ' ' + req, level = (ch && ch.level) || 1;
@@ -1054,7 +1132,7 @@
     const lo = loadout(ch, held || defaultLoadout(ch));
     const out = [];
     for (const w of ch.options || []) {
-      if (!w.strike || w.strike.thrall) continue;      // a thrall's Strike is commanded, not one of yours
+      if (!w.strike || w.strike.thrall || w.strike.pet) continue;      // a thrall's or a companion's Strike is commanded, not one of yours
       const melee = w.strike.attackType !== 'ranged';
       if ((a.melee && !melee) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed'))) continue;
       const hands = w.strike.hands || {};
@@ -1175,6 +1253,7 @@
    * Returns { status: 'ready'|'unlocked'|'check'|'blocked', reasons: [], checks: [], unlockedBy, roll, frequency }.
    */
   function assess(o, ctx) {
+    if (o.pet) return assessPet(o, ctx);
     const reasons = [], checks = [];
     const conds = ctx.conditions || [], turn = ctx.turn || freshTurn(), states = ctx.states || {};
     const pool = actionPool(conds);
@@ -1260,6 +1339,9 @@
       }
     }
 
+    const cmd = commandOf(o, ctx.character);
+    if (cmd && petTurn(turn, cmd).mature) reasons.push(petName(ctx.character, cmd) + ' used its one action without a command: no command this round.');
+
     for (let i = reasons.length - 1; i > 0; i--) if (reasons.indexOf(reasons[i]) < i) reasons.splice(i, 1);
     const status = reasons.length ? 'blocked' : unlockedBy ? 'unlocked' : checks.length ? 'check' : 'ready';
     return { status, reasons, checks, unlockedBy: status === 'unlocked' ? unlockedBy : null, roll: rollFor(o, Object.assign({}, ctx, { turn })), frequency: freq, spell };
@@ -1283,6 +1365,7 @@
    * caster casting it higher), Focus Point or prepared copy. Nothing left: the actions are still spent, nothing else.
    * Returns a new tracker; the old one is left alone so the screen can undo. */
   function use(tracker, o, actions, more) {
+    if (o.pet) return usePet(tracker, o, more && more.character);
     const tr = JSON.parse(JSON.stringify(tracker));
     const ch = more && more.character;
     if (ch && o.spell && !o.spell.cantrip) {
@@ -1300,6 +1383,8 @@
     if (frequencyOf(o.frequency)) tr.uses[o.id] = (tr.uses[o.id] || 0) + 1;
     turn.used.push(o.id);
     turn.last = o.id;
+    const cmd = commandOf(o, ch);
+    if (cmd) { const p = petTurn(turn, cmd); p.commands += 1; turn.pets = Object.assign({}, turn.pets, { [cmd]: p }); }
     // the weapons attacked with, and at whom (more.weapons: an activity's Strikes)
     const weapons = o.strike ? [o] : (more && more.weapons) || [];
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
@@ -1417,6 +1502,8 @@
     if (last && tr.turn.struck) { const k = tr.turn.struck.map((x) => x.by).lastIndexOf(last); if (k >= 0) tr.turn.struck = tr.turn.struck.filter((x, i) => i < k || x.by !== last); }
     const o = last && (ch.options || []).find((x) => x.id === last);
     if (o) tr.turn.attacks = Math.max(0, tr.turn.attacks - attackCount(o));
+    const cmd = o && commandOf(o, ch);
+    if (cmd) { const p = petTurn(tr.turn, cmd); p.commands = Math.max(0, p.commands - 1); tr.turn.pets = Object.assign({}, tr.turn.pets, { [cmd]: p }); }
     tr.turn.last = tr.turn.used[tr.turn.used.length - 1] || null;
     tr.turn.lastHand = null;
     return tr;
@@ -1455,6 +1542,7 @@
     const tr = JSON.parse(JSON.stringify(ended.tracker));
     const notes = ended.notes.slice();
     tr.turn = freshTurn();
+    tr.extras = supportOff(tr.extras);                // a companion's Support lasts until the start of your next turn
     delete tr.readied;                                // a readied action not used by now is lost
     if (tr.states) tr.states.aidReady = false;        // and so is a preparation to Aid
     const t = tick(tr.conditions, 'start');
@@ -1513,6 +1601,7 @@
     delete tr.readied;
     tr.dimmed = [];
     tr.turn = freshTurn();
+    tr.extras = supportOff(tr.extras);
     tr.round = 1;
     tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false });
     tr.uses = resetUses(tr.uses, character, 'encounter');
@@ -1656,7 +1745,7 @@
   };
   /** Why an option is a good third action (thirdAction(o)), or '' when it isn't one. */
   function thirdAction(o) {
-    if (!o || (o.traits || []).includes('attack')) return '';
+    if (!o || o.pet || (o.traits || []).includes('attack')) return '';
     const name = String(o.name || '').toLowerCase();
     if (THIRD_ACTIONS[name]) return o.cost === 'reaction' ? '' : THIRD_ACTIONS[name];
     if (o.cost !== 1 && o.cost !== 'free') return '';
@@ -1699,7 +1788,7 @@
   function offTurnStrikes(ch, ctx, readied) {
     const lo = loadout(ch, ctx.held || defaultLoadout(ch));
     const turn = Object.assign({}, ctx.turn || freshTurn(), { attacks: readied ? readied.attacks || 0 : 0 });
-    return (ch.options || []).filter((o) => o.strike && !o.strike.thrall && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
+    return (ch.options || []).filter((o) => o.strike && !o.strike.thrall && !o.strike.pet && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
       .map((o) => ({ o, roll: rollFor(o, Object.assign({}, ctx, { turn })) }));
   }
 
@@ -1707,7 +1796,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, spellRankOf, reactionStrikes, offTurnStrikes,

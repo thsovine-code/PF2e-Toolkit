@@ -42,7 +42,7 @@ A PDF works, but a JSON knows more, so use the JSON when you have it:
 - A PDF prints rules text as one run, so for a feat the lists lack, the app can't split off its trigger or requirements.
 - Items with an activation (potions, wands, worn items) become cards marked "Item".
 - The only shields it finds are the ones in the Items line.
-- A pet's or companion's PDF is refused: import the character's own.
+- A pet's PDF (an animal companion's, a familiar's) adds the pet to its character instead: see **Companions** below.
 - The header says "from a PDF" so you know which kind of file you used.
 - The PDF is read in the browser. Nothing is uploaded anywhere.
 
@@ -185,6 +185,29 @@ The Rolls column stays where it is beside it.
   1 free · 2 attacks planned, 2 this turn in all (next −10)".
 - Reactions are used straight away, since they happen on someone else's turn.
 - The plan is saved with the character, and Undo takes plan changes back too.
+
+**Companions.** Import a pet's Pathbuilder PDF (its stat block, with the minion trait) the way you import a character.
+It joins the character whose JSON lists it as a pet; otherwise the app asks to add it to the character on screen.
+Importing it again updates it; it is kept with the character, so it comes back when the character is rebuilt.
+- **Its cards** are in a **Companion** section of their own: **Command <name>**, its Strikes (with its own attack
+  bonus and damage), Stride (and Fly, Swim, Climb or Burrow with that Speed), Step, **Support** when its stat block has
+  a Support Benefit, its own actions, and **Another action** for anything else you tell it to do.
+- **Command** is one of your actions (auditory, concentrate) and gives it 2. Command it twice for 4. The basic
+  **Command an Animal** card does the same when you have one animal companion.
+- **A mature companion** (Pathbuilder names it "Mature Bear", "Nimble Bear"...) can use 1 action on your turn without a
+  command, to Stride or Strike. Its cards say so, in amber. Once it has, it does nothing else that round, and
+  Command is greyed: "no command this round".
+- **Its own multiple attack penalty.** Its Strikes take −5 then −10 (−4 then −8 with an agile one), counted apart from
+  yours: Bruno's Jaws don't make your next Strike worse.
+- **Support** has to be its first action, and only moves come after it. Using it switches its Support damage on for
+  your Strikes ("Support: Bruno +1d8 slashing"), until the start of your next turn.
+- **Its lane.** A line at the top of This turn (or at the top of the Companion cards, with planning off) shows its
+  actions as diamonds: filled for spent, hollow for left, red for any past what its commands gave it, dashed for a
+  mature companion's one action on its own. It also says what it can still do, and has a **Command** button and its HP
+  (type -7, +5 or 30 there, as in your own HP box). × takes the pet off the character.
+- **Planning.** Its steps go in This turn between yours, and each is worked out as the turn would stand by then. Its
+  steps don't count toward your actions in the summary line. A step it can't take shows greyed with the reason, and
+  can still be used.
 
 **Targets.** The Targets panel (right column, above the rolls; in the side column when the Rolls column is off) keeps the enemies you're fighting, with what the GM has told you about
 them: AC, Fortitude, Reflex, Will and Perception modifiers, and HP. Anything left blank stays unknown. **+** by the
@@ -542,6 +565,9 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **Your HP is on your token.** Damage, healing and temporary HP typed in the Bone Ledger go onto your token's Stat
   Bubbles, and the GM's changes there come back (the log says "HP changed in Owlbear"). The first time the link sees
   your token, the token's HP is taken. Your token is the one named like your character; pick another in Settings.
+- **Your companion's HP is on its token** the same way, when the GM Aid has the pet in the party (its token linked
+  as a PC). Its token is the one named like it ("Bruno", or "Bruno - Mature Bear"); pick another in Settings. Its
+  hits send damage to the GM Aid like yours.
 - **Only while the fight is live.** Creatures are live targets only while the GM Aid has an encounter live in
   Owlbear. When it stops (or the GM Aid is closed for a minute), they drop out of Targets, and the **live** tag with
   them. Creatures of an encounter the GM is still setting up don't show.

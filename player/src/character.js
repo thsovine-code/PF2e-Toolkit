@@ -172,11 +172,85 @@
     const L = libsOf(libs);
     const conv = PB.convertStatBlock(lines, { lookupSpell: L.lookupSpell });
     if (conv.error) return { error: conv.error };
-    if (PB.isPetSheet(conv.sheet)) return { error: 'That is a pet\'s or companion\'s stat block. Import the character\'s own PDF.' };
+    if (PB.isPetSheet(conv.sheet)) return { error: 'That is a pet\'s or companion\'s stat block: load its character first, then import it again to add it to them.', pet: true };
     conv.sheet.strikes = Ref.pcStrikes(L.gear, conv.sheet.strikes, false);
     const ch = assemble(pdfBuild(conv), conv, L, conv.sheet.abilities || [], picks);
     ch.fromPdf = true;
     return ch;
+  }
+
+  /* ---------- Companions: an animal companion, a familiar or another minion, from its own stat block PDF ---------- */
+  /* A mature companion (or one grown past it: nimble, savage, indomitable...) acts once on its owner's turn without a
+   * command. Pathbuilder puts the stage in the pet's name line ("Bruno - Mature Bear"). */
+  const GROWN = /\b(?:mature|nimble|savage|indomitable|incredible|specialized)\b/i;
+  /**
+   * lines: what pdf-text.js read from a pet's Pathbuilder PDF. Returns { error } or the companion: { id, name, species,
+   * level, mature, hpMax, sheet }. name: the pet's own name ("Bruno"); species: the rest of the name line ("Mature Bear").
+   */
+  function companionFromPdf(lines) {
+    const conv = PB.convertStatBlock(lines);
+    if (conv.error) return { error: conv.error };
+    if (!PB.isPetSheet(conv.sheet)) return { error: 'That is not a pet\'s stat block (it has no minion trait).' };
+    const full = String(conv.sheet.name || conv.name || 'Companion').trim();
+    const m = /^(.+?)\s+[-\u2013\u2014]\s+(.+)$/.exec(full);
+    const name = m ? m[1].trim() : full, species = m ? m[2].trim() : '';
+    return { id: 'pet-' + (slug(name) || 'companion'), name, species, level: conv.level, mature: GROWN.test(species || full),
+      hpMax: conv.stats.hpMax, sheet: conv.sheet };
+  }
+  /** Whether a pet stat block's name is one of the pets a character's JSON names ("Bruno" in its pets list). */
+  function petOf(ch, comp) {
+    const names = (ch && ch.petNames) || [];
+    return names.some((n) => key(n) === key(comp.name) || key(n) === key(comp.sheet.name));
+  }
+  /**
+   * The character with its companions: ch.companions [companion] and their cards among ch.options. comps: companions
+   * from companionFromPdf. Each companion's cards (group 'companion') carry pet: its id, except Command, which is the
+   * character's own action and carries command: its id. A companion counts as mature by its name line or by the
+   * character's Mature Animal Companion feat. Returns a new character; one with no companions comes back as it was.
+   */
+  function attachCompanions(ch, comps) {
+    const list = (comps || []).filter((c) => c && !c.error);
+    if (!ch || ch.error || !list.length) return ch;
+    const feat = (ch.passives || []).concat(ch.options || []).some((o) => /^mature\b.*\bcompanion\b/i.test(o.name || ''))
+      || /\bmature (?:animal|beastmaster) companion\b/i.test(String((ch.sheet && ch.sheet.description) || ''));
+    const companions = list.map((c) => Object.assign({}, c, { mature: c.mature || (feat && (c.sheet.traits || []).includes('animal')) }));
+    const options = (ch.options || []).filter((o) => o.group !== 'companion');
+    for (const c of companions) options.push(...companionOptions(c));
+    return Object.assign({}, ch, { companions, options });
+  }
+  /** A companion's cards: Command it (the character's action), then its Strikes, its moves, Support, its own actions,
+   * and Another action for whatever else it is told to do. */
+  function companionOptions(c) {
+    const s = c.sheet, base = 'pet:' + c.id + ':', out = [];
+    const card = (id, more) => out.push(Object.assign({ id: base + id, cost: 1, traits: [], trigger: '', requirements: '', frequency: '', text: '', source: c.name,
+      group: 'companion', skill: null, trainedOnly: false, pet: c.id }, more));
+    out.push({ id: base + 'command', name: 'Command ' + c.name, cost: 1, traits: ['auditory', 'concentrate'], trigger: '', requirements: '', frequency: '',
+      text: 'Command a Minion: ' + c.name + ' gains 2 actions this round, on your turn. Command it twice for 4.'
+        + (c.mature ? ' Without a command it can still use 1 action on your turn, to Stride or Strike; then you can\'t command it this round.' : ''),
+      source: 'Command a Minion', group: 'companion', skill: null, trainedOnly: false, command: c.id });
+    for (const st of s.strikes || []) {
+      const traits = (st.traits || []).slice();
+      if (!traits.includes('attack')) traits.unshift('attack');
+      card('strike:' + st.id, { name: st.name, traits, text: c.name + '\'s ' + st.attackType + ' Strike. Its own multiple attack penalty, apart from yours.',
+        strike: { id: st.id, bonus: st.bonus, damage: st.damage, attackType: st.attackType, agile: traits.includes('agile'), hands: { hold: 0, strike: 0, twoHand: null }, weaponGroup: null, potency: 0, grievous: false, pet: true } });
+    }
+    const MOVE = { land: 'Stride', fly: 'Fly', swim: 'Swim', climb: 'Climb', burrow: 'Burrow' };
+    for (const sp of s.speeds || []) {
+      const n = MOVE[sp.type];
+      if (n && Number(sp.value) > 0) card(sp.type === 'land' ? 'stride' : 'move:' + sp.type, { name: n, traits: ['move'], text: c.name + ' moves up to ' + sp.value + ' feet.', speed: Number(sp.value), matureOk: true });
+    }
+    card('step', { name: 'Step', traits: ['move'], text: c.name + ' moves 5 feet without triggering reactions.' });
+    const sb = (s.abilities || []).find((a) => key(a.name) === 'support benefit');
+    if (sb) card('support', { name: 'Support', text: 'Support Benefit: ' + String(sb.text || '').replace(/^support benefit\s*/i, ''), support: true,
+      requirements: '' });
+    for (const a of s.abilities || []) {
+      if (!a || a === sb || !a.name) continue;
+      const cost = a.actionType === 'reaction' ? 'reaction' : a.actionType === 'free' ? 'free' : a.actionType === 'action' && Number(a.actions) >= 1 ? Number(a.actions) : null;
+      if (cost === null || cost === 'reaction') continue;     // passives and reactions are not spent from its actions
+      card('ability:' + slug(a.name), { name: a.name, cost, traits: (a.traits || []).slice(), text: String(a.text || '') });
+    }
+    card('other', { name: 'Another action', text: 'Anything else ' + c.name + ' is told to do: Seek, Interact, a skill action, an ability of its own.' });
+    return out;
   }
 
   /* "a, b (c, d), e" -> ['a', 'b (c, d)', 'e']: commas inside brackets stay. */
@@ -452,12 +526,12 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), classChoices, built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), classChoices, petNames: conv.pets || [], built: BUILD
     };
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 7;
+  const BUILD = 8;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };
@@ -610,5 +684,5 @@
     return best;
   }
 
-  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

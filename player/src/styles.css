@@ -345,6 +345,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .g-strike .card, .g-offense .card { border-top-color: var(--garnet); }
 .g-feat .card { border-top-color: var(--gold-dim); }
 .g-spell .card { border-top-color: var(--verdigris); }
+.g-companion .card { border-top-color: var(--amber); }
 .g-defense .card { border-top-color: var(--violet); }
 .g-move .card { border-top-color: var(--slate); }
 .g-reaction .card { border-top-color: var(--sky); }
@@ -730,6 +731,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .g-strike .card-line, .g-offense .card-line { border-left-color: var(--garnet); }
 .g-feat .card-line { border-left-color: var(--gold-dim); }
 .g-spell .card-line { border-left-color: var(--verdigris); }
+.g-companion .card-line { border-left-color: var(--amber); }
 .g-defense .card-line { border-left-color: var(--violet); }
 .g-move .card-line { border-left-color: var(--slate); }
 .g-reaction .card-line, .rc-cards .card-line { border-left-color: var(--sky); }
@@ -763,6 +765,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .gc-strike, .gc-offense { --gc: var(--garnet); }
 .gc-feat { --gc: var(--gold-dim); }
 .gc-spell { --gc: var(--verdigris); }
+.gc-companion { --gc: var(--amber); }
 .gc-defense { --gc: var(--violet); }
 .gc-move { --gc: var(--slate); }
 .gc-reaction { --gc: var(--sky); }
@@ -1101,3 +1104,26 @@ header.top { z-index: 30; }
 /* the Hands panel's gear: each as wide as what it says, side by side as they fit */
 .gear { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
 .gear li { width: max-content; max-width: 100%; }
+
+/* ---------- A pet's lane (the pet-lanes component): in This turn, or atop the Companion cards ---------- */
+.pet-lanes { display: flex; flex-direction: column; gap: 5px; margin: 0 0 8px; }
+.g-companion .pet-lanes { margin: 0 0 10px; }
+.pet-lane { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 5px 8px; border: 1px solid var(--surface-line); border-left: 3px solid var(--amber); border-radius: 6px; background: var(--surface); font-size: 12px; }
+.pet-lane.over { border-left-color: var(--garnet); }
+.pet-lane.done { opacity: .75; }
+.pl-name { font-weight: 600; color: var(--bone); }
+.pl-pips { display: inline-flex; gap: 3px; }
+.pl-pip { width: 11px; height: 11px; transform: rotate(45deg) scale(.8); border: 1.5px solid var(--amber); background: transparent; }
+.pl-pip.used { background: var(--amber); }
+.pl-pip.over { background: var(--garnet); border-color: var(--garnet); }
+.pl-pip.mature { border-style: dashed; }
+.pl-pip.mature-used { background: var(--amber-dim); border-color: var(--amber-dim); }
+.pl-state { color: var(--bone-dim); margin-right: auto; }
+.pet-lane.over .pl-state { color: var(--garnet-text); }
+.pl-hp { display: inline-flex; align-items: center; gap: 4px; color: var(--bone-dim); }
+.pl-hp b { color: var(--bone); }
+.pl-hp.down b { color: var(--garnet-text); }
+.pl-hp input { width: 44px; padding: 2px 5px; border: 1px solid var(--surface-line); border-radius: 4px; background: var(--ink); color: var(--bone); font: inherit; }
+.pl-tok { color: var(--verdigris); font-size: 11px; }
+.pl-x { color: var(--bone-faint); }
+.pl-x:hover { color: var(--bone); }

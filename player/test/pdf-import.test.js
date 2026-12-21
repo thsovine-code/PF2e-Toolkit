@@ -62,9 +62,20 @@ test('a PDF: an ability the lists lack keeps its own text, items are Items, and 
   assert.deepStrictEqual(opt(sp, 'Fist').strike.hands, { hold: 0, strike: 0, twoHand: null });
 });
 
-test('a pet\'s PDF and what is not a stat block are refused in plain words', () => {
+test('a pet\'s PDF is not a character, and what is not a stat block is refused in plain words', () => {
   assert.match(fromPdf('mannis-pet').error, /pet/);
+  assert.strictEqual(fromPdf('mannis-pet').pet, true, 'the app then adds it to a character');
   assert.match(C.characterFromPdf([], getLibs()).error, /stat block/);
+});
+
+test('a pet\'s PDF is its owner\'s companion: name, stage, Strikes and Support', () => {
+  const pet = C.companionFromPdf(PDF.extractLines(fs.readFileSync(fixture('mannis-pet'))));
+  assert.deepStrictEqual([pet.id, pet.name, pet.species, pet.level, pet.mature, pet.hpMax], ['pet-mannis', 'Mannis', 'Mature Bear', 6, true, 62]);
+  const ch = C.attachCompanions(fromPdf('stannis'), [pet]);
+  const jaws = ch.options.find((o) => o.id === 'pet:pet-mannis:strike:s0'), claw = ch.options.find((o) => o.id === 'pet:pet-mannis:strike:s1');
+  assert.deepStrictEqual([jaws.name, jaws.strike.bonus, claw.name, claw.strike.agile], ['Jaws', 12, 'Claw', true]);
+  assert.ok(O.extrasOf(ch).some((x) => x.id === 'support:pet-mannis' && x.formula === '1d8' && x.type === 'slashing'));
+  assert.match(C.companionFromPdf(PDF.extractLines(fs.readFileSync(fixture('stannis')))).error, /not a pet/);
 });
 
 test('a JSON and a PDF of the same character are one character: the PDF updates it', () => {

@@ -33,8 +33,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `shared/scripts`).
 - `player/src/character.js` (`BLCharacter`): a Pathbuilder export to the player's character, with every option as a
   card object: `{ id, name, cost: 1|2|3|'reaction'|'free'|null, costs?, traits, trigger, requirements, frequency, text,
-  source, group, skill, trainedOnly, strike?, spell? }`. Groups: strike, offense, feat, spell, defense, move, reaction,
-  skill, utility, exploration, passive. The app's `GROUPS` are its sections: a section's `has` lists the card groups it
+  source, group, skill, trainedOnly, strike?, spell? }`. Groups: strike, offense, companion, feat, spell, defense, move,
+  reaction, skill, utility, exploration, passive. The app's `GROUPS` are its sections: a section's `has` lists the card groups it
   shows, in order (Offense is strike then offense; `sectionOf(group)`). `liveEncounter` (Owlbear turn order or a live
   target) hides the exploration section and tab (a search still finds them).
 - Skill picks: `O.skillChoices(o, ch)` (core-actions skill 'trained' = every trained skill, as Aid; `alt` = more
@@ -225,6 +225,25 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   from 'thralls' uses `shared/src/thralls.js` (index.html loads it before character.js): the Thralls passive and a
   `thrall:strike` card (group strike, `strike.thrall`, hold 0). `offTurnStrikes`, `activityWeapons` and `quickMoves`
   leave it out. BUILD 7.
+- Pets (companions; "companion" alone in the code often means the Owlbear companion extension, so its tests are in
+  `player/test/pet.test.js`): `C.companionFromPdf(lines)` gives `{ id: 'pet-<slug>', name, species, level, mature,
+  hpMax, sheet }` from a stat block with the minion trait (characterFromPdf refuses one with `{ error, pet: true }`).
+  `C.attachCompanions(ch, comps)` puts `ch.companions` and their cards (group 'companion') on a character: the
+  character's own `Command <name>` card (`command: id`) and the pet's (`pet: id`; Strikes with `strike.pet`, hold 0;
+  moves with `speed` and `matureOk`; Support with `support`). `ch.petNames` (convertBuild's `pets`) lets the app match a
+  pet to its owner (`C.petOf`). The app keeps the PDFs as `ch.source.pets` [{ id, pdf }]; `buildFrom` / `withPets`
+  attach them on every build, and addCharacter keeps them on a re-import. BUILD 8.
+- Pet turns (options.js): `assess` and `use` hand a pet's card to `assessPet` / `usePet`. `turn.pets[id]` =
+  `{ commands, used, mature, attacks, acted }`; `O.petStatus(ch, turn, id)` sums it up for the lane. `commandOf(o, ch)`:
+  a Command card's pet (also the basic Command an Animal with one animal companion); `use` adds a command,
+  `giveBackAction` takes it back, `assess` blocks it after the mature action. A pet's attacks count in its own
+  `attacks`, not `turn.attacks`; `strikeView` gives a pet Strike its own damage; `afterStrike`/`afterHit`,
+  `strikeActivity`, `thirdAction`, `offTurnStrikes`, `activityWeapons` and `quickMoves` leave pets out. Support turns on
+  SE extra `support:<id>` (`extrasOf`, `SE.apply` and `SE.toggle` get `ch.companions`); `supportOff` in newTurn and
+  endEncounter. App: `petLanes` / the `pet-lanes` component, `petHp` (tracker.petHp), `applyPetHp`, `addPet`,
+  `removePet`; `petTokens` (OB.myToken by the pet's name, minus your token; Settings pick under
+  `prefs.owlbearTokens[activeId + ':' + id]`), `petHpSignature` watched, syncFromRoom reads its token's HP. The app's
+  `reminders` leave the pets' cards out (the owner's feats are about the owner's actions).
 - Save upgrades: `C.saveUpgrades(ch)` gives `{ fortitude, reflex, will }` of `{ from, fromDegree, toDegree, against,
   chosen, text }`, read by `C.readSaveUpgrade(sentence)` from passives and feats (worked out at runtime, like
   reminders). The app's `saveUps`, `saveUpTip` (the chips' ▲ and tooltip) and `applySaveUps(e)` in rollStat and

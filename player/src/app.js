@@ -36,6 +36,7 @@
   /* has: the card groups a section shows, in this order (Offense is the Strikes, then the other attacks and maneuvers). */
   const GROUPS = [
     { key: 'offense', label: 'Offense', encounter: true, has: ['strike', 'offense'] },
+    { key: 'companion', label: 'Companion', encounter: true },   // a pet's cards (character.js attachCompanions), and Command
     { key: 'feat', label: 'Class & feat actions', encounter: true },
     { key: 'spell', label: 'Spells', encounter: true },
     { key: 'defense', label: 'Defense', encounter: true },
@@ -327,6 +328,40 @@
         const picked = (this.prefs.owlbearTokens || {})[this.activeId];
         return OB.myToken(this.room.tokens, this.character, this.room.player && this.room.player.id, picked);
       },
+      /** Each pet's token: { pet id: token or null }: the one picked in Settings, else the one named like the pet (not yours). */
+      petTokens() {
+        const out = {};
+        if (!this.room || !this.character) return out;
+        const mine = this.myToken && this.myToken.id;
+        for (const c of this.character.companions || []) {
+          const picked = (this.prefs.owlbearTokens || {})[this.activeId + ':' + c.id];
+          const t = OB.myToken((this.room.tokens || []).filter((x) => x.id !== mine), c, this.room.player && this.room.player.id, picked);
+          out[c.id] = t || null;
+        }
+        return out;
+      },
+      /** Changes to the pets' HP that go to their tokens, watched (as hpSignature). */
+      petHpSignature() {
+        if (!this.character || !this.tracker) return '';
+        return (this.character.companions || []).map((c) => { const t = this.petTokens[c.id], hp = this.petHp(c.id); return t ? t.id + ':' + hp.current + ':' + hp.temp : ''; }).join('|');
+      },
+      /** The pets' lanes in This turn: [{ id, name, species, max, hp, token, st (O.petStatus), cmd (its Command card),
+       * pips ['used'|'left'|'over'|'mature'|'mature-used'], text }], as the turn stands after the plan. */
+      petLanes() {
+        if (!this.character || !this.tracker) return [];
+        const turn = (this.shown || this.tracker).turn;
+        return (this.character.companions || []).map((c) => {
+          const st = O.petStatus(this.character, turn, c.id), cmd = this.cards.find((x) => x.o.command === c.id) || null;
+          const pips = [];
+          for (let i = 0; i < Math.max(st.granted, st.used); i++) pips.push(i >= st.granted ? 'over' : i < st.used ? 'used' : 'left');
+          if (!st.granted && st.mature) pips.push(st.matureUsed ? 'mature-used' : 'mature');
+          const text = st.matureUsed ? 'Acted on its own: done this round'
+            : st.granted ? st.left + ' of ' + st.granted + ' action' + (st.granted === 1 ? '' : 's') + ' left' + (st.over ? ' · ' + st.over + ' past what it was given' : '')
+            : st.mature ? 'Not commanded · it can Stride or Strike once on its own' : 'Not commanded';
+          return { id: c.id, name: c.name, species: c.species, max: c.hpMax, hp: this.petHp(c.id), token: this.petTokens[c.id] || null, st, cmd, pips,
+            text: text + (st.supported ? ' · Support on' : '') };
+        });
+      },
       /** What the header and Settings say about the link: { level: 'ok' | 'wait' | 'off', text }. */
       linkStatus() {
         if (!this.linkCode) return { level: 'off', text: 'Not linked' };
@@ -466,7 +501,8 @@
       strikeViewsNow() { return this.strikeViewsOf(this.tracker, this.loadoutNow); },
       /** What each spell draws on (slots, Focus Points, copies), worked out once for all the cards. */
       /** What the character's other feats say about each card: { optionId: [reminders] }. */
-      reminders() { return this.character ? C.reminders(this.character) : {}; },
+      // (worked out without the pets' cards: your feats are about your own actions, not your companion's Stride)
+      reminders() { return this.character ? C.reminders(Object.assign({}, this.character, { options: this.character.options.filter((o) => o.group !== 'companion') })) : {}; },
       /** The features that change a save's result (Evasion, Juggernaut, Bravery...): { fortitude, reflex, will }. */
       saveUps() { return C.saveUpgrades(this.character); },
       spellUse() { return this.character && this.tracker ? O.spellUse(this.character, this.tracker.spells) : { tracked: [], byOption: {} }; },
@@ -516,7 +552,7 @@
         const left = this.actionsLeft;
         let n = 0, free = 0;
         for (const s of this.planned) {
-          if (!s.view) continue;
+          if (!s.view || s.o.pet) continue;   // a pet's step is spent from its own actions (its lane shows them)
           const cost = typeof s.entry.actions === 'number' ? s.entry.actions : s.o.cost;
           if (typeof cost === 'number') n += cost; else if (cost === 'free' && !s.o.swap) free++;   // a Swap's second half is no free action of its own
         }
@@ -630,8 +666,8 @@
        * the weapons in hand (after the plan), or the unarmed ones when the hands hold no weapon. */
       quickMoves() {
         if (!this.character) return null;
-        const by = (n) => this.cards.find((c) => !c.o.strike && c.o.name.toLowerCase() === n) || null;
-        const held = new Set(this.loadout ? this.loadout.held.map((h) => h.id) : []), strikes = this.cards.filter((c) => c.o.strike && !c.o.strike.thrall);
+        const by = (n) => this.cards.find((c) => !c.o.strike && !c.o.pet && c.o.name.toLowerCase() === n) || null;
+        const held = new Set(this.loadout ? this.loadout.held.map((h) => h.id) : []), strikes = this.cards.filter((c) => c.o.strike && !c.o.strike.thrall && !c.o.pet);
         const inHand = strikes.filter((c) => held.has(c.o.id));
         return { strikes: inHand.length ? inHand : strikes.filter((c) => c.o.traits.includes('unarmed')), stride: by('stride'), step: by('step') };
       },
@@ -728,6 +764,16 @@
       /* Chips added or taken off: whether the strip's arrows are needed. */
       favChips() { this.$nextTick(() => this.favScrollCheck()); },
       /* HP changed here (typed, a new day, undo): onto your token, unless it is what the token already holds. */
+      petHpSignature(sig) {
+        if (!sig || !this.linker) return;
+        for (const c of (this.character && this.character.companions) || []) {
+          const tok = this.petTokens[c.id], last = tok && this.linkSynced[tok.id];
+          if (!last) continue;                              // not agreed yet: the room's next message does that
+          const mine = this.petHp(c.id);
+          if (mine.current === last.current && mine.temp === last.temp) continue;
+          if (this.linker.send({ type: 'hp', tokenId: tok.id, current: mine.current, temp: mine.temp })) this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: { current: mine.current, temp: mine.temp } });
+        }
+      },
       hpSignature(sig) {
         if (!sig || !this.linker) return;
         const tok = this.myToken, last = this.linkSynced[tok.id];
@@ -896,8 +942,10 @@
           let ch = make(libs);
           if (ch.error) { this.flash(ch.error); return; }
           // Importing the file again keeps the class choices picked here for this character.
-          const was = this.characters[ch.id], picks = was && was.source && was.source.picks;
+          const was = this.characters[ch.id], picks = was && was.source && was.source.picks, pets = was && was.source && was.source.pets;
           if (picks) { ch = make(libs, picks); if (source) source = Object.assign({}, source, { picks }); }
+          // and its pets
+          if (pets && pets.length) { ch = this.withPets(ch, pets); if (source) source = Object.assign({}, source, { pets }); }
           ch.importedAt = new Date().toISOString();
           if (source) ch.source = source;
           const old = this.trackers[ch.id];
@@ -924,6 +972,9 @@
           try { lines = await window.PF2EPdfText.extractLinesAsync(await file.arrayBuffer()); }
           catch (e) { this.flash(e.message); return; }
           finally { this.busy = false; }
+          // A pet's stat block (the minion trait) joins a character instead.
+          const pet = C.companionFromPdf(lines);
+          if (!pet.error) { this.addPet(pet, lines); return; }
           await this.addCharacter((libs, picks) => C.characterFromPdf(lines, libs, picks), file.name, { pdf: lines });
           return;
         }
@@ -954,7 +1005,12 @@
         this.save();
       },
       /** The character built again from what it was imported from ({ json } or { pdf }), with its class picks. */
-      buildFrom(source, libs) { return source.json ? C.buildCharacter(source.json, libs, source.picks) : C.characterFromPdf(source.pdf, libs, source.picks); },
+      buildFrom(source, libs) {
+        const ch = source.json ? C.buildCharacter(source.json, libs, source.picks) : C.characterFromPdf(source.pdf, libs, source.picks);
+        return this.withPets(ch, source.pets);
+      },
+      /** The character with its pets (source.pets: [{ id, pdf: lines }]) read again from their PDFs. */
+      withPets(ch, pets) { return pets && pets.length ? C.attachCompanions(ch, pets.map((p) => C.companionFromPdf(p.pdf))) : ch; },
       /** A class choice the file doesn't name (Hybrid Study: Laughing Shadow), picked here: kept with the character's source
        * and built in at once, so its feature's card and actions show. */
       async setClassPick(feature, option) {
@@ -970,6 +1026,69 @@
         this.characters = Object.assign({}, this.characters, { [ch.id]: Object.assign(n, { importedAt: ch.importedAt, source }) });
         this.save();
         this.flash(option ? feature + ': ' + option + '. Its rules are on your cards now.' : feature + ': not picked.');
+      },
+      /** A pet's PDF: it joins the character whose file names it as a pet, else (asked first) the one on screen. Kept
+       * with that character's source, so a rebuild reads it again; importing it again updates it. */
+      addPet(pet, lines) {
+        const chars = Object.values(this.characters);
+        if (!chars.length) { this.flash('That is ' + pet.name + '\'s stat block: load ' + pet.name + '\'s character first, then import it again.'); return; }
+        let ch = chars.find((c) => C.petOf(c, pet)) || null;
+        if (!ch) {
+          ch = this.character;
+          if (!ch || !confirm('Add ' + pet.name + (pet.species ? ' (' + pet.species + ')' : '') + ' to ' + ch.name + ' as a companion?')) return;
+        }
+        const source = Object.assign({}, ch.source || {}), had = (source.pets || []).some((p) => p.id === pet.id);
+        source.pets = (source.pets || []).filter((p) => p.id !== pet.id).concat({ id: pet.id, pdf: lines });
+        const n = C.attachCompanions(Object.assign({}, ch, { companions: [] }), source.pets.map((p) => C.companionFromPdf(p.pdf)));
+        this.characters = Object.assign({}, this.characters, { [ch.id]: Object.assign(n, { source: ch.source ? source : undefined }) });
+        if (!ch.source) this.flash('Import ' + ch.name + '\'s file again too, or ' + pet.name + ' goes when the app next rebuilds them.');
+        const tr = JSON.parse(JSON.stringify(this.trackers[ch.id] || O.freshTracker(n)));
+        tr.petHp = Object.assign({}, tr.petHp);
+        if (!tr.petHp[pet.id] || !had) tr.petHp[pet.id] = { current: pet.hpMax, temp: 0 };
+        this.trackers = Object.assign({}, this.trackers, { [ch.id]: tr });
+        if (this.activeId !== ch.id) this.pick(ch.id);
+        this.save();
+        if (ch.source) this.flash((had ? 'Updated ' : 'Added ') + pet.name + ' to ' + ch.name + ': its cards are under Companion.');
+      },
+      /** Takes a pet off the character on screen. */
+      removePet(id) {
+        const ch = this.character, c = ch && (ch.companions || []).find((x) => x.id === id);
+        if (!c || !confirm('Remove ' + c.name + ' from ' + ch.name + '?')) return;
+        const source = ch.source ? Object.assign({}, ch.source, { pets: (ch.source.pets || []).filter((p) => p.id !== id) }) : ch.source;
+        const rest = (ch.companions || []).filter((x) => x.id !== id);
+        const n = Object.assign({}, ch, { companions: rest, options: ch.options.filter((o) => o.pet !== id && o.command !== id) });
+        if (source) n.source = source;
+        this.characters = Object.assign({}, this.characters, { [ch.id]: n });
+        this.save();
+        this.flash(c.name + ' removed.');
+      },
+      /** A pet's HP: { current, temp }, full when nothing was kept. */
+      petHp(id) {
+        const c = this.character && (this.character.companions || []).find((x) => x.id === id);
+        const h = this.tracker && this.tracker.petHp && this.tracker.petHp[id];
+        return { current: h && Number.isFinite(h.current) ? h.current : c ? c.hpMax : 0, temp: (h && h.temp) || 0 };
+      },
+      /** The lane's HP box: -7 damage, +5 healing, 30 to set it (as your own HP box). */
+      applyPetHp(id, ev) {
+        const typed = String(ev.target.value || '').trim(), change = O.parseHp(typed);
+        const c = (this.character.companions || []).find((x) => x.id === id);
+        if (!change || !c) { if (typed) this.flash('Type -7 for damage, +5 to heal, or 30 to set it.'); return; }
+        if (change.kind !== 'set' && change.n <= 0) return;
+        const tr = JSON.parse(JSON.stringify(this.tracker)), before = this.petHp(id);
+        tr.petHp = Object.assign({}, tr.petHp, { [id]: O.applyHp(before, c.hpMax, change.kind, change.n) });
+        ev.target.value = '';
+        this.setTracker(tr);
+        const now = tr.petHp[id];
+        this.addLog({ title: c.name + ': ' + { damage: 'took ' + change.n + ' damage', heal: 'healed ' + change.n, temp: change.n + ' temporary HP', set: 'HP set to ' + now.current }[change.kind],
+          sub: 'HP ' + now.current + '/' + c.hpMax + (now.temp ? ' (+' + now.temp + ' temp)' : '') + (now.current === 0 ? ' · down' : '') });
+      },
+      /** Settings: which token is a pet's ('' for the one named like it). */
+      setPetToken(id, tokenId) {
+        const map = Object.assign({}, this.prefs.owlbearTokens || {}), k = this.activeId + ':' + id;
+        if (tokenId) map[k] = tokenId; else delete map[k];
+        this.prefs.owlbearTokens = map;
+        this.linkSynced = {};
+        this.syncFromRoom();
       },
       pick(id) { this.activeId = id; this.undoStack = []; this.log = []; this.notes = []; this.save(); },
       removeCharacter() {
@@ -1240,6 +1359,7 @@
        * 5 or 10 feet (more at a land Speed of 40 or more); '' for anything else. Encumbered takes 10 feet off every Speed
        * (to no less than 5); immobilized, grabbed or restrained leave 0 ft (speedNote says why). plain: without them. */
       moveSpeed(o, plain) {
+        if (o.pet) return o.speed ? o.speed + ' ft' : o.name === 'Step' ? '5 ft' : '';
         const speeds = (this.character && this.character.sheet && this.character.sheet.speeds) || [];
         const conds = (!plain && this.ctx && this.ctx.conditions) || [], is = (k) => conds.some((c) => c.key === k);
         const enc = is('encumbered');
@@ -1904,11 +2024,25 @@
             this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: theirs });
           }
         }
+        // each pet's HP from its token, the same way
+        const petLogs = [];
+        for (const c of (this.character && this.character.companions) || []) {
+          const pt = this.petTokens[c.id], php = pt && OB.tokenHp(pt);
+          if (!php || php.current === null) continue;
+          const last = this.linkSynced[pt.id], mine = this.petHp(c.id), theirs = { current: php.current, temp: php.temp };
+          if (last && last.current === theirs.current && last.temp === theirs.temp) continue;
+          if (mine.current !== theirs.current || mine.temp !== theirs.temp) {
+            tr = Object.assign({}, tr, { petHp: Object.assign({}, tr.petHp, { [c.id]: theirs }) });
+            petLogs.push({ title: c.name + ': ' + (last ? 'HP changed in Owlbear' : 'HP from Owlbear'), sub: 'HP ' + mine.current + ' → ' + theirs.current + (theirs.temp ? ' (+' + theirs.temp + ' temp)' : '') + ' · ' + pt.name });
+          }
+          this.linkSynced = Object.assign({}, this.linkSynced, { [pt.id]: theirs });
+        }
         // the picked creature died (mergeLive let it go): say so, or rolls would quietly stop being judged
         const was = this.tracker.targetId && !tr.targetId && (tr.targets || []).find((t) => t.id === this.tracker.targetId && t.dead);
         if (JSON.stringify(tr) !== JSON.stringify(this.tracker)) this.writeTracker(tr);
         if (was) this.flash(was.name + ' is dead: no target picked.');
         if (log) this.logLife(log.entry, log.life);
+        for (const e of petLogs) this.addLog(e);
       },
       /** Settings: which token is yours ('' for the one named like the character). */
       setMyToken(id) {
@@ -2390,6 +2524,12 @@
     props: { hp: { type: Boolean, default: false } },
     computed: forwarded.computed,
     methods: forwarded.methods
+  });
+  /* The pets' lanes: each pet's actions this turn (pips), what it can still do, Command, and its HP. */
+  app.component('pet-lanes', {
+    template: '#pet-lanes',
+    computed: forwarded.computed,
+    methods: Object.assign({}, forwarded.methods, { command(p) { if (p.cmd) this.$root.act(p.cmd); } })
   });
   app.component('option-card', {
     template: '#option-card',

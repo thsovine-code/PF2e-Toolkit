@@ -7,7 +7,7 @@
      for Vue, which compiles the template below inside the page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
 <title>Bone Ledger</title>
-<link rel="stylesheet" href="src/styles.css?v=d860e531">
+<link rel="stylesheet" href="src/styles.css?v=71485f94">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -103,6 +103,13 @@
                         <span class="opt-text"><span class="opt-label">Your token</span></span>
                         <select :value="(prefs.owlbearTokens || {})[activeId] || ''" @change="setMyToken($event.target.value)" aria-label="Your token">
                           <option value="">The one named {{ character.name }}</option>
+                          <option v-for="t in pcTokens" :key="t.id" :value="t.id">{{ t.name }}</option>
+                        </select>
+                      </div>
+                      <div class="opt" v-for="c in (character && pcTokens.length ? character.companions || [] : [])" :key="'tok-' + c.id">
+                        <span class="opt-text"><span class="opt-label">{{ c.name }}'s token</span><span class="opt-hint">Its HP goes both ways too, if the GM Aid has it as a PC.</span></span>
+                        <select :value="(prefs.owlbearTokens || {})[activeId + ':' + c.id] || ''" @change="setPetToken(c.id, $event.target.value)" :aria-label="c.name + '\'s token'">
+                          <option value="">The one named {{ c.name }}</option>
                           <option v-for="t in pcTokens" :key="t.id" :value="t.id">{{ t.name }}</option>
                         </select>
                       </div>
@@ -284,6 +291,7 @@
           <h2>{{ s.group.label }} <button type="button" class="hidden-count" v-if="s.hidden" @click="toggle('hid:' + s.key)" :aria-pressed="s.reveal" :title="hiddenTip(s)">{{ s.reveal ? 'hide ' + s.hidden + ' again' : s.hidden + ' hidden' }}</button>
             <button v-if="s.subs" class="mini-btn view-toggle" @click="prefs.spellRows = !prefs.spellRows" :title="prefs.spellRows ? 'Show the spells as cards' : 'Show the spells as rows'">{{ prefs.spellRows ? 'Cards' : 'Rows' }}</button>
           </h2>
+          <pet-lanes v-if="s.group.key === 'companion' && !prefs.planTurn"></pet-lanes>
           <!-- Spells by rank: cantrips, each rank, focus spells; as cards or as rows -->
           <template v-if="s.subs">
             <div v-for="sub in s.subs" :key="sub.key" class="rank-group">
@@ -415,6 +423,7 @@
                 <button class="btn small ghost" v-if="plan.some(p => p.done)" @click="clearPlan(true)" title="Take the steps already done off the bar">Clear done</button>
                 <button class="btn small ghost" v-if="plan.length" @click="clearPlan(false)">Clear</button>
               </div>
+              <pet-lanes v-if="petLanes.length"></pet-lanes>
               <p class="quiet plan-empty" v-if="!plan.length">Plan your turn here. The action buttons on the cards below, and the Hands panel's buttons, add a step to this bar instead of doing it. While a plan is up, the cards below show what you could do next, after it. Drag the steps into order, then do each one from here. Reactions are still used straight away.</p>
               <div class="plan-row" v-else @dragover.prevent>
                 <div v-for="(s, i) in planned" :key="s.entry.key" class="plan-step" :class="{ done: s.entry.done, dragging: dragKey === s.entry.key, target: dropAt === i }"
@@ -793,6 +802,26 @@
   <span class="reel-wrap" :class="'is-' + phase" aria-hidden="true"><span class="reel" :class="[phase, { summed }, flash ? 'flash-' + flash : '']"><span class="reel-num" :key="tick" :style="{ animationDuration: dur + 'ms', filter: blur ? 'blur(' + blur + 'px)' : 'none' }">{{ shown === null ? '–' : shown }}</span></span><span class="reel-mod" v-if="modShown" :key="'m' + run">{{ modShown }}</span></span>
 </template>
 
+<!-- A pet's lane (the pet-lanes component): its actions this turn as pips (filled: spent; hollow: left; red: past what
+     its commands gave it; dashed: a mature companion's one action on its own), what it can still do, Command, and HP. -->
+<template id="pet-lanes">
+  <div class="pet-lanes">
+    <div class="pet-lane" v-for="p in petLanes" :key="p.id" :class="{ over: p.st.over, done: p.st.matureUsed }">
+      <span class="pl-name" :title="p.species ? p.name + ', ' + p.species : p.name">{{ p.name }}</span>
+      <span class="pl-pips" v-if="p.pips.length" aria-hidden="true"><span v-for="(k, i) in p.pips" :key="i" class="pl-pip" :class="k"></span></span>
+      <span class="pl-state">{{ p.text }}</span>
+      <button class="btn small" v-if="p.cmd" :class="{ muted: p.cmd.view.status === 'blocked' }" @click="command(p)"
+        :title="(p.cmd.view.status === 'blocked' ? 'Blocked: ' + p.cmd.view.reasons.join(' ') + ' Click to use anyway. ' : '') + (plansIt(p.cmd.o) ? 'Add Command to This turn: one of your actions, two of ' + p.name + '\'s' : 'Command ' + p.name + ': one of your actions, two of its')"><span class="cost">&#9670;</span> Command</button>
+      <label class="pl-hp" :class="{ down: p.hp.current === 0 }" :title="p.name + '\'s HP. Type -7 for damage, +5 to heal, or 30 to set it.' + (p.token ? ' On its token in Owlbear (' + p.token.name + ') too.' : '')">
+        HP <b>{{ p.hp.current }}</b>/{{ p.max }}<span v-if="p.hp.temp"> +{{ p.hp.temp }}</span>
+        <input type="text" inputmode="numeric" placeholder="&plusmn;" @keydown.enter="applyPetHp(p.id, $event)" :aria-label="p.name + '\'s HP change'">
+        <span class="pl-tok" v-if="p.token" aria-hidden="true">&#9673;</span>
+      </label>
+      <button class="mini pl-x" @click="removePet(p.id)" :title="'Remove ' + p.name + ' from ' + character.name">&times;</button>
+    </div>
+  </div>
+</template>
+
 <template id="option-card">
   <!-- A spell as a row (Settings or the Spells heading's Rows button): name, save, range, damage, slots and the cast
        buttons on one line; the rules text opens under it. -->
@@ -982,12 +1011,12 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="src/character.js?v=035230f1"></script>
-<script src="src/options.js?v=09d7bcf3"></script>
+<script src="src/character.js?v=cf598e64"></script>
+<script src="src/options.js?v=0d483e8f"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=7004582a"></script>
 <script src="src/owlbear.js?v=129e60ce"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=953d061a"></script>
+<script src="src/app.js?v=7bd5c8f1"></script>
 </body>
 </html>
