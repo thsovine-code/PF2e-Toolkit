@@ -22,6 +22,8 @@
   else root.BLStore = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const APP = 'bone-ledger-player';
+  const DB = 'bone-ledger';        // the IndexedDB database
+  const KEYS = { store: 'bone-ledger.player.v1', portraits: 'bone-ledger.player.portraits' };   // the two saved records
   const VERSION = 2;
   const DAY = 864e5;
   const BACKUP_DAYS = 14;          // a reminder to back up after this many days without one
@@ -269,6 +271,27 @@
     return out;
   }
 
+  /** A backup made from what is saved, with no help from the app (oops.js, when the app broke): null with nothing saved.
+   * Its characters are slim, which readBackup takes. */
+  async function savedBackup(win, now) {
+    let ls = null, kv = null;
+    try { ls = win.localStorage; } catch (e) { /* locked down */ }
+    try { kv = idbKv(DB, win.indexedDB); } catch (e) { /* none */ }
+    const read = (key) => saver(key, ls, kv).load();
+    const [rec, pics] = await Promise.all([read(KEYS.store), read(KEYS.portraits)]);
+    if (!rec || !isObj(rec.characters) || !Object.keys(rec.characters).length) return null;
+    return makeBackup(Object.assign({}, rec, { portraits: pics && isObj(pics.portraits) ? pics.portraits : pics }), null, now);
+  }
+  /** Hands the player a file of data as JSON. */
+  function download(win, data, name) {
+    const url = win.URL.createObjectURL(new win.Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+    const a = win.document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    win.setTimeout(() => win.URL.revokeObjectURL(url), 1000);
+  }
+
   /** A character as the app keeps one: enough of it to be shown, the rest is built again when it is old (rebuildOld). */
   const looksBuilt = (id, ch) => isObj(ch) && typeof ch.id === 'string' && ch.id === id && typeof ch.name === 'string' && Array.isArray(ch.options) && isObj(ch.sheet);
   /** A portrait is a picture's data: URL; anything else (a web address, a script) is left out. */
@@ -336,5 +359,5 @@
     return bytes >= 1048576 ? (bytes / 1048576).toFixed(bytes >= 10485760 ? 0 : 1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
   }
 
-  return { APP, VERSION, BACKUP_DAYS, newer, idbKv, saver, later, isSlim, slim, slimAll, keepOwn, expandAll, builds, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
+  return { APP, VERSION, DB, KEYS, savedBackup, download, BACKUP_DAYS, newer, idbKv, saver, later, isSlim, slim, slimAll, keepOwn, expandAll, builds, backupName, makeBackup, readBackup, applyBackup, backupDue, sizeText };
 });

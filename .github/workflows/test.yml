@@ -1,0 +1,27 @@
+# Runs `npm test` on GitHub for every push and pull request, so a push that skipped it shows as failed (and GitHub
+# emails whoever pushed). It doesn't hold the site back: GitHub Pages publishes main by itself.
+# The private exports in shared/test/fixtures aren't on GitHub, so the tests that read them are skipped here
+# (PF2E_NO_PRIVATE, shared/test/private.js). `npm test` on the user's computer runs them all.
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test
+        env:
+          PF2E_NO_PRIVATE: '1'

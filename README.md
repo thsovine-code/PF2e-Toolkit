@@ -46,6 +46,8 @@ Importing the same character again, from either kind of file, updates it and kee
   (no settings), to move one character. Older Export files (from before) restore too.
 - **Reminder.** With characters of your own (not the demos), a dot on Export says it's been two weeks since the last
   backup, or there's never been one.
+- **If something breaks:** a notice at the top of the page says so, with **Reload** and **Export backup** (which works
+  even when the rest of the page doesn't) and the details to copy when you report it. Nothing is sent anywhere.
 - **After an update:** the file a character came from is kept with it, so when a new version of the app builds
   characters differently, saved ones are built again by themselves.
 - **Older imports:** characters imported before the file was kept show a note at the top asking you to import them

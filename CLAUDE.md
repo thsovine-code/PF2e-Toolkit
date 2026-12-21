@@ -21,6 +21,11 @@ After changing any script or stylesheet a page loads, run `npm run stamp` before
 while a stamp is stale). Without it a browser can mix a new page with an old cached file from GitHub Pages: a
 new template on old CSS once put the Reactions column on a row of its own.
 
+GitHub runs `npm test` on every push and pull request (`.github/workflows/test.yml`). It only reports: Pages publishes
+`main` whatever the result. After a push, check it with `gh run list`. The private exports aren't on GitHub, so tests
+that read `shared/test/fixtures` take `test` from `shared/test/private.js`: with `PF2E_NO_PRIVATE=1` they are skipped,
+without it a missing file fails. Read a fixture inside a test, never at the top of a file, or the whole file fails there.
+
 No dependencies to install, no bundler, no build step. The player page loads `shared/vendor/vue.global.prod.js` and
 the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 
@@ -217,6 +222,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   rebuildOld. `backupAt` (saved with the store) and `backupInfo` (`backupDue`: 14 days, own = not `ch.demo` /
   `example-*`) put the dot on Export. `keepStorage()` (navigator.storage.persist) on a non-demo import and a restore.
   Settings page 'saving' (refreshStoreInfo on opening it). The Owlbear link code stays in localStorage only.
+- Error notice: `player/src/oops.js` (`BLOops`), the page's first script, plain DOM outside Vue. It hears of the window's
+  errors, unhandled rejections and scripts that don't load; `app.config.errorHandler` and the mount's catch call
+  `OOPS.report(err, where)`. One notice at a time, extensions' errors left out. Its Export calls the app's `exportAll`,
+  else `ST.savedBackup` (from what is saved, slim). The saved records' names are `ST.KEYS`.
 - Slim saves (store.js): `saveNow` writes `ST.slimAll(savedCharacters(), C.BUILD)`: `{ id, name, level, className,
   importedAt, demo, source, slim: stamp }`, no cards. stamp = hash of `source` + ':' + `built`, so never change a
   `ch.source` in place (its hash is remembered per object): replace it. A character with no source or an old `built` is

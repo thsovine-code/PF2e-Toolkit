@@ -29,13 +29,12 @@
   const RL = window.BLReel;
   let hlSeq = 0;                          // keys for the roll highlight's reels
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
-  const STORE = 'bone-ledger.player.v1';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
   /* Saving (store.js): each save goes to localStorage and to IndexedDB, and a load takes the newer; the page mounts once
    * both are read (PRELOAD). */
-  const ST = window.BLStore;
+  const ST = window.BLStore, STORE = ST.KEYS.store;
   const LS = (() => { try { return window.localStorage; } catch (e) { return null; } })();
-  const KV = (() => { try { return ST.idbKv('bone-ledger'); } catch (e) { return null; } })();
+  const KV = (() => { try { return ST.idbKv(ST.DB); } catch (e) { return null; } })();
   const BEFORE_RESTORE = 'bone-ledger.player.before-restore';   // IndexedDB: what the browser had before the last restore
   const BUILDS = ST.builds('bone-ledger.player.builds', KV);    // IndexedDB: the characters' cards, kept apart from each save
   let PRELOAD = { store: null, portraits: null, builds: {} };
@@ -136,7 +135,7 @@
     return Object.assign({}, DEFAULT_PREFS, p);
   }
   /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
-  const PORTRAIT_STORE = 'bone-ledger.player.portraits';
+  const PORTRAIT_STORE = ST.KEYS.portraits;
   const SAVER = ST.saver(STORE, LS, KV), PORTRAIT_SAVER = ST.saver(PORTRAIT_STORE, LS, KV);
   const SAVE_WAIT = 300;   // ms: changes this close together are saved once (save())
   const PORTRAIT_MAX = 1100;     // px: an uploaded picture is scaled down to this on its longer side
@@ -1223,14 +1222,10 @@
         const now = new Date(), ch = only && this.characters[only];
         if (only && !ch) return;
         const data = ST.makeBackup(this.storeState(), only || null, now);
-        const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = ST.backupName(now, ch ? ch.name : null);
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        const name = ST.backupName(now, ch ? ch.name : null);
+        ST.download(window, data, name);
         if (!only) { this.backupAt = now.toISOString(); this.save(); }
-        this.flash((ch ? ch.name : 'Every character') + ' saved to ' + a.download + '. Import it to bring ' + (ch ? 'it' : 'them') + ' back, here or in another browser.');
+        this.flash((ch ? ch.name : 'Every character') + ' saved to ' + name + '. Import it to bring ' + (ch ? 'it' : 'them') + ' back, here or in another browser.');
       },
       exportAll() { this.exportBackup(null); },
       /** A backup file read (ST.readBackup): straight in when the browser has no characters, else Add or Replace is asked. */
@@ -2709,6 +2704,10 @@
     }
   };
   const app = Vue.createApp(ROOT);
+  /* An error in the app's own code (drawing the page, a click, a watcher): the notice in oops.js says so. */
+  const OOPS = window.BLOops;
+  app.config.errorHandler = (err) => OOPS.report(err, 'the app');
+  OOPS.setVersion((/[?&]v=(\w+)/.exec((document.currentScript && document.currentScript.src) || '') || [])[1] || '');
 
   /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
    * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
@@ -2840,5 +2839,9 @@
   // Mounted once the saved data is read from localStorage and IndexedDB (store.js), whichever is newer.
   Promise.all([SAVER.load(), PORTRAIT_SAVER.load(), BUILDS.load()])
     .then(([store, portraits, builds]) => { PRELOAD = { store, portraits, builds }; }, () => {})
-    .then(() => app.mount('#app'));
+    .then(() => {
+      const vm = app.mount('#app');
+      OOPS.setExport(() => { if (!Object.keys(vm.savedCharacters()).length) return false; vm.exportAll(); return true; });
+    })
+    .catch((e) => OOPS.report(e, 'starting the app'));
 })();

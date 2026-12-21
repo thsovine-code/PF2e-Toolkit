@@ -1,18 +1,18 @@
-const test = require('node:test');
+const test = require('./private');   // skips on GitHub what needs a private export
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const PB = require('../src/pathbuilder');
 
-const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'yaratza-pathbuilder2e.json'), 'utf8'));
-const convert = (opts) => PB.convertBuild(PB.findBuilds(fixture)[0], opts);
+const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'yaratza-pathbuilder2e.json'), 'utf8'));   // read by each test
+const convert = (opts) => PB.convertBuild(PB.findBuilds(fixture())[0], opts);
 
 test('a Pathbuilder export is found whether it holds one character, a list, or a builds array', () => {
-  assert.strictEqual(PB.findBuilds(fixture).length, 1);
-  assert.strictEqual(PB.findBuilds(fixture)[0].name, 'Yaratza- real II');
-  assert.strictEqual(PB.findBuilds([fixture, fixture.build]).length, 2);
-  assert.strictEqual(PB.findBuilds({ builds: [fixture, fixture] }).length, 2);
-  assert.strictEqual(PB.findBuilds(fixture.build).length, 1, 'the bare build');
+  assert.strictEqual(PB.findBuilds(fixture()).length, 1);
+  assert.strictEqual(PB.findBuilds(fixture())[0].name, 'Yaratza- real II');
+  assert.strictEqual(PB.findBuilds([fixture(), fixture().build]).length, 2);
+  assert.strictEqual(PB.findBuilds({ builds: [fixture(), fixture()] }).length, 2);
+  assert.strictEqual(PB.findBuilds(fixture().build).length, 1, 'the bare build');
   for (const junk of ['text', 5, null, {}, [], { build: 'x' }]) assert.deepStrictEqual(PB.findBuilds(junk), []);
 });
 

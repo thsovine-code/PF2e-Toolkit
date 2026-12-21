@@ -1,4 +1,4 @@
-const test = require('node:test');
+const test = require('../../shared/test/private');   // skips on GitHub what needs a private export
 const assert = require('node:assert');
 const C = require('../src/character');
 const { getLibs, character, opt } = require('./helpers');

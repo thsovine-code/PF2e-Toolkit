@@ -1172,3 +1172,15 @@ header.top { z-index: 30; }
 .restore-choice { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: start; }
 .restore-choice .btn { width: 100%; }
 .restore-foot { display: flex; justify-content: flex-end; }
+
+/* The notice that something broke (oops.js): over everything, the turn frame and the restore dialog too. */
+.oops { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 950; width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 28px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 16px; border: 1px solid var(--surface-line); border-top: 3px solid var(--garnet); border-radius: 8px; background: var(--surface-raised); color: var(--bone); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.oops p { margin: 0; }
+.oops-head { display: flex; align-items: baseline; gap: 6px; }
+.oops-count { color: var(--bone-faint); }
+.oops-x { margin-left: auto; padding: 0 6px; border: 0; background: none; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; }
+.oops-row { display: flex; gap: 8px; }
+.oops-note:empty { display: none; }
+.oops summary { cursor: pointer; color: var(--bone-faint); font-size: 12px; }
+.oops pre { margin: 6px 0 0; padding: 8px; white-space: pre-wrap; word-break: break-word; font-size: 11px; background: var(--surface); border-radius: 6px; user-select: all; }

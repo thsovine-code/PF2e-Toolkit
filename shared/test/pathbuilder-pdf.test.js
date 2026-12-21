@@ -1,13 +1,14 @@
-const test = require('node:test');
+const test = require('./private');   // skips on GitHub what needs a private export
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { extractLines } = require('../src/pdf-text');
 const PB = require('../src/pathbuilder');
 
-const pdfBytes = fs.readFileSync(path.join(__dirname, 'fixtures', 'stannis-pathbuilder2e.pdf'));
-const lines = extractLines(pdfBytes);
-const convert = (opts) => PB.convertStatBlock(lines, opts);
+const pdfBytes = () => fs.readFileSync(path.join(__dirname, 'fixtures', 'stannis-pathbuilder2e.pdf'));
+let read = null;
+const readLines = () => read || (read = extractLines(pdfBytes()));
+const convert = (opts) => PB.convertStatBlock(readLines(), opts);
 const text = (l) => l.items.map((i) => (i.type === 'icon' ? '[icon]' : i.text)).join('').replace(/\s+/g, ' ').trim();
 
 /* A line the way the extractor makes one: runs of text, bold or not, and icons. */
@@ -16,6 +17,7 @@ const L = (...parts) => ({ page: 1, top: 0, items: parts.map((p) => (p === '#1' 
 const HEAD = [L('*Test PC', '*Wizard 5'), L('*Medium', '*Human'), L('*Perception', ' +9; Low-Light Vision'), L('*AC', ' 20; ', '*Fort', ' +6, ', '*Ref', ' +8, ', '*Will', ' +11'), L('*HP', ' 40'), L('*Speed', ' 25 feet')];
 
 test('the extractor reads the lines of a Chromium-made PDF, in order, with bold and icons', () => {
+  const lines = readLines();
   assert.strictEqual(lines.length, 65);
   assert.deepStrictEqual(lines[0].items.map((i) => [i.text.trim(), i.bold]), [['Stannis Bearathian', true], ['Fighter 6', true]], 'name and level are separate runs');
   assert.deepStrictEqual(lines[1].items.map((i) => i.text.trim()), ['Large', 'Awakened Animal', 'Running Animal', 'Humanoid'], 'each trait chip is one run');
@@ -36,10 +38,10 @@ test('a file that is not a readable PDF is refused in plain words, never with a 
   fails(Buffer.from('hello there'), /not a PDF/);
   fails(Buffer.alloc(0), /not a PDF/);
   fails(Buffer.from('%PDF-1.4\nnothing else here'), /no page list/);
-  fails(pdfBytes.subarray(0, Math.floor(pdfBytes.length / 2)), /no page list|could not be read|No text/);
+  fails(pdfBytes().subarray(0, Math.floor(pdfBytes().length / 2)), /no page list|could not be read|No text/);
   fails(Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n')]), /No text was found/);
   fails(Buffer.from('%PDF-1.4\n1 0 obj\n<< /Filter /Standard >>\nendobj\ntrailer\n<< /Root 1 0 R /Encrypt 1 0 R >>\n'), /encrypted/);
-  const garbled = Buffer.from(pdfBytes);
+  const garbled = Buffer.from(pdfBytes());
   for (let i = 3000; i < 3400; i++) garbled[i] = (garbled[i] + 77) & 255;       // damage some compressed data
   try { extractLines(garbled); } catch (err) { assert.ok(err instanceof Error && err.message.length > 5); }
 });
