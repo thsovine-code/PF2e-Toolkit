@@ -1806,11 +1806,11 @@
   /**
    * The start of the character's next turn. Ends the shield's raise, refreshes the reaction and per-round uses, takes off
    * the actions stunned cost (stunned goes down by what it took), and lists what the player should know.
-   * Returns { tracker, notes }.
+   * opts.gmCounts: the GM Aid counts the effects' rounds, so they don't run down here. Returns { tracker, notes }.
    */
-  function newTurn(tracker, character) {
+  function newTurn(tracker, character, opts) {
     // New turn without End turn first ends the turn too, as it always has.
-    const ended = tracker.turn && tracker.turn.ended ? { tracker, notes: [] } : endTurn(tracker);
+    const ended = tracker.turn && tracker.turn.ended ? { tracker, notes: [] } : endTurn(tracker, opts);
     const tr = JSON.parse(JSON.stringify(ended.tracker));
     const notes = ended.notes.slice();
     tr.turn = freshTurn();
@@ -1818,7 +1818,7 @@
     delete tr.readied;                                // a readied action not used by now is lost
     // A preparation to Aid is lost too, and a raised shield comes down (a tracker without states gets them here).
     tr.states = Object.assign({}, tr.states, { aidReady: false, shieldRaised: false });
-    const t = tick(tr.conditions, 'start'), ef = EF.tick(tr.effects, 'start');
+    const t = tick(tr.conditions, 'start'), ef = opts && opts.gmCounts ? { effects: tr.effects, notes: [] } : EF.tick(tr.effects, 'start');
     tr.conditions = t.conditions;
     tr.effects = ef.effects;
     notes.push(...t.notes, ...ef.notes);
@@ -1848,18 +1848,19 @@
   /** The end of the character's turn: frightened goes down by 1, and timers that end with your turn run down. Until
    * New turn it is not their turn (turn.ended), which is what "your next turn" is counted from. Ending a turn that has
    * already ended changes nothing. Returns { tracker, notes }. */
-  function endTurn(tracker) {
+  function endTurn(tracker, opts) {
     const tr = JSON.parse(JSON.stringify(tracker));
     const notes = [];
     if (tr.turn && tr.turn.ended) return { tracker: tr, notes };
     tr.turn = Object.assign(tr.turn || freshTurn(), { ended: true });
-    const t = tick(tr.conditions, 'end'), ef = EF.tick(tr.effects, 'end');
+    const t = tick(tr.conditions, 'end'), ef = opts && opts.gmCounts ? { effects: tr.effects, notes: [] } : EF.tick(tr.effects, 'end');
     tr.conditions = t.conditions;
     tr.effects = ef.effects;
     notes.push(...t.notes, ...ef.notes);
     tickTargets(tr, 'end', notes);
     const fr = val(tr.conditions, 'frightened');
-    if (fr > 0) { tr.conditions = setConditionValue(tr.conditions, 'frightened', fr - 1); notes.push(fr > 1 ? 'Frightened down to ' + (fr - 1) + '.' : 'Frightened is gone.'); }
+    // frightDone: the GM lowered it already, as this turn ended in the GM Aid
+    if (fr > 0 && !tr.turn.frightDone) { tr.conditions = setConditionValue(tr.conditions, 'frightened', fr - 1); notes.push(fr > 1 ? 'Frightened down to ' + (fr - 1) + '.' : 'Frightened is gone.'); }
     if (has(tr.conditions, 'sickened')) notes.push('Sickened stays until you retch it away (Fortitude save as an action).');
     return { tracker: tr, notes };
   }

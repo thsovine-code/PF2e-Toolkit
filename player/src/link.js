@@ -6,6 +6,8 @@
  *                        { type: 'hp', tokenId, current, temp }    put my HP on my token
  *                        { type: 'roll', id, notation, rollAs }    roll these dice with Dice+ (companion-dice.js)
  *                        { type: 'damage', id, tokenId, amount, parts, title, from }   damage for a GM Aid creature
+ *                        { type: 'pc-change', id, tokenId, conditions, put, drop, shield?, gear?, from }   my PC changed (pc-sync.js)
+ *                        { type: 'ally', id, tokenId (mine), kind, targets: [token id], amount | put | group, title, from }
  *   owlbear → ledger:    { type: 'room', player, tokens }          the room's tokens (owlbear.js reads them)
  *                        { type: 'hp-result', ok, message }        how putting the HP on went
  *                        { type: 'rolling', id } / { type: 'rolled', id, dice | error }   Dice+ is rolling / its dice

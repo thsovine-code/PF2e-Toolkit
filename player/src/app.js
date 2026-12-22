@@ -26,7 +26,8 @@
       return 0;
     } catch (e) { return 0; }
   }    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
-  const RL = window.BLReel, EF = window.PF2EEffects;
+  const RL = window.BLReel, EF = window.PF2EEffects, GS = window.BLGmSync, PS = window.PF2EPcSync;
+  const GM_WAIT = 8000;          // how long the GM Aid has to take a change to your conditions and effects
   let hlSeq = 0;                          // keys for the roll highlight's reels
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
@@ -305,6 +306,12 @@
         linkError: '',
         room: null,
         linkSynced: {},
+        // Your conditions and effects in the GM Aid (gm-sync.js). gmBase: { character id: { key, state } }, what the two
+        // last agreed on: saved, but never part of Undo. gmPending: { id, state } while a change is on its way.
+        gmBase: saved.gmBase || {},
+        gmPending: null,
+        gmSilent: false,       // the last change got no answer: said once, tried again with the next
+        give: null,            // the window that gives healing or an effect to allies: { kind, effect | amount, title, picked, entry }
         linkRelay: LINK_RELAY,
         rolling: 0,            // rolls out with Dice+
         checkWait: false,      // a check's d20 is out with Dice+: no other check until it is back
@@ -413,6 +420,30 @@
       hpSignature() {
         if (!this.myToken || !this.tracker) return '';
         return this.myToken.id + ':' + this.hpNow + ':' + ((this.tracker.hp && this.tracker.hp.temp) || 0);
+      },
+      /** What the GM Aid says of your character, off your token (OB.pcOf), or null. */
+      gmPc() { return this.linkStatus.level === 'ok' && this.myToken ? OB.pcOf(this.myToken) : null; },
+      gmSynced() { return !!(this.gmPc && this.gmPc.sync); },
+      /** The GM Aid runs down your effects' rounds: it has your PC in a live encounter. */
+      gmCounts() { return !!(this.gmSynced && this.gmPc.counts && this.turn.state); },
+      /** Watched: your conditions, effects and shield, as the GM Aid would hear of them. */
+      gmSignature() { return this.gmSynced && this.tracker ? this.activeId + this.myToken.id + GS.signature(this.tracker) : ''; },
+      /** Your AC here and in the GM Aid, when they differ with nothing on its way: { here, gm }, or null. */
+      acDiffers() {
+        if (!this.gmSynced || this.gmPending || !this.defenses || !this.gmBase[this.activeId]) return null;
+        const gm = OB.bubblesOf(this.myToken)['armor class'], here = this.defenses.ac.value;
+        return Number.isFinite(gm) && gm !== here ? { here, gm } : null;
+      },
+      /** The allies you can heal or give an effect to through the GM Aid (OB.allies). */
+      allies() { return this.gmPc && this.gmPc.ally ? OB.allies(this.room.tokens, this.myToken.id) : []; },
+      /** Each with the effects it has from you: [{ ...ally, given: [{ group, label }] }]. */
+      allyRows() {
+        const me = this.myToken && OB.linkOf(this.myToken);
+        return this.allies.map((a) => {
+          const given = new Map();
+          for (const r of a.effects) if (r.by === me) given.set(PS.groupOf(r), GS.unpack([r]).label);
+          return Object.assign({ given: [...given].map(([group, label]) => ({ group, label })) }, a);
+        });
       },
       /** The border round the page: 'mine', 'next', or 'enemy' (an enemy's turn, a thin red one), or ''. */
       turnFrame() {
@@ -832,7 +863,7 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.linkSynced = {}; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.linkSynced = {}; this.gmPending = null; this.give = null; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
       'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
@@ -848,6 +879,7 @@
           if (this.linker.send({ type: 'hp', tokenId: tok.id, current: mine.current, temp: mine.temp })) this.linkSynced = Object.assign({}, this.linkSynced, { [tok.id]: { current: mine.current, temp: mine.temp } });
         }
       },
+      gmSignature() { this.sendToGm(); },
       hpSignature(sig) {
         if (!sig || !this.linker) return;
         const tok = this.myToken, last = this.linkSynced[tok.id];
@@ -1022,7 +1054,7 @@
        * saved so the page needn't build them at each visit, until local storage has no room for that. */
       saveNow() {
         const all = this.savedCharacters();
-        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt });
+        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt, gmBase: this.gmBase });
         BUILDS.save(this.characters, C.BUILD);
         let r = write(BUILDS.ok() ? ST.slimAll(all, C.BUILD) : all);
         if (!r.ls && !BUILDS.ok()) r = write(ST.slimAll(all, C.BUILD));
@@ -1295,6 +1327,7 @@
           if (KV) KV.put(BEFORE_RESTORE, this.beforeRestore).catch(() => {});
         }
         this.setStore(r.state);
+        this.gmBase = {};        // a backup's turn state was never agreed with the GM Aid
         const n = r.added.length + r.updated.length;
         this.flash('Restored ' + n + ' character' + (n === 1 ? '' : 's') + (b.savedAt ? ' from a backup of ' + new Date(b.savedAt).toLocaleDateString() : '') + '.'
           + (r.removed.length ? ' Removed: ' + r.removed.join(', ') + '.' : '') + (b.skipped ? ' ' + b.skipped + ' could not be read.' : '') + (this.beforeRestore ? ' Settings, Saving has Undo restore.' : ''));
@@ -1772,7 +1805,7 @@
       toggleFx(id) { this.setTracker(O.toggleEffect(this.tracker, id)); },
       removeFx(e) { this.setTracker(O.removeEffect(this.tracker, e.id)); this.fxOpen = ''; this.flash(e.label + ' removed. Undo brings it back.'); },
       openFxAdd(form) {
-        this.fxAdd = { search: '', all: false, form: form ? Object.assign(this.blankFx(), form) : null };
+        this.fxAdd = { search: '', all: false, allies: !!(this.fxAdd && this.fxAdd.allies), form: form ? Object.assign(this.blankFx(), form) : null };
         this.$nextTick(() => { const el = document.querySelector(form ? '.fx-box .fx-name' : '.fx-box .fx-search'); if (el) el.focus(); });
       },
       blankFx() { return { label: '', source: '', mods: [this.blankMod()], unit: 'm', count: 1, once: false, error: '' }; },
@@ -1783,6 +1816,7 @@
       /** Puts a listed effect on: at is its version (rank or grade). */
       addListedFx(entry, at, source) { this.putFx(EF.fromList(entry, at, { source, inTurn: O.isMyTurn(this.tracker), has: (feat) => O.hasFeat(this.character, feat) })); },
       putFx(effect) {
+        if (this.fxAdd && this.fxAdd.allies) { const entry = EF.LIST.find((x) => x.key === effect.key); this.fxAdd = null; this.openGive({ kind: 'effect', effect, title: effect.label, many: !!(entry && entry.many) }); return; }
         const had = (this.tracker.effects || []).some((e) => (effect.key ? e.key === effect.key : e.label === effect.label));
         this.setTracker(O.addEffect(this.tracker, effect));
         this.fxAdd = null;
@@ -1801,7 +1835,7 @@
       /** The log's Put on me: a listed effect straight on; one read from the card's text opens the form, filled in. */
       putFromLog(e) {
         const x = e.effect;
-        if (x.key) { const entry = EF.LIST.find((y) => y.key === x.key); this.addListedFx(entry, x.at, 'Your ' + (entry.kind === 'spell' ? 'spell' : 'action')); x.done = true; return; }
+        if (x.key) { const entry = EF.LIST.find((y) => y.key === x.key); this.addListedFx(entry, x.at, 'Your ' + (entry.kind === 'spell' ? 'spell' : 'action')); x.done = 'On you now'; return; }
         const m = /^(\d+)([rmh])$/.exec(x.form.lasts), f = JSON.parse(JSON.stringify(x.form));
         this.openFxAdd({ label: f.label, source: f.source, mods: f.mods.map((y) => Object.assign(this.blankMod(), y)), unit: m ? m[2] : f.lasts, count: m ? Number(m[1]) : 1 });
       },
@@ -1970,7 +2004,7 @@
         this.hlTurnEnd(this.turnDamage());
         let entry;
         if (!this.tracker.turn.ended) {
-          const end = O.endTurn(this.tracker);
+          const end = O.endTurn(this.tracker, { gmCounts: this.gmCounts });
           this.notes = end.notes;
           this.setTracker(end.tracker);
           entry = this.addLog({ title: 'Turn ended', sub: end.notes.join(' ') || 'Waiting for your next turn', divider: true });
@@ -2012,7 +2046,7 @@
       },
       /** round: the GM Aid's round, when it sent one. */
       newTurn(round) {
-        const next = O.newTurn(this.tracker, this.character);
+        const next = O.newTurn(this.tracker, this.character, { gmCounts: this.gmCounts });
         if (Number.isInteger(round)) Object.assign(next.tracker, { round, turnRound: round });
         // What was done last turn comes off the bar; steps not done yet stay, as the plan for this one.
         if (next.tracker.plan) next.tracker.plan = next.tracker.plan.filter((p) => !p.done);
@@ -2347,6 +2381,11 @@
           // The GM Aid's word on damage, conditions or a turn end sent through Owlbear.
           const said = String(m.message || '').slice(0, 200);
           const te = this.log.find((x) => x.turnSend && x.turnSend === m.id);
+          if (this.gmPending && this.gmPending.id === m.id) {
+            // your own conditions and effects: taken once the token says so (syncGm); a refusal is worth a word
+            if (m.ok === false) { this.gmPending = null; this.gmTrouble(said || 'The GM Aid didn\'t take your change.'); }
+            return;
+          }
           if (te) {
             te.sendNote = m.ok === false ? (said || 'refused') : said || 'passed on.';
             // a refusal is news only when Owlbear said it was your turn
@@ -2383,7 +2422,12 @@
           const theirs = { current: hp.current, temp: hp.temp };
           if (!last || last.current !== theirs.current || last.temp !== theirs.temp) {
             if (mine.current !== theirs.current || mine.temp !== theirs.temp) {
-              const life = O.afterHp(tr.conditions, mine.current, theirs.current, { hurt: theirs.current < mine.current });
+              let life = O.afterHp(tr.conditions, mine.current, theirs.current, { hurt: theirs.current < mine.current });
+              // Synced, dying and wounded come with the GM Aid's conditions: only unconscious, which it doesn't have, is this side's.
+              if (this.gmSynced) {
+                const out = (list) => list.some((c) => c.key === 'unconscious'), before = out(tr.conditions), after = out(life.conditions);
+                life = { conditions: before === after ? tr.conditions : after ? O.addCondition(tr.conditions, 'unconscious') : O.removeCondition(tr.conditions, 'unconscious'), notes: [], dead: false };
+              }
               tr = Object.assign({}, tr, { hp: theirs, conditions: life.conditions });
               log = { entry: { title: last ? 'HP changed in Owlbear' : 'HP from Owlbear', sub: 'HP ' + mine.current + ' → ' + theirs.current + (theirs.temp ? ' (+' + theirs.temp + ' temp)' : '') + ' · ' + tok.name }, life };
             }
@@ -2405,11 +2449,99 @@
         }
         // the picked creature died (mergeLive let it go): say so, or rolls would quietly stop being judged
         const was = this.tracker.targetId && !tr.targetId && (tr.targets || []).find((t) => t.id === this.tracker.targetId && t.dead);
+        const gm = this.syncGm(tr);
+        const diedNow = gm.tracker !== tr && this.dying < R.deathAt(this.tracker.conditions) && R.condValue(gm.tracker.conditions, 'dying') >= R.deathAt(gm.tracker.conditions);
+        tr = gm.tracker;
         if (JSON.stringify(tr) !== JSON.stringify(this.tracker)) this.writeTracker(tr);
+        if (gm.on.length || gm.off.length) this.addLog({ title: 'From the GM Aid', sub: [gm.on.join(', '), gm.off.length ? 'gone: ' + gm.off.join(', ') : ''].filter(Boolean).join(' · ') });
+        if (diedNow) this.flash(this.character.name + ' has died.');
+        this.sendToGm();
         if (was) this.flash(was.name + ' is dead: no target picked.');
         if (log) this.logLife(log.entry, log.life);
         for (const e of petLogs) this.addLog(e);
       },
+      /* ---------- Your conditions and effects in the GM Aid (gm-sync.js) ---------- */
+      /** The GM Aid's state off your token, merged into tr: { tracker, on, off }. While a change of yours is on its way the
+       * token is still behind it, so it waits until the token says the change is in (ack). Undo's older states get the GM's
+       * changes too, so undoing something of yours doesn't undo the GM's. */
+      syncGm(tr) {
+        const none = { tracker: tr, on: [], off: [] }, pc = this.gmPc;
+        if (!pc || !pc.sync) return none;
+        const pending = this.gmPending, key = OB.linkOf(this.myToken), was = this.gmBase[this.activeId];
+        if (pending && !pc.ack.includes(pending.id)) return none;
+        if (pending) this.gmSilent = false;
+        this.gmPending = null;
+        const base = pending ? pending.state : was && was.key === key ? was.state : null, theirs = GS.theirState(pc);
+        if (base && !pending && JSON.stringify(base) === JSON.stringify(theirs)) return none;
+        const opts = { notMyTurn: this.turn.state === 'other' };
+        if (base) this.undoStack = this.undoStack.map((old) => GS.merge(base, theirs, old).tracker);
+        const out = GS.merge(base, theirs, tr, opts);
+        this.gmBase = Object.assign({}, this.gmBase, { [this.activeId]: { key, state: theirs } });
+        this.save();
+        return out;
+      },
+      /** Tells the GM Aid what changed here since the two agreed, one change at a time. */
+      sendToGm() {
+        const base = this.gmBase[this.activeId];
+        if (!this.gmSynced || this.gmPending || !this.tracker || !base || base.key !== OB.linkOf(this.myToken)) return;
+        const d = GS.diff(base.state, this.tracker, { mine: PS.gear(this.character.itemBonuses), theirs: this.gmPc.gear });
+        if (!d) return;
+        const id = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        if (!this.linker.send(Object.assign({ type: 'pc-change', id, tokenId: this.myToken.id, from: this.character.name }, d))) return;
+        this.gmPending = { id, state: Object.assign(GS.stateOf(this.tracker), base.state.shield === null ? { shield: null } : null) };
+        setTimeout(() => {
+          if (!this.gmPending || this.gmPending.id !== id) return;
+          this.gmPending = null;
+          this.gmTrouble('No answer from the GM Aid: your conditions and effects may differ there until it is back.');
+        }, GM_WAIT);
+      },
+      gmTrouble(text) { if (!this.gmSilent) this.flash(text); this.gmSilent = true; },
+
+      /* ---------- Healing and effects for allies ---------- */
+      /** Opens the window that picks who gets it. what: { kind: 'heal', amount } or { kind: 'effect', effect }, title, entry
+       * (its log entry). many: an area's effect, so everyone starts ticked. */
+      openGive(what) {
+        if (!this.allies.length) { this.flash('No allies to help: they need tokens linked in the GM Aid, and the GM to allow it.'); return; }
+        const mine = what.kind === 'effect' && (this.tracker.effects || []).some((e) => e.id === what.effect.id);
+        this.give = Object.assign({ picked: what.many ? ['me'].concat(this.allies.map((a) => a.id)) : [], mine }, what);
+        if (mine) this.give.picked = this.give.picked.filter((x) => x !== 'me');
+      },
+      toggleGive(id) { const p = this.give.picked; this.give.picked = p.includes(id) ? p.filter((x) => x !== id) : p.concat(id); },
+      giveNow() {
+        const g = this.give, others = this.allies.filter((a) => g.picked.includes(a.id)), me = g.picked.includes('me');
+        if (!others.length && !me) return;
+        if (others.length) {
+          const what = g.kind === 'heal' ? { amount: g.amount } : { put: GS.gift(g.effect) };
+          const title = g.kind === 'heal' ? g.amount + ' healing' : g.effect.label;
+          if (!this.sendAlly(Object.assign({ kind: g.kind, targets: others.map((a) => a.id), title: g.title }, what), title + ' to ' + others.map((a) => a.name).join(', '))) return;
+        }
+        this.give = null;
+        if (me && g.kind === 'heal') this.healMe(g.entry, g.amount);
+        if (me && g.kind === 'effect') this.putFx(g.effect);
+        if (g.entry && g.kind === 'heal') g.entry.healSent = true;
+        if (g.entry && g.entry.effect && g.kind === 'effect') g.entry.effect.done = me ? 'On you now' : 'Sent';
+      },
+      /** Sends it, with a line in the rolls that says what the GM Aid did with it. False when it couldn't go. */
+      sendAlly(msg, title) {
+        const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        if (!this.gmPc || !this.linker || !this.linker.send(Object.assign({ type: 'ally', id, tokenId: this.myToken.id, from: this.character.name }, msg))) { this.flash('Not linked to the GM Aid just now: tell the GM.'); return false; }
+        const entry = this.addLog({ title, allySend: id, sendId: id, sendNote: 'sending...' });
+        setTimeout(() => { if (entry.sendNote === 'sending...') entry.sendNote = 'No answer: tell the GM.'; }, GM_WAIT);
+        return true;
+      },
+      /** An effect you gave, off everyone who has it from you (and off you, with own). */
+      endGiven(group, label, own) {
+        if (!this.sendAlly({ kind: 'end', group, targets: [] }, label + ' ended')) return;
+        if (own) { this.setTracker(O.removeEffect(this.tracker, group)); this.fxOpen = ''; }
+      },
+      /** The allies who have this effect from you. */
+      givenTo(group) { return this.allyRows.filter((a) => a.given.some((g) => g.group === group)); },
+      /** The effect a log entry offers, made ready to give. */
+      giveFromLog(e) {
+        const entry = EF.LIST.find((y) => y.key === e.effect.key);
+        this.openGive({ kind: 'effect', many: !!entry.many, title: e.title, entry: e, effect: EF.fromList(entry, e.effect.at, { source: 'Spell', inTurn: O.isMyTurn(this.tracker) }) });
+      },
+
       /** Settings: which token is yours ('' for the one named like the character). */
       setMyToken(id) {
         const map = Object.assign({}, this.prefs.owlbearTokens || {});

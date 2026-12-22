@@ -203,6 +203,17 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `unsure`. statWith counts only what an item effect gives above it.
   - App: `fxReport`, `fxList`, `fxAdd` (the window: { search, form }), `fxOpen`, `putFx`, `statOffers`. The window shows `prefs.fxPins` until `fxAdd.all` or a
     search (`EF.browse`). `O.shieldMods` is what a raised shield gives AC (and Reflex with Reflexive Shield, `m.needs` in LIST).
+- Sharing with the GM Aid: `shared/src/pc-sync.js` (`PF2EPcSync`: the messages and their checks; the GM Aid's
+  `obr-bridge/pc-sync.js` must stay the same file) and `player/src/gm-sync.js` (`BLGmSync`, pure).
+  - `GS.merge(base, theirs, tracker)` is a three-way merge against `gmBase[character id]` = `{ key, state }`, what the two
+    last agreed on (saved with the store, outside Undo). `syncGm` merges the room's state into the undo list too.
+  - `GS.diff` gives what to send; `sendToGm` has one `gmPending` at a time, and the token's PC state is ignored until its
+    `ack` has that id. The `gmSignature` watcher starts it.
+  - An effect's rounds left are never compared or sent (`gmCounts`: newTurn / endTurn don't tick effects). `turn.frightDone`:
+    the GM lowered frightened already. While `gmSynced`, syncFromRoom takes dying and wounded from the GM Aid, not afterHp.
+  - Effects gain `gm`, `by`, `byName`. Only `R.CONDITIONS` keys are sent; EXTRA_CONDITIONS stay here.
+  - Allies: `OB.allies`, `allyRows`, `openGive` / `giveNow` / `sendAlly` / `endGiven`; LIST's `many` starts everyone ticked. The
+    companion fills in the keys from the tokens (`sendShared`), never from the page.
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
   Hit points box shows them; the header's HP stat only shows with the side panel and the bottom bar off.
 - Panels (prefs.panels 'side' | 'bottom' | 'none'; computeds `sideOn`, `footOn`): Hit points, States, Hands and

@@ -1235,3 +1235,13 @@ header.top { z-index: 30; }
 .fx-skill { font-size: 11.5px; padding: 2px 6px; }
 .fx-once { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 560px) { .fx-row { flex-wrap: wrap; gap: 4px 8px; } .fx-vers { max-width: none; flex: 1 0 100%; padding-left: 36px; justify-content: flex-start; } }
+
+/* ---------- Shared with the GM Aid: allies, and the mark of a differing AC ---------- */
+.gm-differs { font-style: normal; font-size: .6em; margin-left: 4px; color: var(--garnet-text); cursor: help; }
+.fx-gm { color: var(--gold); }
+.tchip.given { font: inherit; font-size: 11.5px; line-height: 1.4; border-color: var(--verdigris-dim); background: transparent; color: var(--bone); cursor: pointer; }
+.allies .tname { flex: 1; cursor: default; }
+.give-box { width: min(420px, 94vw); }
+.give-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.give-list label { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--surface-line); cursor: pointer; }
+.give-list label .quiet { margin-left: auto; }

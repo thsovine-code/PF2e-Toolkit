@@ -631,6 +631,18 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **Your companion's HP is on its token** the same way, when the GM Aid has the pet in the party (its token linked
   as a PC). Its token is the one named like it ("Bruno", or "Bruno - Mature Bear"); pick another in Settings. Its
   hits send damage to the GM Aid like yours.
+- **Your conditions, effects and raised shield are shared.** Change them here or in the GM Aid and the other follows
+  (the log says "From the GM Aid"). Changed on both sides at once, the GM's counts. If the GM Aid is closed you carry on
+  alone, and the two catch up when it is back. Undo here is a change like any other, and doesn't undo what the GM did
+  since. Effects the GM put on say **GM**. In a live encounter the GM Aid counts the rounds. Conditions it doesn't
+  have (quickened, unconscious, immobilized) and conditions' own timers stay here.
+- **A small ≠ beside your AC** means the GM Aid has another total for you; point at it to see both. Most often one of
+  the two has older numbers for your character.
+- **Allies.** Under Targets: the other characters, and living creatures on your side in a live encounter, with their HP
+  where the GM shows it. After a healing roll, **Heal an ally** lets you tick who gets it. After casting Bless, Guidance
+  or an anthem, **Give to allies** does the same (an area's starts with everyone ticked); so does **+** in Allies, or an
+  effect of your own once you open it. The GM Aid puts it on, at once or after asking the GM. Distance isn't checked. It
+  runs down on your turns. Click a chip under an ally, or **Remove from everyone** on yours, to end it early for all.
 - **Only while the fight is live.** Creatures are live targets only while the GM Aid has an encounter live in
   Owlbear. When it stops (or the GM Aid is closed for a minute), they drop out of Targets, and the **live** tag with
   them. Creatures of an encounter the GM is still setting up don't show.
@@ -688,7 +700,8 @@ and stays linked in that browser. For another device, **Copy** the link there, o
 changes are written over). For players to send damage: "Damage from players' Bone Ledger" set to **Ask me** (each
 waits in a box at the bottom of the GM Aid, with Apply, Apply as sent, and ×) or **Apply at once** (logged, and Undo
 takes it back). It is Off by default. "Conditions from players' Bone Ledger" works the same way for conditions (Off by
-default). "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
+default). "Share PCs' conditions and effects" (on by default) and healing and effects for allies (applied at once by
+default; Ask me or Off instead) are there too, and need the GM Aid's bridge version 19. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
 encounter tracker" on, and the live encounter as the open tab. Either way the GM's Owlbear gets a notice for each.
 Encounters must be marked live (the tab's menu, Make live in Owlbear) for
 players to see their creatures. In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
@@ -742,8 +755,7 @@ To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run im
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
 - Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept.
-- Effects, still to come: sharing them with the GM Aid, putting them on allies, and timers for immunities (Demoralize's
-  10 minutes).
+- Effects, still to come: effects on enemies (Bane), distance checks, and timers for immunities (Demoralize's 10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.
 - A single-file build for sharing with players who won't run a server.
 - Pointing the GM Aid at `shared/` instead of its own copies.

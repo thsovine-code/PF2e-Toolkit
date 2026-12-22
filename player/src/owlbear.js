@@ -12,11 +12,13 @@
  *   - com.pf2e-gm-aid/turn (PCs only, bridge 18): { v, round }: the live encounter's round, so the Bone Ledger counts
  *     rounds as the GM Aid does. Gone outside a live encounter. Just { v, hidden: true } for a creature the GM hides,
  *     and { v, off: true } for one not in a live encounter (the fight is over, or not begun).
+ *   - com.pf2e-gm-aid/pc (PCs only, bridge 19): their conditions, effects and raised shield, and whether healing and
+ *     effects from allies are taken for them (shared/src/pc-sync.js).
  * A player's change to their own token's health in Owlbear reaches the GM Aid (its "Take HP changes made in Owlbear"). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.BLOwlbear = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pc-sync'));
+  else root.BLOwlbear = factory(root.PF2EPcSync);
+})(typeof self !== 'undefined' ? self : this, function (PS) {
   const BUBBLES = 'com.owlbear-rodeo-bubbles-extension/metadata';
   const LINK = 'com.pf2e-gm-aid/link';
   const TARGET = 'com.pf2e-gm-aid/target';
@@ -71,6 +73,7 @@
         known: tg.known !== false,
         damage: ['ask', 'auto'].includes(tg.damage) ? tg.damage : null,
         condSend: ['ask', 'auto'].includes(tg.condSend) ? tg.condSend : null,
+        ally: ['ask', 'auto'].includes(tg.ally) ? tg.ally : null, given: PS.records(tg.given || []),
         gmConditions: (Array.isArray(tg.conditions) ? tg.conditions : []).filter((c) => c && COND_KEY_RE.test(String(c.key))).slice(0, 20)
           .map((c) => ({ key: c.key, value: num(c.value) }))
       });
@@ -173,11 +176,29 @@
       if (key && m[BUBBLES]) metadata[BUBBLES] = m[BUBBLES];
       if (key && m[TARGET]) metadata[TARGET] = m[TARGET];
       if (key && m[TURN]) metadata[TURN] = m[TURN];
+      if (key && m[PS.PC]) metadata[PS.PC] = m[PS.PC];
       if (init) metadata[INIT] = init;
       out.push({ id: item.id, type: item.type, layer: item.layer, name: String(item.name || '').slice(0, 60), visible: item.visible !== false, createdUserId: item.createdUserId || null, metadata });
       if (out.length >= 100) break;
     }
     return out;
+  }
+
+  /** What the GM Aid says of a PC (PS.pcState), or null: not a PC's token, or a GM Aid from before. */
+  function pcOf(item) { return isToken(item) && (linkOf(item) || '').startsWith('pc:') ? PS.pcState(metaOf(item)[PS.PC]) : null; }
+  /** Those who can be healed or given an effect through the GM Aid: the PCs but yours, then the living creatures on your side in a
+   * live encounter. [{ id (token), key, name, pc, hp, maxHp, mode: 'ask' | 'auto', conditions, effects (records) }]. */
+  function allies(items, myId) {
+    const out = [];
+    for (const item of items || []) {
+      const pc = item.id !== myId && pcOf(item);
+      if (!pc || !pc.ally) continue;
+      const hp = tokenHp(item);
+      out.push({ id: item.id, key: linkOf(item), name: String(item.name || 'Ally').slice(0, 60), pc: true, hp: hp.current, maxHp: hp.max, mode: pc.ally, conditions: pc.conditions || [], effects: pc.effects || [] });
+    }
+    out.sort((a, b) => a.name.localeCompare(b.name));
+    return out.concat(liveTargets(items).filter((t) => t.stance === 'ally' && t.ally && !t.dead)
+      .map((t) => ({ id: t.tokenId, key: t.key, name: t.name, pc: false, hp: t.hp, maxHp: t.maxHp, mode: t.ally, conditions: t.gmConditions, effects: t.given })));
   }
 
   /** The GM Aid's round on a PC's token (a whole number from 1), or null: no live encounter, or an older GM Aid. */
@@ -236,5 +257,5 @@
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, TURN, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
+  return { BUBBLES, LINK, TARGET, INIT, TURN, PC: PS.PC, pcOf, allies, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
 });

@@ -2,13 +2,13 @@
  * Bone Ledger page through the relay, and puts the HP the Bone Ledger sends on the player's own token. It also rolls the
  * Bone Ledger's damage with Dice+ (companion-dice.js), and passes damage the player sends to a creature on to the GM
  * Aid's bridge, which applies it if the GM lets it (DAMAGE_CHANNEL), and the same for conditions the player put on a
- * creature (CONDITION_CHANNEL) and End turn pressed on their own turn (TURN_CHANNEL). It shows nothing of the Bone Ledger in Owlbear: the
+ * creature (CONDITION_CHANNEL), changes to the player's own PC, healing and effects for allies (pc-sync.js), and End turn pressed on their own turn (TURN_CHANNEL). It shows nothing of the Bone Ledger in Owlbear: the
  * page stays in its own tab or on another device.
  * Here without the Owlbear calls (given as obr), so it can be tested in Node; companion.js wires it to Owlbear. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../src/owlbear'), require('../src/link'), require('./companion-dice'));
-  else root.BLCompanion = factory(root.BLOwlbear, root.BLLink, root.BLCompanionDice);
-})(typeof self !== 'undefined' ? self : this, function (OB, LK, CD) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../src/owlbear'), require('../src/link'), require('./companion-dice'), require('../../shared/src/pc-sync'));
+  else root.BLCompanion = factory(root.BLOwlbear, root.BLLink, root.BLCompanionDice, root.PF2EPcSync);
+})(typeof self !== 'undefined' ? self : this, function (OB, LK, CD, PS) {
   // The GM Aid bridge listens here for damage, conditions and turn ends from players' Bone Ledgers, and answers all of
   // them on DAMAGE_RESULT (named before the others).
   const DAMAGE_CHANNEL = 'com.pf2e-gm-aid/damage', DAMAGE_RESULT = 'com.pf2e-gm-aid/damage-result';
@@ -132,6 +132,26 @@
         reply(true, 'sent', 'Asking the GM Aid to pass the turn.');
       } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on: the GM passes the turn.'); }
     }
+    /* A change to the player's own PC, or healing and effects for allies: passed on for tokens whose GM Aid takes them. The
+     * keys come off the tokens here, never from the page. raw: { id, tokenId (theirs), ... }, targets as token ids. */
+    async function sendShared(raw, ally) {
+      const reply = (ok, status, message) => link && link.send({ type: 'damage-result', id: raw && String(raw.id || '').slice(0, 64), ok, status, message });
+      if (!obr.broadcast || typeof raw.tokenId !== 'string') return reply(false, 'refused', 'This Owlbear page cannot pass that on.');
+      const want = ally && Array.isArray(raw.targets) ? raw.targets.filter((x) => typeof x === 'string').slice(0, 12) : [];
+      let found;
+      try { found = await obr.items.get([raw.tokenId].concat(want)); } catch (e) { return reply(false, 'refused', 'The map is not open.'); }
+      const mine = found.find((i) => i.id === raw.tokenId), pc = mine && OB.pcOf(mine);
+      if (!pc || !(ally ? pc.ally : pc.sync)) return reply(false, 'refused', ally ? 'The GM is not taking healing or effects for allies.' : 'The GM is not sharing conditions and effects.');
+      const can = new Map(OB.allies(found, null).map((a) => [a.id, a.key]));
+      const data = Object.assign({}, raw, { player: (player && player.name) || '' }, ally ? { by: OB.linkOf(mine), targets: want.filter((id) => can.has(id)).map((id) => ({ tokenId: id, key: can.get(id) })) } : { key: OB.linkOf(mine) });
+      const msg = ally ? PS.allyRequest(data) : PS.changeRequest(data);
+      if (!msg) return reply(false, 'refused', ally ? 'None of them can be helped through the GM Aid now.' : 'Bad message.');
+      try {
+        remember(msg.id);
+        await obr.broadcast.send(ally ? PS.ALLY : PS.CHANGE, msg, 'ALL');
+        reply(true, 'sent', ally ? 'Sent to the GM Aid.' : '');
+      } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
+    }
     function onMessage(msg) {
       if (msg.type === 'hello') sendRoom(true);
       else if (msg.type === 'hp') putHp(msg);
@@ -139,6 +159,8 @@
       else if (msg.type === 'damage') sendDamage(msg);
       else if (msg.type === 'condition') sendConditions(msg);
       else if (msg.type === 'end-turn') endTurn(msg);
+      else if (msg.type === 'pc-change') sendShared(msg, false);
+      else if (msg.type === 'ally') sendShared(msg, true);
       else if (msg.type === 'peers') {
         const had = ledgers;
         ledgers = msg.ledger | 0;

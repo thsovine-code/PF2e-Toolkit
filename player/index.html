@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=b76a0030">
+<link rel="stylesheet" href="src/styles.css?v=21230995">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -183,10 +183,25 @@
 
   <p class="store-error" v-if="storeError">{{ storeError }}</p>
   <!-- A backup file from Import, while the browser already has characters: add its characters, or replace everything. -->
+  <!-- Healing or an effect for allies: pick who gets it. It goes to the GM Aid, which puts it on -->
+  <div class="restore-veil" v-if="give" @click.self="give = null" @keydown.esc.stop="give = null">
+    <div class="restore-box give-box" role="dialog" aria-modal="true" aria-labelledby="give-title">
+      <h3 id="give-title">{{ give.kind === 'heal' ? 'Heal ' + give.amount + ' HP' : 'Give ' + give.effect.label }}</h3>
+      <p class="quiet" v-if="give.kind === 'effect'">{{ give.effect.mods.map(modText).join('; ') }}, {{ fxLeft(give.effect) }}.</p>
+      <div class="give-list">
+        <label v-if="!give.mine && !(give.kind === 'heal' && give.entry.healedMe)"><input type="checkbox" :checked="give.picked.includes('me')" @change="toggleGive('me')"> <b>You</b><span class="quiet">{{ hpNow }}/{{ hpMax }} HP</span></label>
+        <label v-for="a in allies" :key="a.id"><input type="checkbox" :checked="give.picked.includes(a.id)" @change="toggleGive(a.id)"> <b>{{ a.name }}</b><span class="quiet" v-if="a.hp !== null">{{ a.hp }}/{{ a.maxHp }} HP</span></label>
+      </div>
+      <p class="quiet">Check they are in range: the app doesn't measure it.<template v-if="allies.some(a => a.mode === 'ask')"> The GM confirms it first.</template></p>
+      <div class="restore-foot"><button class="btn ghost" @click="give = null">Cancel</button><button class="btn gold" :disabled="!give.picked.length" @click="giveNow()">{{ give.kind === 'heal' ? 'Heal' : 'Give' }} {{ give.picked.length || '' }}</button></div>
+    </div>
+  </div>
+
   <!-- Add an effect: the common ones, by kind, with their ranks or grades; or your own -->
   <div class="restore-veil" v-if="fxAdd" @click.self="fxAdd = null">
     <div class="restore-box fx-box" role="dialog" aria-modal="true" aria-labelledby="fx-title">
       <div class="fx-head"><h3 id="fx-title">{{ fxAdd.form ? 'Your own effect' : 'Add an effect' }}</h3>
+        <label class="fx-once" v-if="allies.length" title="Pick who gets it next, instead of putting it on you"><input type="checkbox" v-model="fxAdd.allies"> For allies</label>
         <button class="btn small" v-if="!fxAdd.form" @click="openFxAdd({})">Make your own</button>
         <button class="btn small" v-else @click="openFxAdd()">Common effects</button>
         <button class="mini" @click="fxAdd = null" aria-label="Close" title="Close">&times;</button></div>
@@ -232,7 +247,7 @@
           <select id="fx-unit" v-model="fxAdd.form.unit"><option v-for="l in fxLasts" :key="l.key" :value="l.key">{{ l.label }}</option></select></div>
         <label class="fx-once"><input type="checkbox" v-model="fxAdd.form.once"> Used up by one roll, when I choose it</label>
         <p class="why blocked" v-if="fxAdd.form.error" role="alert">{{ fxAdd.form.error }}</p>
-        <div class="restore-foot"><button type="button" class="btn ghost" @click="fxAdd = null">Cancel</button><button type="submit" class="btn gold">Put it on me</button></div>
+        <div class="restore-foot"><button type="button" class="btn ghost" @click="fxAdd = null">Cancel</button><button type="submit" class="btn gold">{{ fxAdd.allies ? 'Pick who gets it' : 'Put it on me' }}</button></div>
       </form>
     </div>
   </div>
@@ -445,7 +460,8 @@
               <span class="quiet" v-else>{{ e.sentTo }}: {{ e.sendNote }}</span>
             </div>
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
-            <div class="lb" v-if="e.effect"><button class="mini-btn primary" v-if="!e.effect.done" @click="putFromLog(e)">{{ e.effect.text }}</button><span class="quiet" v-else>On you now</span></div>
+            <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="e.effect.key && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
+            <div class="ls quiet" v-if="e.allySend">GM Aid: {{ e.sendNote }}</div>
             <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
               <div><b>{{ e.outcome.label }}:</b> {{ e.outcome.text }}</div>
               <div class="act-out" v-for="(t, i) in e.outcome.activity || []" :key="'a' + i">{{ t }}</div>
@@ -466,6 +482,7 @@
               <button class="mini-btn primary" v-if="e.outcome.heal && e.healed === undefined" @click="rollHealing(e)">Roll healing {{ e.outcome.heal.formula }}</button>
               <span class="quiet" v-else-if="e.outcome.heal">Healed {{ e.healed }} HP</span>
               <button class="mini-btn" v-if="e.outcome.heal && e.canHealMe && e.healed > 0 && !e.healedMe" @click="healMe(e, e.healed)" title="It was for you: your HP goes up by this much">Heal me {{ e.healed }}</button>
+              <button class="mini-btn" v-if="e.outcome.heal && e.healed > 0 && !e.healSent && allies.length" @click="openGive({ kind: 'heal', amount: e.healed, title: e.title, entry: e })">Heal an ally&hellip;</button>
               <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}{{ e.heal ? ' (to the patient)' : '' }}</button>
             </div>
             <div class="lb pick" v-else-if="e.skillAction && !e.degree">
@@ -509,6 +526,7 @@
               </div>
               <div class="also-heals" v-if="e.alsoHeals">{{ e.alsoHeals }}<template v-if="e.rolled">{{ ' ' }}<b>{{ e.rolled.total }} HP</b></template>
                 <button class="mini-btn" v-if="e.rolled && e.canHealMe && !e.healedMe" @click="healMe(e, e.rolled.total)" title="You are in the area: your HP goes up by this much">Heal me {{ e.rolled.total }}</button>
+                <button class="mini-btn" v-if="e.rolled && e.alsoHeals && !e.healSent && allies.length" @click="openGive({ kind: 'heal', amount: e.rolled.total, title: e.title, entry: e })">Heal allies&hellip;</button>
               </div>
             </div>
           </li>
@@ -732,6 +750,17 @@
             <p class="quiet wide">Saves and Perception are modifiers (+12), as the GM would say them. Leave out what you don't know: rolls against it then use the DC box.</p>
           </form>
         </section>
+        <!-- Allies: the other PCs and creatures on your side, from the GM Aid. What you gave them can be ended here. -->
+        <section class="panel targets allies" v-if="allyRows.length">
+          <h4 class="t-head">Allies<button type="button" class="t-add" @click="fxAdd = { allies: true }; openFxAdd()" title="Give allies an effect (Aid, Guidance, your own...)" aria-label="Give allies an effect">+</button></h4>
+          <ul class="tlist"><li v-for="a in allyRows" :key="a.id" class="live ally" :class="{ down: a.hp === 0 }">
+            <div class="tline"><span class="tname">{{ a.name }}</span><span class="thp" v-if="a.hp !== null">{{ a.hp }}<template v-if="a.maxHp !== null">/{{ a.maxHp }}</template> HP</span></div>
+            <div class="tchips" v-if="a.conditions.length || a.given.length">
+              <span v-for="c in a.conditions" :key="c.key" class="tchip gm" :title="conditionTip(c.key)">{{ conditionLabel(c) }}</span>
+              <button type="button" v-for="g in a.given" :key="g.group" class="tchip given" @click="endGiven(g.group, g.label, (tracker.effects || []).some(e => e.id === g.group))" :title="'From you. Click to end ' + g.label + ' for everyone who has it from you.'">{{ g.label }} &times;</button>
+            </div>
+          </li></ul>
+        </section>
       </teleport>
 
       <!-- Hit points, Hands, Spells and States: in the side panel, or in the bar along the bottom of the window
@@ -791,20 +820,22 @@
             <div class="cchips fx-chips" role="group" aria-label="Effects on you: click for details, right-click or long-press to remove">
               <button type="button" v-for="r in fxReport" :key="r.effect.id" class="cchip fx" :class="['fx-' + r.state, { open: fxOpen === r.effect.id, armed: r.effect.armed }]" :aria-expanded="fxOpen === r.effect.id"
                 :title="r.effect.label + ': ' + fxStateText(r.state).toLowerCase() + ', ' + fxLeft(r.effect) + '. Click for details, right-click or long-press to remove.'"
-                @click="fxOpen = fxOpen === r.effect.id ? '' : r.effect.id" v-hold="(e) => { e.preventDefault(); removeFx(r.effect); }">{{ r.effect.label }}<small v-if="fxLeft(r.effect, true)">{{ fxLeft(r.effect, true) }}</small></button>
+                @click="fxOpen = fxOpen === r.effect.id ? '' : r.effect.id" v-hold="(e) => { e.preventDefault(); removeFx(r.effect); }">{{ r.effect.label }}<small v-if="fxLeft(r.effect, true)">{{ fxLeft(r.effect, true) }}</small><small v-if="r.effect.gm" class="fx-gm" title="Put on by the GM">GM</small></button>
               <span class="quiet no-conds" v-if="!fxReport.length">No effects</span>
               <button type="button" class="cchip add" @click.stop="openFxAdd()" aria-haspopup="dialog" title="Add an effect: Bless, Guidance, a mutagen, or your own" aria-label="Add an effect">+</button>
             </div>
             <template v-for="r in fxReport" :key="r.effect.id">
             <div class="fx-detail" v-if="fxOpen === r.effect.id">
-              <div class="fx-about"><b>{{ r.effect.label }}</b><span class="quiet"><template v-if="r.effect.source"> &middot; {{ r.effect.source }}</template> &middot; {{ fxLeft(r.effect) }}<template v-if="r.effect.once && r.effect.until"> or until used</template></span></div>
+              <div class="fx-about"><b>{{ r.effect.label }}</b><span class="quiet"><template v-if="r.effect.byName"> &middot; from {{ r.effect.byName }}</template><template v-if="r.effect.source"> &middot; {{ r.effect.source }}</template> &middot; {{ fxLeft(r.effect) }}<template v-if="r.effect.once && r.effect.until"> or until used</template></span></div>
               <ul>
                 <li v-for="(m, i) in r.mods" :key="i" :class="'fx-' + m.state">{{ m.text }}<div class="fx-why" v-if="m.why">{{ m.why }}</div><div class="fx-why" v-if="m.unsure && m.state !== 'switch'">Your sheet doesn't say how much of that number is already an item bonus: check it.</div></li>
               </ul>
               <p class="quiet" v-if="r.effect.note">{{ r.effect.note }}</p>
               <div class="fx-btns">
                 <button class="mini-btn" v-if="r.mods.some((m) => m.state === 'switch') || r.effect.armed" :class="{ primary: r.effect.armed }" :aria-pressed="!!r.effect.armed" @click="toggleFx(r.effect.id)">{{ r.effect.armed ? 'On for the next roll' : r.effect.once ? 'Use on the next roll' : 'Switch on for the next roll' }}</button>
+                <button class="mini-btn" v-if="allies.length && !r.effect.gm && !r.effect.by" @click="openGive({ kind: 'effect', effect: r.effect, title: r.effect.label })">Give to allies&hellip;</button>
                 <button class="mini-btn" @click="removeFx(r.effect)">Remove</button>
+                <button class="mini-btn" v-if="givenTo(r.effect.id).length" @click="endGiven(r.effect.id, r.effect.label, true)" :title="'Also on ' + givenTo(r.effect.id).map(a => a.name).join(', ')">Remove from everyone ({{ givenTo(r.effect.id).length + 1 }})</button>
               </div>
             </div>
             </template>
@@ -906,7 +937,7 @@
       <span class="v">{{ tracker.hp ? tracker.hp.current : hpMax }}<small>/{{ hpMax }}</small><em v-if="tracker.hp && tracker.hp.temp"> +{{ tracker.hp.temp }}</em></span>
     </div>
     <div class="stat" :class="{ up: defenses.ac.delta > 0, down: defenses.ac.delta < 0 }" :title="defenses.ac.mods || 'Armor Class'">
-      <span class="k">AC</span><span class="v">{{ defenses.ac.value }}</span>
+      <span class="k">AC</span><span class="v">{{ defenses.ac.value }}<i class="gm-differs" v-if="acDiffers" role="img" :aria-label="'The GM Aid has ' + acDiffers.gm" :title="'The GM Aid has your AC as ' + acDiffers.gm + ', not ' + acDiffers.here + '. The GM may know of something you don\'t, or one of the two has older numbers for your character.'">&ne;{{ acDiffers.gm }}</i></span>
     </div>
     <span class="stat-group" role="group" aria-label="Saves">
       <button v-for="s in ['fortitude','reflex','will']" :key="s" class="stat roll" :class="{ up: defenses[s].delta > 0, down: defenses[s].delta < 0 }"
@@ -1182,14 +1213,16 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=ef01be76"></script>
+<script src="../shared/src/effects.js?v=42972317"></script>
 <script src="src/character.js?v=285d5b65"></script>
-<script src="src/options.js?v=4d858d55"></script>
+<script src="src/options.js?v=b7d73c4f"></script>
 <script src="src/link-config.js?v=7437412d"></script>
-<script src="src/link.js?v=cfb94ee7"></script>
-<script src="src/owlbear.js?v=e0f3b369"></script>
+<script src="src/link.js?v=e58938a2"></script>
+<script src="../shared/src/pc-sync.js?v=8285b962"></script>
+<script src="src/owlbear.js?v=bb7c96cc"></script>
+<script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=895c9e58"></script>
+<script src="src/app.js?v=f4143665"></script>
 </body>
 </html>

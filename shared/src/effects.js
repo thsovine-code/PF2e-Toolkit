@@ -8,6 +8,8 @@
  *   of it counts until armed, and the roll it is used on takes it off.
  *   until: { at: 'start' | 'end', left, length }, in the character's turns, as a condition's timer; length: the whole
  *   duration in rounds. day: until the next daily preparations. encounter: until the encounter ends. None of the three: until taken off.
+ *   Through the GM Aid (player/src/gm-sync.js) an effect can also have by and byName, the PC who cast it on you (its rounds run
+ *   down on their turns), and gm, one the GM put on.
  * Every function returns new lists and leaves the ones it was given alone. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./rules'));
@@ -39,10 +41,10 @@
   function leftText(e, short) {
     if (e.day) return short ? 'day' : 'until your next daily preparations';
     if (e.encounter) return short ? '' : 'until the encounter ends';
-    const u = e.until;
+    const u = e.until, your = e.byName ? e.byName + '\'s' : 'your';
     if (!u) return short ? '' : e.once ? 'until used' : 'until you remove it';
-    if (u.at === 'end') return short ? 'turn' : u.left <= 1 ? 'until your turn ends' : 'until the end of your next turn';
-    if (u.left < MINUTE) return short ? plural(u.left, 'rd') : u.left === 1 ? 'until your next turn starts' : plural(u.left, 'round') + ' left';
+    if (u.at === 'end') return short ? 'turn' : u.left <= 1 ? 'until ' + your + ' turn ends' : 'until the end of ' + your + ' next turn';
+    if (u.left < MINUTE) return short ? plural(u.left, 'rd') : u.left === 1 ? 'until ' + your + ' next turn starts' : plural(u.left, 'round') + ' left';
     if (u.left < 60 * MINUTE) { const n = Math.ceil(u.left / MINUTE); return short ? n + ' min' : plural(n, 'minute') + ' left'; }
     const h = Math.ceil(u.left / (60 * MINUTE));
     return short ? h + ' h' : plural(h, 'hour') + ' left';
@@ -134,6 +136,7 @@
 
   /* ---------- The common ones ----------
    * { key, name, also (older names), kind: 'spell' | 'action' | 'item', foe (cast at enemies: not offered to the caster),
+   *   many (an area's: every ally starts ticked when it is given to them),
    *   versions: [{ label, rank? | grade?, mods, lasts, source?, note? }] }. A modifier's needs is a feat only its owner gets it with. A spell's version is the highest rank it was cast at least at;
    * an item's is its grade, which is also its name in the gear list ("Bestial Mutagen (Lesser)"). A test reads the
    * bonuses against the spell and gear lists. */
@@ -145,15 +148,15 @@
   const grades = (lasts, values, fn) => GRADES.map((g, i) => ({ label: g, grade: g, lasts: Array.isArray(lasts) ? lasts[i] : lasts, mods: fn(values[i], i) }));
   const MUTAGEN = ['1m', '10m', '1h', '1h'];
   const LIST = [
-    { key: 'bless', name: 'Bless', kind: 'spell', versions: one('1m', [st(1, 'attack')]) },
+    { key: 'bless', many: true, name: 'Bless', kind: 'spell', versions: one('1m', [st(1, 'attack')]) },
     { key: 'guidance', name: 'Guidance', kind: 'spell', once: true, versions: one('1r', [st(1, 'attack perception saves skills')]) },
-    { key: 'courageous-anthem', name: 'Courageous Anthem', also: ['Inspire Courage'], kind: 'spell', versions: one('1r', [st(1, 'attack damage'), st(1, 'saves', 'against fear')]) },
-    { key: 'rallying-anthem', name: 'Rallying Anthem', also: ['Inspire Defense'], kind: 'spell', note: 'Also resistance to physical damage, half the spell\'s rank.', versions: one('1r', [st(1, 'ac saves')], 2) },
-    { key: 'song-of-strength', name: 'Song of Strength', kind: 'spell', note: 'Also +1 to your DCs against Disarm, Reposition, Shove, Trip and other Athletics actions.', versions: one('1r', [st(1, '@athletics')]) },
+    { key: 'courageous-anthem', many: true, name: 'Courageous Anthem', also: ['Inspire Courage'], kind: 'spell', versions: one('1r', [st(1, 'attack damage'), st(1, 'saves', 'against fear')]) },
+    { key: 'rallying-anthem', many: true, name: 'Rallying Anthem', also: ['Inspire Defense'], kind: 'spell', note: 'Also resistance to physical damage, half the spell\'s rank.', versions: one('1r', [st(1, 'ac saves')], 2) },
+    { key: 'song-of-strength', many: true, name: 'Song of Strength', kind: 'spell', note: 'Also +1 to your DCs against Disarm, Reposition, Shove, Trip and other Athletics actions.', versions: one('1r', [st(1, '@athletics')]) },
     { key: 'heroism', name: 'Heroism', kind: 'spell', versions: ranks('10m', { 3: [st(1, 'attack perception saves skills')], 6: [st(2, 'attack perception saves skills')], 9: [st(3, 'attack perception saves skills')] }) },
     { key: 'protection', name: 'Protection', kind: 'spell', versions: one('1m', [st(1, 'ac saves')]) },
     { key: 'forbidding-ward', name: 'Forbidding Ward', kind: 'spell', versions: ranks('1m', { 1: [st(1, 'ac saves', 'against the warded enemy')], 6: [st(2, 'ac saves', 'against the warded enemy')] }) },
-    { key: 'benediction', name: 'Benediction', kind: 'spell', versions: one('1m', [st(1, 'ac')]) },
+    { key: 'benediction', many: true, name: 'Benediction', kind: 'spell', versions: one('1m', [st(1, 'ac')]) },
     // the cantrip, and a raised shield: a buckler +1, others +2, a tower shield +4 once you Take Cover behind it
     { key: 'shield', name: 'Shield', kind: 'spell', versions: [{ label: 'Spell', lasts: '1r', note: 'You can Shield Block with it.', mods: [ci(1, 'ac')] }]
       .concat([['Buckler', 1], ['Standard', 2], ['Tower', 2], ['Tower + Take Cover', 4]].map(([label, n]) => ({ label, lasts: '1r', source: 'Raised shield', mods: [ci(n, 'ac'), Object.assign(ci(n, 'reflex'), { needs: 'Reflexive Shield' })] }))) },
@@ -162,7 +165,7 @@
     { key: 'death-ward', name: 'Death Ward', kind: 'spell', note: 'Also void resistance 10, and doomed has no effect.', versions: one('10m', [st(4, 'saves', 'against death and void effects')], 5) },
     { key: 'impeccable-flow', name: 'Impeccable Flow', kind: 'spell', note: 'A critical failure turns it into a -1 status penalty to all checks.',
       versions: ranks('1m', { 2: [st(1, 'perception saves skills')], 5: [st(2, 'perception saves skills')], 8: [st(3, 'perception saves skills')] }) },
-    { key: 'bind-heroic-spirit', name: 'Bind Heroic Spirit', kind: 'spell', versions: one('1m', [st(1, 'attack saves')], 3) },
+    { key: 'bind-heroic-spirit', many: true, name: 'Bind Heroic Spirit', kind: 'spell', versions: one('1m', [st(1, 'attack saves')], 3) },
     { key: 'bane', name: 'Bane', kind: 'spell', foe: true, versions: one('1m', [st(-1, 'attack')]) },
     { key: 'malediction', name: 'Malediction', kind: 'spell', foe: true, versions: one('1m', [st(-1, 'ac')]) },
     { key: 'aid', name: 'Aid', kind: 'action', once: true, foe: true, versions: [1, 2, 3, 4].map((n) => ({ label: '+' + n, lasts: '1r', mods: [ci(n, 'attack perception skills')] })) },
