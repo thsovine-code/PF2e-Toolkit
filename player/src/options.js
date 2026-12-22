@@ -174,6 +174,13 @@
     return { entry, at: EF.versionAt(entry, own) };
   }
 
+  const hasFeat = (ch, name) => !!ch && (ch.options || []).concat(ch.passives || []).some((o) => o.name === name);
+  /** What a raised shield gives a statistic: its bonus to AC, and to Reflex saves with Reflexive Shield. [] or one modifier. */
+  function shieldMods(ch, tracker, target) {
+    const sh = tracker && tracker.states && tracker.states.shieldRaised && ch && loadout(ch, heldOf(tracker, ch)).shield;
+    return sh && (target.kind === 'ac' || (target.key === 'reflex' && hasFeat(ch, 'Reflexive Shield'))) ? [{ label: sh.name + ' raised', type: 'circumstance', value: sh.ac }] : [];
+  }
+
   /** Every number effects can change, for the Effects panel: [{ label, target }]. */
   function statsOf(ch) {
     const s = ch.sheet || {}, cap = (x) => x.replace(/\b\w/g, (c) => c.toUpperCase());
@@ -192,8 +199,6 @@
   function effectReport(ch, tracker) {
     const list = (tracker && tracker.effects) || [], who = whoOf(ch, tracker);
     if (!ch || !list.length) return [];
-    const lo = loadout(ch, heldOf(tracker, ch)), raised = tracker.states && tracker.states.shieldRaised && lo.shield;
-    const shield = raised ? [{ label: raised.name || 'Raised shield', type: 'circumstance', value: raised.ac }] : [];
     const stats = statsOf(ch), signed = (n) => (n > 0 ? '+' : '') + n;
     return list.map((e) => {
       const mods = e.mods.map((m) => {
@@ -207,7 +212,7 @@
         for (const s of fits) {
           // in its own place in the list, as the stacking rule keeps the first of two equal ones
           const all = [].concat(...rest.map((x) => (x.id === e.id ? [own, x] : [x])));
-          const r = statWith(0, s.target, Object.assign({}, who, { effects: all }), s.target.kind === 'ac' ? shield : null);
+          const r = statWith(0, s.target, Object.assign({}, who, { effects: all }), shieldMods(ch, tracker, s.target));
           const mine = r.mods.find((x) => x.fx === 'judged');
           if (mine && mine.applied) on++;
           else if (mine) {
@@ -2072,7 +2077,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

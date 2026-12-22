@@ -114,6 +114,7 @@ test('effects: the built-in list matches the spell and gear data', () => {
       assert.ok(rec, x.name + ' is in the spell list');
       const first = x.versions[0].mods[0];
       assert.ok(has(text(rec), first, first.type), x.name + ' ' + E.modText(first));
+      if (x.key === 'shield') continue;            // its other versions are shields: checked below
       for (const v of x.versions) for (const m of v.mods) assert.ok(text(rec).includes(String(Math.abs(m.value))), x.name + ' ' + v.label + ' ' + E.modText(m));
       assert.ok(x.versions[0].rank === Number(rec.rank !== undefined ? rec.rank : rec.level) || Number(rec.rank !== undefined ? rec.rank : rec.level) <= 1, x.name + ' starts at its own rank');
       continue;
@@ -127,4 +128,24 @@ test('effects: the built-in list matches the spell and gear data', () => {
       assert.match(t, d, rec.name + ' lasts ' + v.lasts);
     }
   }
+});
+
+test('effects: Shield has the cantrip and each kind of raised shield, by the gear list\'s bonuses', () => {
+  const gear = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'data', 'reference', 'gear.json'), 'utf8')), ac = (n) => gear.find((g) => g.name === n).ac;
+  const x = E.find('Shield');
+  assert.deepEqual(x.versions.map((v) => [v.label, v.mods[0].value]), [['Spell', 1], ['Buckler', ac('Buckler')], ['Standard', ac('Steel Shield')], ['Tower', ac('Tower Shield')], ['Tower + Take Cover', 4]]);
+  assert.match(gear.find((g) => g.name === 'Tower Shield').text, /\+4 if you are using the Take Cover/);
+  const plain = listed('shield', 2), feat = listed('shield', 2, { has: (f) => f === 'Reflexive Shield' });
+  assert.deepEqual([plain.label, plain.source, values([plain], R.acTarget()), values([plain], R.saveTarget('reflex'))], ['Shield (Standard)', 'Raised shield', [2], []]);
+  assert.deepEqual([values([feat], R.saveTarget('reflex')), values([feat], R.saveTarget('will'))], [[2], []]);
+});
+
+test('effects: the Add window shows the pinned ones, all of them when asked, and searches everything', () => {
+  const keys = (g) => g.map((x) => [x.kind, x.entries.length]);
+  assert.deepEqual(E.browse(['aid', 'cover'], false, '').map((g) => g.entries.map((x) => x.key)), [['aid', 'cover']]);
+  const all = E.browse(['bless', 'gone', 'bless'], true, '');
+  assert.deepEqual(keys(all)[0], ['pinned', 1]);
+  assert.equal(all.reduce((n, g) => n + g.entries.length, 0), E.LIST.length, 'each once');
+  assert.deepEqual(E.browse(['aid'], false, 'inspire courage').map((g) => g.entries[0].key), ['courageous-anthem']);
+  assert.deepEqual(E.browse([], false, ''), []);
 });

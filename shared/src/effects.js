@@ -134,7 +134,7 @@
 
   /* ---------- The common ones ----------
    * { key, name, also (older names), kind: 'spell' | 'action' | 'item', foe (cast at enemies: not offered to the caster),
-   *   versions: [{ label, rank? | grade?, mods, lasts }] }. A spell's version is the highest rank it was cast at least at;
+   *   versions: [{ label, rank? | grade?, mods, lasts, source?, note? }] }. A modifier's needs is a feat only its owner gets it with. A spell's version is the highest rank it was cast at least at;
    * an item's is its grade, which is also its name in the gear list ("Bestial Mutagen (Lesser)"). A test reads the
    * bonuses against the spell and gear lists. */
   const mod = (type, value, targets, when) => Object.assign({ type, value, targets: targets.split(' ').map((t) => t.replace(/^@/, 'skill:')) }, when ? { when } : null);
@@ -154,7 +154,9 @@
     { key: 'protection', name: 'Protection', kind: 'spell', versions: one('1m', [st(1, 'ac saves')]) },
     { key: 'forbidding-ward', name: 'Forbidding Ward', kind: 'spell', versions: ranks('1m', { 1: [st(1, 'ac saves', 'against the warded enemy')], 6: [st(2, 'ac saves', 'against the warded enemy')] }) },
     { key: 'benediction', name: 'Benediction', kind: 'spell', versions: one('1m', [st(1, 'ac')]) },
-    { key: 'shield', name: 'Shield', kind: 'spell', note: 'You can Shield Block with it.', versions: one('1r', [ci(1, 'ac')]) },
+    // the cantrip, and a raised shield: a buckler +1, others +2, a tower shield +4 once you Take Cover behind it
+    { key: 'shield', name: 'Shield', kind: 'spell', versions: [{ label: 'Spell', lasts: '1r', note: 'You can Shield Block with it.', mods: [ci(1, 'ac')] }]
+      .concat([['Buckler', 1], ['Standard', 2], ['Tower', 2], ['Tower + Take Cover', 4]].map(([label, n]) => ({ label, lasts: '1r', source: 'Raised shield', mods: [ci(n, 'ac'), Object.assign(ci(n, 'reflex'), { needs: 'Reflexive Shield' })] }))) },
     { key: 'mystic-armor', name: 'Mystic Armor', also: ['Mage Armor'], kind: 'spell', note: 'For unarmored defense; it doesn\'t add to armor\'s own bonus.',
       versions: ranks('day', { 1: [it(1, 'ac')], 4: [it(1, 'ac saves')], 6: [it(2, 'ac'), it(1, 'saves')], 8: [it(2, 'ac saves')], 10: [it(3, 'ac saves')] }) },
     { key: 'death-ward', name: 'Death Ward', kind: 'spell', note: 'Also void resistance 10, and doomed has no effect.', versions: one('10m', [st(4, 'saves', 'against death and void effects')], 5) },
@@ -192,10 +194,21 @@
     entry.versions.forEach((v, i) => { if (v.rank && v.rank <= (Number(rank) || 0)) at = i; });
     return at;
   }
-  /** A listed effect ready to add. at: its version's place. opts: { source, inTurn, id }. */
+  /** A version's modifiers for a character: has(feat name) says whether they have the feat one needs. */
+  function versionMods(v, has) { return v.mods.filter((m) => !m.needs || (has && has(m.needs))); }
+  /** The list as the Add window shows it: [{ kind, label, entries }]. pins: the pinned keys, in order; they come first, and
+   * alone until all is asked for. A search looks through everything. */
+  function browse(pins, all, search) {
+    const q = clean(search).toLowerCase(), open = all || !!q;
+    const fits = (x) => !q || [x.name].concat(x.also || [], x.versions.map((v) => v.label + ' ' + v.mods.map(modText).join(' '))).join(' ').toLowerCase().includes(q);
+    const pinned = [...new Set(pins || [])].map((k) => LIST.find((x) => x.key === k)).filter((x) => x && fits(x));
+    return [{ kind: 'pinned', label: 'Pinned', entries: pinned }].concat(!open ? [] : Object.keys(KIND_LABEL).map((kind) => ({ kind, label: KIND_LABEL[kind], entries: LIST.filter((x) => x.kind === kind && !pinned.includes(x) && fits(x)) })))
+      .filter((g) => g.entries.length);
+  }
+  /** A listed effect ready to add. at: its version's place. opts: { source, inTurn, id, has }. */
   function fromList(entry, at, opts) {
     const o = opts || {}, v = entry.versions[at || 0] || entry.versions[0];
-    return make({ key: entry.key, label: entry.name + (v.grade || (v.label && !v.rank) ? ' (' + v.label + ')' : ''), source: o.source || KIND_LABEL[entry.kind].replace(/s$/, ''), once: entry.once, note: entry.note, mods: v.mods, lasts: v.lasts }, o).effect;
+    return make({ key: entry.key, label: entry.name + (v.grade || (v.label && !v.rank) ? ' (' + v.label + ')' : ''), source: o.source || v.source || KIND_LABEL[entry.kind].replace(/s$/, ''), once: entry.once, note: v.note || entry.note, mods: versionMods(v, o.has), lasts: v.lasts }, o).effect;
   }
 
   /** For a spell that isn't listed: the first typed bonus its text gives, to start the form with: { label, source, mods,
@@ -217,5 +230,5 @@
     return { label: name, source: 'Spell', mods: [{ type: m[2].toLowerCase(), value: Number(m[1]), targets }], lasts };
   }
 
-  return { LASTS, LIST, KIND_LABEL, LONG, duration, leftText, make, add, remove, toggle, hasSwitch, gated, applies, modifiers, offers, spend, tick, endEncounter, newDay, flatten, targetWord, modText, find, versionAt, fromList, guess };
+  return { LASTS, LIST, KIND_LABEL, LONG, duration, leftText, make, add, remove, toggle, hasSwitch, gated, applies, modifiers, offers, spend, tick, endEncounter, newDay, flatten, targetWord, modText, find, versionAt, versionMods, browse, fromList, guess };
 });

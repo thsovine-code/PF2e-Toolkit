@@ -90,7 +90,7 @@ test('effects: turns count them down, End encounter keeps 10 minutes or more, Ne
   let t = withFx(tr, listed('shield'), listed('bless'), listed('heroism'), listed('mystic-armor'));
   const next = O.newTurn(t, ch);
   assert.deepEqual(next.tracker.effects.map((e) => e.key), ['bless', 'heroism', 'mystic-armor']);
-  assert.ok(next.notes.includes('Shield has ended.'));
+  assert.ok(next.notes.includes('Shield (Spell) has ended.'));
   t = O.endEncounter(next.tracker, ch);
   assert.deepEqual(t.effects.map((e) => e.key), ['heroism', 'mystic-armor']);
   assert.deepEqual(O.newDay(t).effects, []);
@@ -173,4 +173,16 @@ privateTest('item bonuses: worked out from a PDF\'s totals, with its armour and 
   assert.ok(got.some((b) => b.ac === 6 && b.skills.athletics === 1 && b.skills.stealth === 1 && b.fortitude === 0), 'half plate +1 and two skills by automatic progression');
   assert.ok(got.some((b) => b.ac === 3 && b.fortitude === 2 && b.reflex === 2 && b.will === 2 && b.perception === 2), 'a greater resilient rune');
   assert.ok(got.every((b) => !b.unsure.includes('ac')), 'every AC adds up');
+});
+
+test('effects: a raised shield counts for Reflex saves only with Reflexive Shield', () => {
+  const ch = character('bard'), tr = O.freshTracker(ch);
+  tr.held = [{ id: 'shield:0', hands: 1 }];
+  tr.states = Object.assign({}, tr.states, { shieldRaised: true });
+  const ac = O.shieldMods(ch, tr, R.acTarget());
+  assert.equal(ac.length, 1);
+  assert.deepEqual(O.shieldMods(ch, tr, R.saveTarget('reflex')), []);
+  const feat = Object.assign({}, ch, { passives: ch.passives.concat({ name: 'Reflexive Shield' }) });
+  assert.equal(O.shieldMods(feat, tr, R.saveTarget('reflex'))[0].value, ac[0].value);
+  assert.deepEqual(O.shieldMods(feat, tr, R.saveTarget('will')), []);
 });

@@ -335,9 +335,13 @@ Below HP are your conditions, as the GM Aid's bars show them:
 **Effects.** Under the conditions are the effects on you: Bless, a mutagen's bonus, cover, or one of your own. Every
 number an effect touches changes: attacks, damage, AC, saves, skills, Perception, and your spell and class DCs. Hover
 over a number to see what is in it.
-- **+** opens the common ones, with a search by name or by what they help ("stealth"). Heroism has a button per rank, a
+- **+** opens your pinned effects: Aid and Cover to begin with. **Show all** lists every common one; click a ☆ to pin what
+  your party uses, a ★ to unpin it. The pins are for every character in this browser. The search looks through all of
+  them, by name or by what they help ("stealth"). Heroism has a button per rank, a
   mutagen one per grade. **Make your own** opens a form: name, source, one or more bonuses or penalties with their type
   and what they apply to, "only when" (against fear), and how long it lasts.
+- **Shield** has the cantrip and each kind of raised shield: buckler +1, standard or tower +2, and a tower shield you Take
+  Cover behind +4. With the Reflexive Shield feat the bonus goes to Reflex saves too, here and with **Shield raised**.
 - **Casting a spell** offers its effect in the log: **Put on me**. For a spell that isn't on the list but gives a typed
   bonus, the button opens the form, filled in from its text as well as it can be: check it. Spells cast at enemies don't
   offer theirs; add Bane or Malediction by hand when one is on you.

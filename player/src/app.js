@@ -116,7 +116,8 @@
    * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
    * panels just above This turn. */
-  const DEFAULT_PREFS = { view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
+  /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
+  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false,
@@ -754,14 +755,12 @@
       defenses() {
         if (!this.character) return null;
         const s = this.character.sheet, who = O.whoOf(this.character, this.tracker);
-        const adj = (base, target, extra) => {
-          const res = O.statWith(base, target, who, extra);
+        const adj = (base, target) => {
+          const res = O.statWith(base, target, who, O.shieldMods(this.character, this.tracker, target));
           return { value: res.value, delta: res.delta, mods: O.modLine(res.mods), list: res.mods };
         };
-        const sh = this.loadoutNow && this.loadoutNow.shield;
-        const shield = this.tracker && this.tracker.states.shieldRaised && sh ? [{ label: sh.name + ' raised', type: 'circumstance', value: sh.ac }] : [];
         return {
-          ac: adj(s.ac, R.acTarget(), shield),
+          ac: adj(s.ac, R.acTarget()),
           fortitude: adj(s.saves.fortitude, R.saveTarget('fortitude')),
           reflex: adj(s.saves.reflex, R.saveTarget('reflex')),
           will: adj(s.saves.will, R.saveTarget('will')),
@@ -777,13 +776,12 @@
       },
       /** The effects on you, each with what counts and why not (O.effectReport), for the Hit points panel. */
       fxReport() { return O.effectReport(this.character, this.tracker); },
-      /** The Add an effect window's list, by kind, narrowed by its search. */
+      /** The Add an effect window's list: the pinned ones, all of them once asked for, or what its search finds. */
       fxList() {
-        const q = String((this.fxAdd && this.fxAdd.search) || '').trim().toLowerCase();
-        return ['spell', 'action', 'item'].map((kind) => ({ kind, label: EF.KIND_LABEL[kind], entries: EF.LIST.filter((x) => x.kind === kind
-          && (!q || [x.name].concat(x.also || [], x.versions.map((v) => v.mods.map(EF.modText).join(' '))).join(' ').toLowerCase().includes(q))) })).filter((g) => g.entries.length);
+        return EF.browse(this.prefs.fxPins, this.fxAdd && this.fxAdd.all, this.fxAdd && this.fxAdd.search);
       },
       fxLasts() { return EF.LASTS; },
+      fxCount() { return EF.LIST.length; },
       /** The character with its class DC as conditions and effects leave it: for what is rolled against it. */
       characterNow() { const d = O.classDc(this.character, this.tracker); return d && d.delta ? Object.assign({}, this.character, { classDc: d.value }) : this.character; },
       hpMax() {
@@ -1443,7 +1441,7 @@
         if (key) this.moveStep({ key }, i);
       },
       isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
-      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, hiddenGear: this.prefs.hiddenGear }); },
+      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, fxPins: this.prefs.fxPins, hiddenGear: this.prefs.hiddenGear }); },
       thirdWhy(o) { return O.thirdAction(o); },
       /* ---------- The Hands panel: right-click an item to take it off the list ---------- */
       hideGear(ev, g) {
@@ -1774,13 +1772,16 @@
       toggleFx(id) { this.setTracker(O.toggleEffect(this.tracker, id)); },
       removeFx(e) { this.setTracker(O.removeEffect(this.tracker, e.id)); this.fxOpen = ''; this.flash(e.label + ' removed. Undo brings it back.'); },
       openFxAdd(form) {
-        this.fxAdd = { search: '', form: form ? Object.assign(this.blankFx(), form) : null };
+        this.fxAdd = { search: '', all: false, form: form ? Object.assign(this.blankFx(), form) : null };
         this.$nextTick(() => { const el = document.querySelector(form ? '.fx-box .fx-name' : '.fx-box .fx-search'); if (el) el.focus(); });
       },
       blankFx() { return { label: '', source: '', mods: [this.blankMod()], unit: 'm', count: 1, once: false, error: '' }; },
       blankMod() { return { type: 'status', value: 1, targets: [], when: '' }; },
+      fxVersionText(v) { return EF.versionMods(v, (feat) => O.hasFeat(this.character, feat)).map(EF.modText).join('; '); },
+      isFxPinned(key) { return (this.prefs.fxPins || []).includes(key); },
+      toggleFxPin(key) { const pins = this.prefs.fxPins || []; this.prefs.fxPins = pins.includes(key) ? pins.filter((k) => k !== key) : pins.concat(key); },
       /** Puts a listed effect on: at is its version (rank or grade). */
-      addListedFx(entry, at, source) { this.putFx(EF.fromList(entry, at, { source, inTurn: O.isMyTurn(this.tracker) })); },
+      addListedFx(entry, at, source) { this.putFx(EF.fromList(entry, at, { source, inTurn: O.isMyTurn(this.tracker), has: (feat) => O.hasFeat(this.character, feat) })); },
       putFx(effect) {
         const had = (this.tracker.effects || []).some((e) => (effect.key ? e.key === effect.key : e.label === effect.label));
         this.setTracker(O.addEffect(this.tracker, effect));

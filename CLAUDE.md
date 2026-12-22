@@ -201,7 +201,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     the panel's (state on / part / off / switch, with why). `O.cardEffect` is the log's Put on me (`e.effect`).
   - Item bonuses: `ch.itemBonuses` (character.js `itemBonusesOf`, BUILD 11): what gear already put in each number, and
     `unsure`. statWith counts only what an item effect gives above it.
-  - App: `fxReport`, `fxList`, `fxAdd` (the window: { search, form }), `fxOpen`, `putFx`, `statOffers`.
+  - App: `fxReport`, `fxList`, `fxAdd` (the window: { search, form }), `fxOpen`, `putFx`, `statOffers`. The window shows `prefs.fxPins` until `fxAdd.all` or a
+    search (`EF.browse`). `O.shieldMods` is what a raised shield gives AC (and Reflex with Reflexive Shield, `m.needs` in LIST).
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
   Hit points box shows them; the header's HP stat only shows with the side panel and the bottom bar off.
 - Panels (prefs.panels 'side' | 'bottom' | 'none'; computeds `sideOn`, `footOn`): Hit points, States, Hands and

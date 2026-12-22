@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=6609daf9">
+<link rel="stylesheet" href="src/styles.css?v=b76a0030">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -196,15 +196,18 @@
           <template v-for="g in fxList" :key="g.kind">
             <h4>{{ g.label }}</h4>
             <div class="fx-row" v-for="x in g.entries" :key="x.key">
-              <div><b>{{ x.name }}</b><span class="quiet" v-if="x.also"> ({{ x.also.join(', ') }})</span>
-                <div class="quiet">{{ x.versions[x.start || 0].mods.map(modText).join('; ') }}</div></div>
+              <button class="fx-pin" :class="{ on: isFxPinned(x.key) }" :aria-pressed="isFxPinned(x.key)" @click="toggleFxPin(x.key)" :aria-label="'Pin ' + x.name" :title="isFxPinned(x.key) ? 'Pinned: click to take it off the short list' : 'Pin it to the short list'">{{ isFxPinned(x.key) ? '★' : '☆' }}</button>
+              <div class="fx-what"><b>{{ x.name }}</b><span class="quiet" v-if="x.also"> ({{ x.also.join(', ') }})</span>
+                <div class="quiet">{{ fxVersionText(x.versions[x.start || 0]) }}</div></div>
               <span class="fx-vers">
-                <button class="mini-btn" v-for="(v, i) in x.versions" :key="i" @click="addListedFx(x, i)" :title="v.mods.map(modText).join('; ')" :aria-label="'Add ' + x.name + ' ' + v.label">{{ v.label || 'Add' }}</button>
+                <button class="mini-btn" v-for="(v, i) in x.versions" :key="i" @click="addListedFx(x, i)" :title="fxVersionText(v)" :aria-label="'Add ' + x.name + ' ' + v.label">{{ v.label || 'Add' }}</button>
               </span>
             </div>
           </template>
-          <p class="quiet" v-if="!fxList.length">None of the common ones match. <button class="mini-btn" @click="openFxAdd({ label: fxAdd.search })">Make your own</button></p>
+          <p class="quiet" v-if="!fxList.length && !fxAdd.search.trim()">Nothing pinned. Show all of them and click a &#9734; to keep the ones your party uses here.</p>
+          <p class="quiet" v-else-if="!fxList.length">None of the common ones match. <button class="mini-btn" @click="openFxAdd({ label: fxAdd.search })">Make your own</button></p>
         </div>
+        <button class="btn small fx-all" v-if="!fxAdd.search.trim()" :aria-expanded="fxAdd.all" @click="fxAdd.all = !fxAdd.all">{{ fxAdd.all ? 'Show only pinned' : 'Show all ' + fxCount + ' effects' }}</button>
       </template>
       <form v-else class="fx-form" @submit.prevent="addCustomFx()">
         <label>Name <input type="text" class="fx-name" v-model="fxAdd.form.label" placeholder="Potion of the bear"></label>
@@ -1179,14 +1182,14 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=cc82e116"></script>
+<script src="../shared/src/effects.js?v=ef01be76"></script>
 <script src="src/character.js?v=285d5b65"></script>
-<script src="src/options.js?v=91d04099"></script>
+<script src="src/options.js?v=4d858d55"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=cfb94ee7"></script>
 <script src="src/owlbear.js?v=e0f3b369"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=90919131"></script>
+<script src="src/app.js?v=895c9e58"></script>
 </body>
 </html>
