@@ -1,5 +1,6 @@
 {
   "_about": "The actions every character has. Rules text, cost and traits come from shared/data/reference/actions.json; this list only says which actions, where they sit, which skill rolls them and whether that skill must be trained. group: offense, defense, move, reaction, skill, utility, exploration. skill \"trained\": a picker of every skill the character is trained in (Aid); alt: more skills for the picker (Escape). needs \"focus\": only with a focus spell.",
+  "_tactics": ["Avoid Notice", "Defend", "Detect Magic", "Follow the Expert", "Hustle", "Investigate", "Repeat a Spell", "Scout", "Search", "Sustain an Effect", "Track", "Cover Tracks"],
   "Stride": { "group": "move" },
   "Step": { "group": "move" },
   "Stand": { "group": "move" },

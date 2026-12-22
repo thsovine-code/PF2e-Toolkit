@@ -134,7 +134,7 @@
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
    * panels just above This turn. auto...: what the app does by itself (Settings, Automation). coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
-  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
+  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
@@ -202,6 +202,7 @@
   const SETTINGS_PAGES = [
     { key: 'turn', icon: '⚔', label: 'Your turn', options: [
       { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
+      { key: 'planExplore', label: 'Plan activities in a This exploration bar', hint: 'While exploring, activities (Treat Wounds, Refocus, Repair, longer spells) go in the bar first, with the time they will take and what that would end. Off: they are done at once.' },
       { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.', needs: 'planTurn' },
       { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), as one-line cards, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn' },
       { key: 'favStrip', label: 'Favorites as chips under This turn', hint: 'Your pinned cards as names with their action cost, along its bottom left: click one to add it (spells with a choice of actions ask how many). Reactions stay in their column. Arrows show when there are more than fit. The ★ at the start opens the whole Favorites cards, in place of the Favorites tab.', needs: 'planTurn' },
@@ -230,6 +231,7 @@
       { key: 'autoClockEnd', label: 'End effects of 10 minutes or more without asking', hint: 'Off: when added time would end one, you can end it or keep it.', needs: 'autoDurations' },
       { key: 'autoUses', label: 'Uses come back with the exploration clock', hint: 'What you can do once every 10 minutes or once an hour. Off: a button in the rolls.' },
       { key: 'autoActivityTime', label: 'Activities take their time', hint: 'While exploring, Treat Wounds, Refocus, Repair and the like move the clock 10 minutes, or fill time you added. Off: a button in the rolls.' },
+      { key: 'autoOngoing', label: 'Defend raises your shield when a fight starts', hint: 'Until your first turn, with a shield in hand. Off: the app reminds you when you roll initiative.' },
       { key: 'autoTreated', label: 'Remember who was treated', hint: 'And when they can be again: Treat Wounds and Battle Medicine. Off: a button in the rolls.' },
       { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC, saves, skills and Speed follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
@@ -424,6 +426,22 @@
       /** Exploration mode: no turns, so nothing is planned and no action is counted. */
       exploring() { return O.exploring(this.tracker); },
       planOn() { return this.prefs.planTurn && !this.exploring; },
+      /** The bar of planned steps: This turn, or while exploring This exploration. */
+      stepsOn() { return this.exploring ? this.prefs.planExplore : this.planOn; },
+      /** The exploration plan played out (O.planExplore). */
+      exploreResult() {
+        if (!this.character || !this.exploring || !this.prefs.planExplore) return { steps: [], add: 0, start: 0 };
+        return O.planExplore(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, durations: this.prefs.autoDurations, uses: this.prefs.autoUses });
+      },
+      /** Initiative as it stands (O.initiative), and what you do while the party travels. */
+      initNow() { return this.tracker && this.character ? O.initiative(this.tracker, this.character, { byHand: !this.prefs.autoOngoing }) : null; },
+      /** A fight that started by itself, with initiative still to roll. */
+      initOpen() { return !!this.tracker && !this.exploring && this.liveEncounter && (this.tracker.round || 1) <= 1 && !Number.isFinite((this.tracker.init || {}).total); },
+      ongoingRows() {
+        if (!this.character) return [];
+        const on = this.tracker.ongoing || [], ch = this.character, has = { defend: (ch.shields || []).length, 'detect magic': ch.options.some((o) => C.key(o.name) === 'detect magic') };
+        return (ch.tactics || []).filter((t) => on.includes(t.key) || !(t.key in has) || has[t.key]).map((t) => Object.assign({ on: on.includes(t.key), text1: t.text.split('\n')[0], both: on.length === 1 && !on.includes(t.key) ? O.togetherBy(ch, on[0], t.key) : null }, t));
+      },
       /** Hands change for free: the setting, or no turn to spend actions in. */
       handsFree() { return this.prefs.freeHands || this.exploring; },
       /** What watches the table for an encounter starting or ending (O.modeStep). */
@@ -834,14 +852,21 @@
       },
       unlocked() { return this.cards.filter((c) => c.view.status === 'unlocked'); },
       /** The This turn plan: [{ key, id, actions?, done? }], kept on the tracker so Undo takes plan changes back too. */
-      plan() { return (this.tracker && this.tracker.plan) || []; },
+      plan() { return (this.tracker && this.tracker[this.planField]) || []; },
+      planField() { return this.exploring ? 'explorePlan' : 'plan'; },
       /** Each planned step with its card as the turn would stand by then: [{ entry, o, view, c: { o, view } | null }];
        * a hand change has o.hand and no card. */
       planned() {
+        if (this.exploring) return this.exploreResult.steps.map((s) => ({ entry: s.entry, o: s.o, view: s.view, time: s.view && s, c: s.o && s.view ? { o: s.o, view: s.view } : null }));
         return this.planResult.steps.map((s) => ({ entry: s.entry, o: s.o, view: s.view, c: s.o && s.view && !s.o.hand ? { o: s.o, view: s.view } : null }));
       },
       /** "2 of 3 actions left planned · 2 attacks (next −10)", and whether the plan asks for more than the turn has. */
       planSummary() {
+        if (this.exploring) {
+          const r = this.exploreResult, todo = r.steps.filter((s) => s.view), n = todo.length, open = todo.reduce((x, s) => x + s.open, 0), done = r.steps.length - n;
+          const own = todo.filter((s) => !s.min).length;
+          return { over: false, text: [n ? O.timeText(r.add) + ' planned' : 'nothing planned', r.add ? 'the clock goes from ' + O.timeText(r.start) + ' to ' + O.timeText(r.start + r.add) : '', open ? 'fills ' + O.timeText(open) + ' of your open time' : '', own ? own + ' with time to add yourself' : '', done ? done + ' done' : ''].filter(Boolean).join(' · ') };
+        }
         const left = this.actionsLeft;
         let n = 0, free = 0;
         for (const s of this.planned) {
@@ -1698,7 +1723,7 @@
       /* ---------- This turn: the planned turn ---------- */
       /** Whether a card's action button plans the step: planning on, and not a reaction, which happens on someone
        * else's turn, nor an item that takes minutes. Free actions are planned like the rest. */
-      plansIt(o) { return this.planOn && o.cost !== 'reaction' && !(o.item && o.cost === null); },
+      plansIt(o) { return this.exploring ? this.prefs.planExplore && O.isActivity(o, this.character) : this.planOn && o.cost !== 'reaction' && !(o.item && o.cost === null); },
       /** A card's action button. step: the This turn step the card is a copy of (then it does it); else it plans the
        * step or, with planning off (or a reaction), does it. Doing it is always as the turn really stands. */
       act(card, actions, opts, step) {
@@ -1706,12 +1731,14 @@
           if (!this.exploring && this.tracker.turn.ended && !this.turn.state && card.o.cost !== 'reaction') { this.startIfEnded(card.o); card = this.cardsNow.find((x) => x.o.id === card.o.id) || card; }
         }
         const now = this.cardsNow.find((x) => x.o.id === card.o.id) || card;
+        if (step && this.exploring) { this.setPatients(step.patients || []); this.clockShare = !!step.share; }
         if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key, mode: step.mode })); return; }
         // Harm or Heal keeps whether it heals or harms on its step, so picking the other for the next one leaves it alone.
-        if (this.plansIt(card.o)) { this.addStep(Object.assign({ id: card.o.id, actions }, O.vitalKind(card.o) ? { mode: this.vitalMode(card.o) } : null), card.o.name); return; }
+        if (this.plansIt(card.o)) { this.addStep(Object.assign({ id: card.o.id, actions }, this.exploring && this.healNow(card.o) && this.patients.length ? { patients: this.patients } : null, O.vitalKind(card.o) ? { mode: this.vitalMode(card.o) } : null), card.o.name); return; }
         this.use(now, actions, opts);
       },
-      planWith(fn) { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.plan = fn(tr.plan || []); this.setTracker(tr); },
+      stepDone(tr, key) { for (const f of ['plan', 'explorePlan']) if (tr[f]) tr[f] = tr[f].map((p) => (p.key === key ? Object.assign({}, p, { done: true }) : p)); },
+      planWith(fn) { const tr = JSON.parse(JSON.stringify(this.tracker)); tr[this.planField] = fn(tr[this.planField] || []); this.setTracker(tr); },
       /** step: { id, actions? } for an option, { hand } for a change of what is held. */
       addStep(step, name) {
         const s = Object.assign({ key: 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, step);
@@ -1724,7 +1751,7 @@
           if (pet) for (let i = p.length - 1; i >= 0; i--) if (mine(p[i])) { at = i; break; }
           return at < 0 || at === p.length - 1 ? p.concat(s) : p.slice(0, at + 1).concat(s, p.slice(at + 1));
         });
-        this.flash(name + ' added to This turn.');
+        this.flash(name + ' added to This ' + (this.exploring ? 'exploration' : 'turn') + '.');
       },
       /** The chip's Strike: the one weapon in hand straight away, else the list of them to pick from. */
       quickStrike() {
@@ -2025,7 +2052,7 @@
         const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length, useId = Date.now() + Math.random(), before = this.tracker, made = [];
         let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 }, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId });
         const sp = av.spell, tu = O.thrallUse(o, ch, this.tracker, this.activityPick[o.id]);
-        if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
+        if (opts && opts.planKey) this.stepDone(tr, opts.planKey);
         const counts = av.mapAdd;
         const main = this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used' + (o.spell && card.view.spell ? (card.view.spell.left > 0 ? ' · 1 Focus Point' : ' · nothing left to spend') : '') + ' · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + this.carriedCost(sp) + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
         this.addPuts(main, o, null, 'main');
@@ -2089,7 +2116,7 @@
           : cs.name + ' has already been commanded this turn, and a minion acts once per turn. Command it again anyway?')) return;
         // Its minutes would end a long effect: asked before anything is rolled or spent.
         const min = this.prefs.autoActivityTime && !(opts && opts.timed) ? this.timeOf(o) : 0;
-        if (min && this.askTime(O.fitTime(this.tracker, min, this.clockShare).add, o.name, (keep) => this.act(card, actions, Object.assign({}, opts, { timed: { keep } })))) return;
+        if (min && this.askTime(O.fitTime(this.tracker, min, this.clockShare).add, o.name, (keep) => this.use(this.cardsNow.find((x) => x.o.id === o.id) || card, actions, Object.assign({}, opts, { timed: { keep } })))) return;
         // A Strike activity rolls its Strikes, as the turn really stands, with the weapons picked on the card.
         const av = O.activityStrikes(o, this.character, this.tracker, this.activityPick[o.id]);
         if (av && av.strikes.length) {
@@ -2127,7 +2154,7 @@
           roll.skillAction = act.id;
           if (roll.degree) tr = this.resolve(roll, act, roll.degree, tr);
         }
-        if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
+        if (opts && opts.planKey) this.stepDone(tr, opts.planKey);
         const took = this.takeTime(tr, o.name, timed, opts && opts.timed && opts.timed.keep);
         tr = took.tr;
         if (who.length && this.prefs.autoTreated) tr = O.treat(tr, o, this.character, who, took.start);
@@ -2344,10 +2371,11 @@
         const min = this.exploring ? 10 : 0;
         const res = O.refocus(this.tracker, this.character);
         if (res.error) { this.flash(res.error); return; }
-        if (min && this.prefs.autoActivityTime && !(opts && opts.timed) && this.askTime(O.fitTime(this.tracker, min, this.clockShare).add, 'Refocus', (keep) => this.refocus({ timed: { keep } }))) return;
+        if (min && this.prefs.autoActivityTime && !(opts && opts.timed) && this.askTime(O.fitTime(this.tracker, min, this.clockShare).add, 'Refocus', (keep) => this.refocus(Object.assign({}, opts, { timed: { keep } })))) return;
         const took = this.takeTime(res.tracker, 'Refocus', min, opts && opts.timed && opts.timed.keep);
+        if (opts && opts.planKey) { took.tr = Object.assign({}, took.tr); this.stepDone(took.tr, opts.planKey); }
         this.setTracker(took.tr);
-        this.addLog(Object.assign({ title: 'Refocus', sub: (min ? '' : '10 minutes · ') + res.n + ' Focus Point' + (res.n === 1 ? '' : 's') + ' back' + (res.from ? ' (' + res.from + ')' : '') }, took.entry));
+        this.addLog(Object.assign({ title: 'Refocus', planKey: (opts && opts.planKey) || null, sub: (min ? '' : '10 minutes · ') + res.n + ' Focus Point' + (res.n === 1 ? '' : 's') + ' back' + (res.from ? ' (' + res.from + ')' : '') }, took.entry));
       },
       rollOnly(card) {
         const view = card.view.roll;
@@ -2515,7 +2543,7 @@
        * Undo step; a mode picked by hand stays until the next one starts. */
       followTable() {
         if (!this.tracker || !this.character) return;
-        const tr = O.modeStep(this.tracker, { live: this.liveEncounter, over: this.encounterOver && !this.liveEncounter, auto: this.prefs.autoMode });
+        const tr = O.modeStep(this.tracker, { live: this.liveEncounter, over: this.encounterOver && !this.liveEncounter, auto: this.prefs.autoMode, carry: this.prefs.autoOngoing, character: this.character });
         if (!tr) return;
         const was = this.exploring;
         this.writeTracker(tr);
@@ -2546,6 +2574,12 @@
       },
       /** The minutes a card moves the clock by, here and now: none in an encounter. */
       timeOf(o) { return this.exploring ? O.activityTime(o, this.character) : 0; },
+      /** A planned step's time, as the steps before it leave things. */
+      stepTime(s) {
+        const t = s.time;
+        return !t.min ? t.note : t.shared ? 'in the same time as ' + t.shared : t.add === t.min ? '+' + O.timeText(t.min) : t.add ? 'fills ' + t.open + ' min, and +' + O.timeText(t.add) : 'fills ' + O.timeText(t.min) + ' of your open time';
+      },
+      shareStep(entry, on) { this.planWith((p) => p.map((x) => (x.key === entry.key ? Object.assign({}, x, { share: on }) : x))); },
       timeLine(o) {
         const min = this.timeOf(o);
         if (!min) return '';
@@ -2577,12 +2611,13 @@
       /* ---------- Who is treated ---------- */
       /** The patients a healing check can be for: you, your allies in the room, and names typed in; with how long until each
        * can be treated again. */
-      patientRows(o) {
-        const rows = [{ key: 'me', name: 'You' }], waits = O.treatedNow(this.tracker).filter((t) => t.what === o.name);
+      patientRows(o, step) {
+        const at = step && this.exploreResult.steps.find((s) => s.entry.key === step.key), picked = step ? step.patients || [] : this.patients;
+        const rows = [{ key: 'me', name: 'You' }], waits = (at && at.waits || O.treatedNow(this.tracker)).filter((t) => t.what === o.name);
         const put = (name, more) => { const key = O.patientKey(name); if (key && !rows.some((r) => r.key === key)) rows.push(Object.assign({ key, name }, more)); };
         for (const a of this.allies) put(a.name, { ally: a.id });
         for (const n of this.tracker.party || []) put(n, { typed: true });
-        for (const r of rows) { const w = waits.find((t) => t.key === r.key); r.left = w ? w.left : 0; r.on = this.patients.includes(r.key); }
+        for (const r of rows) { const w = waits.find((t) => t.key === r.key); r.left = w ? w.left : 0; r.on = picked.includes(r.key); }
         return rows;
       },
       patientsMax(o) { return O.patientsMax(o, this.character); },
@@ -2592,16 +2627,17 @@
         const a = keys.length === 1 && this.allies.find((x) => O.patientKey(x.name) === keys[0]);
         this.healFor = keys.length !== 1 ? '' : keys[0] === 'me' ? 'me' : a ? a.id : '';
       },
-      pickPatient(o, key) {
-        const max = this.patientsMax(o), on = this.patients;
-        this.setPatients(on.includes(key) ? on.filter((x) => x !== key) : max === 1 ? [key] : on.concat(key).slice(-max));
+      pickPatient(o, key, step) {
+        const max = this.patientsMax(o), on = step ? step.patients || [] : this.patients;
+        const next = on.includes(key) ? on.filter((x) => x !== key) : max === 1 ? [key] : on.concat(key).slice(-max);
+        if (step) this.planWith((p) => p.map((x) => (x.key === step.key ? Object.assign({}, x, { patients: next }) : x))); else this.setPatients(next);
       },
-      addPatient(o, ev) {
+      addPatient(o, ev, step) {
         const name = ev.target.value.trim().slice(0, 40), key = O.patientKey(name);
         ev.target.value = '';
         if (!key) return;
         if (!this.patientRows(o).some((r) => r.key === key)) this.setTracker(Object.assign({}, this.tracker, { party: (this.tracker.party || []).concat(name) }));
-        if (!this.patients.includes(key)) this.pickPatient(o, key);
+        if (!(step ? step.patients || [] : this.patients).includes(key)) this.pickPatient(o, key, step);
       },
       dropPatient(p) {
         if (!p.typed) return;
@@ -2623,8 +2659,24 @@
       setMode(mode) { const tr = O.setMode(this.tracker, mode, this.character, this.liveEncounter); if (tr !== this.tracker) { this.notes = []; this.setTracker(tr); } },
       startEncounter() {
         this.notes = [];
-        this.setTracker(Object.assign(O.startEncounter(this.tracker), { liveSeen: this.liveEncounter }));
+        this.setTracker(Object.assign(O.startEncounter(this.tracker, { character: this.character, carry: this.prefs.autoOngoing }), { liveSeen: this.liveEncounter }));
         this.addLog({ title: 'Encounter started', divider: true });
+      },
+      /* ---------- Ongoing activities and initiative ---------- */
+      toggleOngoing(key) { this.setTracker(O.toggleOngoing(this.tracker, this.character, key)); },
+      setInit(patch) { this.setTracker(Object.assign({}, this.tracker, { init: Object.assign({}, this.tracker.init, patch) })); },
+      toggleInitBonus(id) { const on = (this.tracker.init && this.tracker.init.on) || []; this.setInit({ on: on.includes(id) ? on.filter((x) => x !== id) : on.concat(id) }); },
+      /** Rolls initiative, which starts the encounter when it hasn't: your first turn is still to come. */
+      rollInitiative() {
+        const i = this.initNow;
+        this.withD20s([{ label: 'Initiative', bonus: i.bonus }], (pre) => {
+          const e = this.rollCheck('Initiative', { bonus: i.bonus, mods: i.mods, skill: i.skill, noDc: true }, null, false, null, false, pre && pre[0]);
+          Object.assign(e, { initiative: true, took: i.notes.join(' ') });
+          this.spendFx([i.target]);
+          this.notes = [];
+          this.setTracker(this.exploring ? Object.assign(O.startEncounter(this.tracker, { character: this.character, carry: this.prefs.autoOngoing, total: e.total }), { liveSeen: this.liveEncounter })
+            : Object.assign({}, this.tracker, { init: Object.assign({}, this.tracker.init, { total: e.total }) }));
+        }, { ok: true, hl: true });
       },
       /** "Keep them" on the offer to end the encounter: nothing is cleared, and it doesn't ask again. */
       keepAfterEncounter() { const tr = Object.assign({}, this.tracker); delete tr.endAsk; this.setTracker(tr); },
@@ -3267,6 +3319,7 @@
           if (e.saveStat) this.applySaveUps(e);     // Evasion and the like on the new result
           this.hlLand(e);                           // the highlight's reel tumbles again to the new total
           this.setHeroPoints(this.heroPoints - 1);
+          if (e.initiative && this.tracker.init) this.setInit({ total });
           if (!degree) { e.outcome = null; return; }                  // no DC: the GM says how it went, as before
           if (was.degree === degree) return;
           const o = this.optionOf(e.strikeId || e.spellId);
@@ -3596,7 +3649,7 @@
         const pair = !fixed && twice ? [got[0] || Dice.d20(), got[1] || Dice.d20()] : null;
         const natural = fixed ? null : pair ? Math.max(pair[0], pair[1]) : got[0] || Dice.d20();
         const total = fixed || natural + roll.bonus;
-        const against = this.dcFor(o);
+        const against = roll.noDc ? null : this.dcFor(o);
         const dc = against ? against.dc : NaN;
         const degree = Number.isFinite(dc) && dc > 0 ? R.degreeOfSuccess(total, dc, natural) : null;
         const mods = roll.mods.filter((m) => m.applied).map((m) => m.label + ' ' + this.signed(m.value)).join(', ');
@@ -3615,7 +3668,7 @@
           check: fixed ? null : { bonus: roll.bonus, label: o ? this.checkLabel(o, roll) : title } };
         // Rolled with a target picked: what the result does is put on that target.
         // (A healing check is on an ally: no target.)
-        if (this.target && !heal && !(o && o.perform) && !this.manualDc() && (!rollOnly || hidden)) Object.assign(entry, { targetId: rollOnly ? null : this.target.id, targetName: this.target.name });
+        if (this.target && !roll.noDc && !heal && !(o && o.perform) && !this.manualDc() && (!rollOnly || hidden)) Object.assign(entry, { targetId: rollOnly ? null : this.target.id, targetName: this.target.name });
         if (heal) entry.heal = { name: heal.name, wounded: heal.wounded, immune: heal.immune, tier: heal.tier };
         const e = this.addLog(entry);
         if (heal) this.healResult(e, degree);
@@ -4084,7 +4137,7 @@
     }),
     methods: Object.assign({}, forwarded.methods, {
       act(actions, opts) { this.$root.act(this.c, actions, opts, this.step); },
-      actTitle(t) { return this.planning ? 'Add it to This turn' : t; }
+      actTitle(t) { return this.planning ? 'Add it to This ' + (this.$root.exploring ? 'exploration' : 'turn') : t; }
     })
   });
   /* The roll highlight's reel: while value is null (the dice are out) a blurred number tumbles at full speed; once it is

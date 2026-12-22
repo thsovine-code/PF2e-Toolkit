@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=d3ef3893">
+<link rel="stylesheet" href="src/styles.css?v=df8a4027">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -371,6 +371,7 @@
       </div>
       <template v-if="!exploring">
       <div class="round" :title="roomRound !== null ? 'The GM Aid\'s round' : 'Your turns this encounter'">Round {{ roomRound !== null ? roomRound : tracker.round || 1 }}</div>
+      <div class="round" v-if="tracker.init && tracker.init.total !== undefined" title="Your initiative: tell the GM">Initiative {{ tracker.init.total }}</div>
       <div class="pips" title="Actions this turn. Click a spent one to give it back.">
         <span v-for="(p, i) in pips" :key="i" class="pip" :class="{ used: p.used, lost: p.lost, extra: p.extra, over: p.over }" @click="p.used && giveBackAction()">{{ p.lost ? '×' : '◆' }}</span>
         <span class="pip reaction" :class="{ used: tracker.turn.reactionUsed, lost: !pool.reactions }" title="Reaction. Click to mark it used or give it back." @click="toggleReaction">&#x27f2;</span>
@@ -395,10 +396,11 @@
       <label class="dc" :title="target ? 'Leave empty to use ' + target.name + '\'s AC or DC for each roll' : 'The DC for the next rolls'">DC <input type="number" v-model.number="dc" min="0" :placeholder="target ? 'target' : '-'"></label>
       <div class="turn-buttons">
         <button class="btn ghost" @click="undo" :disabled="!undoStack.length" title="Undo (Ctrl+Z)">Undo</button>
-        <button class="btn gold" v-if="exploring" @click="startEncounter" title="Turns from round 1. What is on you stays.">Start encounter</button>
+        <button class="btn gold" v-if="(exploring || initOpen) && initNow" @click="rollInitiative" :title="(exploring ? 'Rolls it and starts the encounter: your first turn is still to come' : 'Your number for the GM') + ' (' + cap(initNow.skill) + ')'">Roll initiative {{ signed(initNow.bonus) }}</button>
+        <button class="btn" v-if="exploring" @click="startEncounter" title="Without rolling: turns from round 1. What is on you stays.">Start encounter</button>
         <template v-if="!exploring">
         <button class="btn end-turn" :class="{ gold: turnDone }" @click="endTurn" :disabled="tracker.turn.ended && turn.state !== 'mine'"
-          :title="tracker.turn.ended ? (turn.state ? 'Your turn has ended: the next one starts when Owlbear\'s turn order comes back to you' : 'Your turn has ended: the next one starts when you next use something') : turnDone ? 'Every action is spent: end your turn' : 'Your turn is over: frightened drops, and effects that last until your turn ends stop'">{{ tracker.turn.ended && turn.state !== 'mine' ? 'Turn ended' : 'End turn' }}</button>
+          :title="tracker.round === 0 ? 'Your first turn starts with the first thing you use, or when the turn order comes to you' : tracker.turn.ended ? (turn.state ? 'Your turn has ended: the next one starts when Owlbear\'s turn order comes back to you' : 'Your turn has ended: the next one starts when you next use something') : turnDone ? 'Every action is spent: end your turn' : 'Your turn is over: frightened drops, and effects that last until your turn ends stop'">{{ tracker.round === 0 ? 'Before your turn' : tracker.turn.ended && turn.state !== 'mine' ? 'Turn ended' : 'End turn' }}</button>
         <button class="btn" @click="endEncounter" title="Per-minute uses come back, panache and rage end">End encounter</button>
         </template>
         <button class="btn" @click="newDay" title="Daily preparations: every use back, HP to full">New day</button>
@@ -472,7 +474,7 @@
             <button type="button" class="extra" v-for="c in fillers" :key="c.o.id" :class="{ muted: healNow(c.o) && !patients.length }" @click="act(c)" :title="timeLine(c.o)">{{ c.o.name }}<template v-if="healNow(c.o)"> ({{ patientRows(c.o).filter((p) => p.on).map((p) => p.name).join(', ') || 'nobody picked' }})</template>{{ c.view.roll ? ' ' + signed(c.view.roll.bonus) : '' }}</button>
             <button type="button" class="mini-btn" @click="leaveOpen" title="It was spent exploring: the next activity takes time of its own">Nothing else</button>
           </div>
-          <label class="clock-share" v-if="shareable && prefs.autoActivityTime"><input type="checkbox" v-model="clockShare"> Do the next activity in the same {{ timeText(shareable.min) }} as {{ shareable.what }}</label>
+          <label class="clock-share" v-if="shareable && prefs.autoActivityTime && !prefs.planExplore"><input type="checkbox" v-model="clockShare"> Do the next activity in the same {{ timeText(shareable.min) }} as {{ shareable.what }}</label>
           <ul class="clock-log" v-if="clockRows.length || clock.total">
             <li v-for="(x, i) in clockRows" :key="i"><b>{{ timeText(x.min) }}</b> {{ x.what || 'Exploring' }}</li>
             <li class="clock-clear"><button type="button" class="mini-btn" @click="clearClock" title="The total and this list back to nothing. Effects keep their time.">Start over</button></li>
@@ -482,6 +484,21 @@
           </ul>
         </section>
 
+
+        <!-- What you do while the party travels, and the initiative it leads to -->
+        <section class="planbar ongoing" v-if="exploring && initNow" aria-label="While you travel">
+          <div class="extras" role="group" aria-label="What you do while the party travels"><span class="quiet">While you travel</span>
+            <button type="button" v-for="t in ongoingRows" :key="t.key" class="extra" :class="{ on: t.on }" :aria-pressed="t.on" @click="toggleOngoing(t.key)" :title="t.text1 + (t.both ? '\n\n' + t.both + ': together with what you do now' : '')">{{ t.name }}{{ t.both ? ' +' : '' }}</button>
+          </div>
+          <div class="extras init-row"><label class="quiet">Initiative
+            <select class="rank-pick" :value="initNow.skill" @change="setInit({ skill: $event.target.value === initNow.usual ? undefined : $event.target.value })" aria-label="What you roll for initiative">
+              <option v-for="c in initNow.choices" :key="c.skill" :value="c.skill">{{ cap(c.skill) }} {{ signed(c.bonus) }}</option>
+            </select></label>
+            <button type="button" v-for="n in [1, 2]" :key="n" class="extra" :class="{ on: tracker.init && tracker.init.ally === n }" :aria-pressed="!!tracker.init && tracker.init.ally === n" @click="setInit({ ally: tracker.init && tracker.init.ally === n ? 0 : n })" :title="n === 1 ? 'An ally is Scouting' : 'An ally is Scouting, with a feat that makes it +2'">Ally scouts +{{ n }}</button>
+            <button type="button" v-for="b in initNow.sometimes" :key="b.id" class="extra" :class="{ on: b.on }" :aria-pressed="b.on" @click="toggleInitBonus(b.id)" :title="b.when">{{ b.from }} +{{ b.value }}</button>
+          </div>
+          <p class="quiet init-notes" v-if="initNow.notes.length">{{ initNow.notes.join(' ') }}</p>
+        </section>
 
         <nav class="views">
           <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" :title="exploring ? 'What you do between fights: exploring, healing, skills and longer spells' : 'What you can do in an encounter, best first'">{{ exploring ? 'Exploring' : 'Now' }}</button>
@@ -811,18 +828,19 @@
 
       <!-- This turn and the Reactions column, in one row: at the top of the cards, or across the whole page above the
            columns (Settings: This turn across the whole page). -->
-      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="planOn || reactColOn || hlOn">
-        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !planOn }" :style="turnRowStyle">
+      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="stepsOn || reactColOn || hlOn">
+        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !stepsOn }" :style="turnRowStyle">
             <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
-            <section class="planbar" v-if="planOn" :class="{ quick: prefs.quickMoves && quickMoves, favs: favStripOn }">
+            <section class="planbar" v-if="stepsOn" :class="{ quick: planOn && prefs.quickMoves && quickMoves, favs: favStripOn }">
               <div class="plan-head">
-                <h4>This turn</h4>
+                <h4>{{ exploring ? 'This exploration' : 'This turn' }}</h4>
                 <span class="plan-sum" :class="{ over: planSummary.over }">{{ planSummary.text }}</span>
                 <button class="btn small ghost" v-if="plan.some(p => p.done)" @click="clearPlan(true)" title="Take the steps already done off the bar">Clear done</button>
                 <button class="btn small ghost" v-if="plan.length" @click="clearPlan(false)">Clear</button>
               </div>
-              <pet-lanes v-if="petLanes.length"></pet-lanes>
-              <p class="quiet plan-empty" v-if="!plan.length">Plan your turn here. The action buttons on the cards below, and the Hands panel's buttons, add a step to this bar instead of doing it. While a plan is up, the cards below show what you could do next, after it. Drag the steps into order, then do each one from here. Reactions are still used straight away.</p>
+              <pet-lanes v-if="planOn && petLanes.length"></pet-lanes>
+              <p class="quiet plan-empty" v-if="exploring && !plan.length">Activities you pick below go here first, with the time they will take. Do each one from here when you are ready.</p>
+              <p class="quiet plan-empty" v-else-if="!plan.length">Plan your turn here. The action buttons on the cards below, and the Hands panel's buttons, add a step to this bar instead of doing it. While a plan is up, the cards below show what you could do next, after it. Drag the steps into order, then do each one from here. Reactions are still used straight away.</p>
               <div class="plan-row" v-else @dragover.prevent>
                 <div v-for="(s, i) in planned" :key="s.entry.key" class="plan-step" :class="{ done: s.entry.done, dragging: dragKey === s.entry.key, target: dropAt === i }"
                   :draggable="!s.entry.done" @dragstart="dragStart(s.entry, $event)" @dragend="dragKey = null; dropAt = null" @dragover.prevent="dropAt = i" @drop.prevent="dropOn(i)">
@@ -836,6 +854,8 @@
                       <button class="mini" @click="removeStep(s.entry)" title="Take it off the plan">&times;</button>
                     </span>
                   </div>
+                  <div class="step-time" v-if="s.time"><b>{{ stepTime(s) }}</b><span class="ends" v-if="s.time.ends.length">ends {{ s.time.ends.join(', ') }}</span>
+                    <label v-if="s.time.min && s.time.shareWith"><input type="checkbox" :checked="!!s.entry.share" @change="shareStep(s.entry, $event.target.checked)"> Same time as {{ s.time.shareWith }}</label></div>
                   <option-card v-if="s.c && !s.entry.done" :c="s.c" :step="s.entry"></option-card>
                   <!-- a change of what is held: Interact (one action) or Release (free) -->
                   <article v-else-if="s.o && s.o.hand && s.view" class="card hand-step" :class="['st-' + s.view.status, { swap: s.o.swap }]">
@@ -855,12 +875,12 @@
                         <span class="dr-dmg" v-if="r.dmg !== null">{{ r.dmg }} damage</span><span class="dr-dmg" v-if="r.heal !== null">{{ r.heal }} healed</span>
                         <span class="dr-mods" v-if="r.mods">{{ r.mods }}</span></span>
                     </div>
-                    <span class="quiet" v-else>Done this turn</span></div>
+                    <span class="quiet" v-else>{{ exploring ? 'Done' : 'Done this turn' }}</span></div>
                   <div class="card done-card" v-else><span class="quiet">No longer on this character</span></div>
                 </div>
               </div>
               <!-- Strike | Stride | Step, flush in the bottom right corner (Settings: Your turn) -->
-              <div class="quick-moves" v-if="prefs.quickMoves && quickMoves" role="group" aria-label="Quick actions">
+              <div class="quick-moves" v-if="planOn && prefs.quickMoves && quickMoves" role="group" aria-label="Quick actions">
                 <button type="button" v-if="quickMoves.strikes.length" @click.stop="quickStrike" :aria-expanded="quickMoves.strikes.length > 1 ? quickPick : null"
                   :title="quickMoves.strikes.length === 1 ? quickTitle(quickMoves.strikes[0], 'a Strike with ' + quickMoves.strikes[0].o.name) : 'Strike: pick the weapon'">Strike</button>
                 <button type="button" v-if="quickMoves.stride" @click="act(quickMoves.stride)" :title="quickTitle(quickMoves.stride, 'Stride')">Stride</button>
@@ -1387,8 +1407,8 @@
         </template>
         <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll') + whyRoll(c)">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
         <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">{{ planning ? 'Plan' : c.o.spell ? 'Cast' : 'Use' }}</button>
-        <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">Use ({{ c.o.item.time }})</button>
-        <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
+        <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ planning ? 'Plan' : 'Use' }} ({{ c.o.item.time }})</button>
+        <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ planning ? 'Plan' : c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
       </span>
     </div>
     <div class="extras fx-offers cl-rem" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
@@ -1537,8 +1557,8 @@
     </label>
     <!-- who is treated, and how long until each can be again -->
     <div class="extras heal-for" v-if="healNow(c.o)" role="group" aria-label="Who you treat"><span class="quiet">Treating{{ patientsMax(c.o) > 1 ? ' (up to ' + patientsMax(c.o) + ')' : '' }}</span>
-      <button v-for="p in patientRows(c.o)" :key="p.key" class="extra" :class="{ on: p.on, waits: p.left }" :aria-pressed="p.on" @click.stop="pickPatient(c.o, p.key)" v-hold="(e) => { e.preventDefault(); e.stopPropagation(); dropPatient(p); }" :title="p.typed ? 'Right-click or long-press takes this name off the list' : null">{{ p.name }}<template v-if="p.left"> &middot; {{ waitText(p.left) }}</template></button>
-      <input type="text" class="patient-add" maxlength="40" placeholder="+ name" aria-label="Add a patient" @keydown.enter="addPatient(c.o, $event)" @change="addPatient(c.o, $event)">
+      <button v-for="p in patientRows(c.o, step)" :key="p.key" class="extra" :class="{ on: p.on, waits: p.left }" :aria-pressed="p.on" @click.stop="pickPatient(c.o, p.key, step)" v-hold="(e) => { e.preventDefault(); e.stopPropagation(); dropPatient(p); }" :title="p.typed ? 'Right-click or long-press takes this name off the list' : null">{{ p.name }}<template v-if="p.left"> &middot; {{ waitText(p.left) }}</template></button>
+      <input type="text" class="patient-add" maxlength="40" placeholder="+ name" aria-label="Add a patient" @keydown.enter="addPatient(c.o, $event, step)" @change="addPatient(c.o, $event, step)">
     </div>
     <!-- a card that heals: who it is for (the same pick as clicking them in Allies) -->
     <div class="extras heal-for" v-if="healsOne(c.o, step)" role="group" aria-label="Who it heals"><span class="quiet">Heals</span>
@@ -1564,14 +1584,14 @@
       <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">
         <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Use' }}
       </button>
-      <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">Use ({{ c.o.item.time }})</button>
-      <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
+      <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ planning ? 'Plan' : 'Use' }} ({{ c.o.item.time }})</button>
+      <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ planning ? 'Plan' : c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
       <button v-if="c.view.roll && assuranceFor(c.o) && !planning" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act(undefined, { fixed: assuranceFor(c.o) })" :title="'Assurance: a result of ' + assuranceFor(c.o) + ' instead of rolling, with no other bonuses or penalties'">Assurance {{ assuranceFor(c.o) }}</button>
       <button v-if="c.view.roll" class="btn small ghost dice-btn" @click="rollOnly(c)" title="Roll only: roll it without spending anything" aria-label="Roll only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20.2 7.2v9.6L12 21.5l-8.2-4.7V7.2z"/><path d="M12 7.6 16.4 15H7.6z"/><path d="M3.8 7.2 12 7.6l8.2-.4M3.8 7.2 7.6 15M20.2 7.2 16.4 15M3.8 16.8 7.6 15M20.2 16.8 16.4 15M7.6 15 12 21.5 16.4 15"/></svg></button>
       <span class="btn-pair" v-if="c.o.strike" role="group" aria-label="Roll damage">
         <button class="btn small ghost" @click="rollStrikeDamage(c.o, false, svOf(c.o, c.view).damage)" title="Roll its damage">Damage</button><button class="btn small ghost" @click="rollStrikeDamage(c.o, true, svOf(c.o, c.view).damage)" title="Roll its damage for a critical hit (doubled)">Crit</button>
       </span>
-      <span class="quiet took" v-if="timeOf(c.o)">{{ timeLine(c.o) }}</span>
+      <span class="quiet took" v-if="!step && timeOf(c.o)">{{ timeLine(c.o) }}</span>
     </div>
 
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
@@ -1601,9 +1621,9 @@
 <script src="../shared/src/effects.js?v=d85f0329"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
-<script src="src/character.js?v=a9a9a144"></script>
+<script src="src/character.js?v=c94aa52b"></script>
 <script src="src/gear.js?v=83b8031e"></script>
-<script src="src/options.js?v=67621cff"></script>
+<script src="src/options.js?v=eb610373"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1612,6 +1632,6 @@
 <script src="src/gm-sync.js?v=00562294"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=7b97f4ef"></script>
+<script src="src/app.js?v=8bcaa8d6"></script>
 </body>
 </html>

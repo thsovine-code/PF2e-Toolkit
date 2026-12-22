@@ -2545,7 +2545,7 @@
     tickTargets(tr, 'start', notes);
     if (tr.fast && --tr.fast.left <= 0) delete tr.fast;      // a Hymn of Healing: 4 rounds at most
     tr.uses = resetUses(tr.uses, character, 'turn');
-    tr.round = (tr.round || 1) + 1;
+    tr.round = (Number.isInteger(tr.round) ? tr.round : 1) + 1;      // 0: initiative is rolled, and this is the first turn
     const pool = actionPool(tr.conditions);
     const stunned = val(tr.conditions, 'stunned');
     if (stunned > 0) {
@@ -2599,6 +2599,7 @@
     tr.targets = [];
     tr.targetId = null;
     tr.thralls = 0;      // they last a minute
+    if (tr.init) delete tr.init.total;
     delete tr.endAsk;
     delete tr.readied;
     tr.dimmed = [];
@@ -2645,8 +2646,24 @@
     if (mode === 'exploration' && !live && unfinished(tracker, ch)) tr.endAsk = true;
     return tr;
   }
-  /** A new encounter: turns from round 1. What is on you stays. */
-  function startEncounter(tracker) {
+  /** A new encounter: turns from round 1. What is on you stays. opts: { character, carry (what you were doing while
+   * exploring goes on: Defend's shield), total (your initiative: your first turn is still to come) }. */
+  function startEncounter(tracker, opts) {
+    const o = opts || {}, plan = (tracker.explorePlan || []).filter((p) => !p.done), next = Object.assign({}, tracker.init);
+    delete next.total;
+    if (Number.isFinite(o.total)) next.total = o.total;
+    const begun = Object.assign({}, begin(tracker), { explorePlan: plan, init: next });
+    const tr = o.carry ? carryIn(begun, o.character) : begun;
+    return Number.isFinite(o.total) ? beforeTurn(tr) : tr;
+  }
+  /** Your first turn is still to come: it starts (round 1) with the first thing you do on it, or with Owlbear's turn order. */
+  function beforeTurn(tr) { return Object.assign({}, tr, { round: 0, turn: Object.assign({}, tr.turn, { ended: true }) }); }
+  /** What Defend gives when a fight breaks out: the shield in your hand is raised until your first turn. */
+  function carryIn(tr, ch) {
+    if (!(tr.ongoing || []).includes('defend') || !ch || !loadout(ch, heldOf(tr, ch)).shield) return tr;
+    return beforeTurn(Object.assign({}, tr, { states: Object.assign({}, tr.states, { shieldRaised: true }) }));
+  }
+  function begin(tracker) {
     const tr = Object.assign(JSON.parse(JSON.stringify(tracker)), { mode: 'encounter', turn: freshTurn(), round: 1 });
     if (tracker.turn && tracker.turn.ammo) tr.turn.ammo = tracker.turn.ammo;
     delete tr.endAsk;
@@ -2669,7 +2686,9 @@
     if (at.live && !tracker.liveSeen) {
       const tr = Object.assign({}, tracker, { liveSeen: true }, at.auto ? { mode: 'encounter' } : null);
       delete tr.endAsk;
-      return closeTime(tr);
+      if (!exploring(tracker)) return closeTime(tr);      // begun by hand already, perhaps with initiative rolled
+      if (tr.init) { tr.init = Object.assign({}, tr.init); delete tr.init.total; }
+      return closeTime(at.carry ? carryIn(tr, at.character) : tr);
     }
     if (at.over && tracker.liveSeen) {
       const tr = Object.assign({}, tracker, { liveSeen: false });
@@ -2787,6 +2806,109 @@
     return Object.assign({ tracker: tr, ended: r.ended, back: r.back }, fit);
   }
 
+  /** Whether a card is an activity, which the This exploration bar plans: an exploration one, or one that takes minutes. */
+  function isActivity(o, ch) { return !!o && (o.group === 'exploration' || activityTime(o, ch) > 0); }
+  const OTHER_TIMES = { 'learn a spell': '1 hour for each rank of the spell', 'gather information': 'usually 2 hours', coerce: 'at least 1 minute', 'make an impression': 'at least 1 minute', 'treat disease': 'at least 8 hours' };
+  /** What an activity that doesn't move the clock says of its time. */
+  function timeNote(o, ch) {
+    const k = C.key(o.name), t = (o.spell && o.spell.time) || (o.item && o.item.time);
+    if (activityTime(o, ch)) return '';
+    return FASTER[k] && has1(ch, FASTER[k]) ? 'under 10 minutes' : t ? 'takes ' + t : OTHER_TIMES[k] || 'the GM says how long';
+  }
+  /**
+   * The This exploration plan played out: each step not done yet as things will stand by then. plan: [{ key, id, share, patients,
+   * done }]. opts: { castRank, skillPick, keepSlots, keepItems, durations, uses, name (a patient's key to its name) }.
+   * Returns { steps: [{ entry, o, view, min, add (what the clock moves by), shared, shareWith (what it could share its time
+   * with), open (minutes of open time it fills), note, ends: [long effects it would end], waits: treatedNow then }], add, start, end }.
+   */
+  function planExplore(tracker, ch, plan, opts) {
+    const o2 = opts || {}, byId = new Map((ch.options || []).map((o) => [o.id, o])), start = clockOf(tracker).total;
+    let sim = tracker, add = 0;
+    const steps = (plan || []).map((entry) => {
+      const o = byId.get(entry.id) || null;
+      if (!o || entry.done) return { entry, o, view: null };
+      const view = assess(o, contextOf(sim, ch, o2.castRank, o2.skillPick)), min = activityTime(o, ch), can = min ? shareable(sim) : null;
+      const fit = min ? fitTime(sim, min, entry.share) : { add: 0, start: clockOf(sim).at, shared: null };
+      const step = { entry, o, view, min, add: fit.add, shared: fit.shared, shareWith: can && can.what, open: fit.shared ? 0 : min - fit.add, note: timeNote(o, ch), ends: o2.durations ? timeEnds(sim, fit.add).long : [], waits: treatedNow(sim) };
+      if (fit.shared) step.open = 0;
+      const back = o.id === 'core:refocus' ? refocus(sim, ch) : null;
+      sim = back ? back.tracker || sim : use(sim, o, undefined, { character: ch, keepSlots: o2.keepSlots, keepItems: o2.keepItems, castRank: (o2.castRank || {})[o.id], skillPick: o2.skillPick });
+      if (min) sim = spendActivity(sim, ch, o.name, min, { share: entry.share, durations: o2.durations, uses: o2.uses }).tracker;
+      if ((entry.patients || []).length && healingCheck(o, ch, NaN)) sim = treat(sim, o, ch, entry.patients.map((key) => ({ key, name: key })), fit.start);
+      add += fit.add;
+      return step;
+    });
+    return { steps, add, start, end: sim };
+  }
+
+  /* ---------- Ongoing activities and initiative ----------
+   * tracker.ongoing: the keys of what you do while the party travels (ch.tactics): one, or two with a feat that says so.
+   * tracker.init: { skill (picked), ally (an ally's Scout: 1 or 2), on: [the feats that only count sometimes, switched on],
+   * total (rolled for this encounter) }. */
+  const SCOUT_TOO = ['ambush hunter', 'wary skulker', 'scout dedication'];
+  /** The feat that lets you do both at once, or null. */
+  function togetherBy(ch, a, b) {
+    const both = (x, y) => (a === x && b === y) || (a === y && b === x), feat = (n) => { const x = ch.options.concat(ch.passives || []).find((o) => C.key(o.name) === n); return x ? x.name : null; };
+    if (both('scout', 'avoid notice')) for (const n of SCOUT_TOO) if (feat(n)) return feat(n);
+    return (both('detect magic', 'search') && feat('peer past the hedge')) || ([a, b].includes('investigate') && feat('ongoing investigation'))
+      || ([a, b].includes('track') && C.skillRank(ch, 'survival') === 'L' && feat('swift tracker')) || null;
+  }
+  function toggleOngoing(tracker, ch, key) {
+    const on = tracker.ongoing || [], next = on.includes(key) ? on.filter((k) => k !== key) : on.length === 1 && togetherBy(ch, on[0], key) ? on.concat(key) : [key];
+    return Object.assign({}, tracker, { ongoing: next });
+  }
+  const textLines = (ch, fn) => { for (const o of ch.options.concat(ch.passives || [])) if (o.cost === null || o.cost === undefined) String(o.text || '').split(/(?<=[.!?])\s+|\n+/).forEach((s, i, all) => fn(o, s, all[i + 1] || '')); };
+  /** The bonus your Scout gives the party's initiative, you included: { value, from }. */
+  function scoutBonus(ch) {
+    const out = { value: 1, from: null };
+    textLines(ch, (o, s) => { if (/\bScout(?:ing)?\b/i.test(s) && /\binitiative\b/i.test(s) && /\+2\b.*\binstead of\b/i.test(s)) Object.assign(out, { value: 2, from: o.name }); });
+    return out;
+  }
+  /** What your feats and features add to initiative: [{ id, from, type, value, skill (only with that one), when (the sentence,
+   * for one that only counts sometimes) }]. */
+  function initiativeBonuses(ch) {
+    const out = [];
+    textLines(ch, (o, s, next) => {
+      const m = /^(.*?)\byou gain a \+(\d+) (?:(circumstance|status|item) )?bonus (?:to|on) (.*?)\binitiative\b(?: rolls?| checks?)?(.*)$/i.exec(s.replace(/\s+/g, ' ').trim());
+      if (!m) return;
+      const [, before, n, type, what, after] = m;
+      const skill = /\bPerception\b/.test(what) || /^ when (?:using|you roll) Perception\b/i.test(after) ? 'perception' : (/^ when you roll (\w+) for\b/i.exec(after) || [])[1];
+      const always = /^(?:in addition, |additionally, )?$/i.test(before) && !/\b(?:when|if|while|made in|against(?! hazards))\b/i.test(what.replace(/\b(?:and )?when using Perception for\b/i, '')) && (!!skill || /^\.?$/.test(after)) ;
+      let value = Number(n);
+      const up = /^At (\d+)\w+ level, this \w+ bonus increases to \+(\d+)(?:, and at (\d+)\w+ level, to \+(\d+))?/i.exec(next);
+      if (up) value = up[3] && ch.level >= Number(up[3]) ? Number(up[4]) : ch.level >= Number(up[1]) ? Number(up[2]) : value;
+      out.push({ id: C.key(o.name), from: o.name, type: (type || 'untyped').toLowerCase(), value, skill: skill ? skill.toLowerCase() : null, when: always ? null : s.trim() });
+    });
+    const p = ch.options.concat(ch.passives || []).find((o) => C.key(o.name) === 'perpetual scout');
+    if (p) out.push({ id: 'perpetual scout', from: p.name, type: 'circumstance', value: scoutBonus(ch).value, skill: null, when: C.skillRank(ch, 'survival') === 'L' ? null : 'In your favored terrain, you always gain the benefits of Scout.' });
+    return out;
+  }
+  /** Your initiative roll now: { skill, base, bonus, mods, target, choices: [{ skill, bonus }], sometimes: [bonuses to switch
+   * on, with on], notes }. Avoid Notice rolls Stealth; any other skill is the GM's word, so it is picked. */
+  function initiative(tracker, ch, opts) {
+    const init = tracker.init || {}, on = tracker.ongoing || [], who = whoOf(ch, tracker), all = initiativeBonuses(ch), mine = scoutBonus(ch);
+    const scout = Math.max(on.includes('scout') ? mine.value : 0, init.ally || 0);
+    const at = (skill) => {
+      const base = skill === 'perception' ? ch.sheet.perception.mod : C.skillBonus(ch, skill), target = skill === 'perception' ? R.perceptionTarget() : R.skillTarget(skill);
+      if (!Number.isFinite(base)) return null;
+      const extra = all.filter((b) => (!b.skill || b.skill === skill) && (!b.when || (init.on || []).includes(b.id))).map((b) => ({ label: b.from, type: b.type, value: b.value }));
+      if (scout) extra.push({ label: 'Scout', type: 'circumstance', value: scout });
+      const r = statWith(base, target, who, extra.concat(skill === 'perception' ? [] : RC.armorCheck(ch, skill)));
+      return { skill, base, bonus: r.value, mods: r.mods, target };
+    };
+    const skills = ['perception'].concat(C.SKILLS, Object.keys(ch.sheet.skills || {}).filter((k) => !C.SKILLS.includes(k)));
+    const usual = on.includes('avoid notice') ? 'stealth' : 'perception', now = at(init.skill || usual) || at('perception');
+    const notes = [];
+    if (now.skill === 'stealth' && on.includes('avoid notice')) notes.push('Avoid Notice: the same roll against each enemy\'s Perception DC says whether it notices you.');
+    if (on.includes('defend')) notes.push(loadout(ch, heldOf(tracker, ch)).shield ? opts && opts.byHand ? 'Defend: raise your shield in States, until your first turn.' : 'Defend: your shield is raised until your first turn.' : 'Defend: no shield in hand to raise.');
+    if (on.includes('scout')) notes.push('Scout: everyone in your party gets +' + mine.value + ' circumstance to initiative' + (mine.from ? ' (' + mine.from + ')' : '') + '.');
+    if (on.length && has(tracker.conditions, 'fatigued')) notes.push('Fatigued: you can\'t use exploration activities while travelling.');
+    if (on.includes('repeat a spell')) notes.push('Repeat a Spell: the spell you repeat is running.');
+    const free = ch.options.filter((o) => /\binitiative\b/i.test(o.trigger || '')).map((o) => o.name);
+    if (free.length) notes.push('When you roll initiative: ' + free.join(', ') + '.');
+    return Object.assign(now, { usual, choices: skills.map(at).filter(Boolean).map((x) => ({ skill: x.skill, bonus: x.bonus })), sometimes: all.filter((b) => b.when && (!b.skill || b.skill === now.skill)).map((b) => Object.assign({ on: (init.on || []).includes(b.id) }, b)), notes });
+  }
+
   /* ---------- Who was treated ----------
    * tracker.treated: { 'treat wounds:<patient>': { what, name, until: clock.at, or 'day' } }. A patient is 'me' or a name
    * in small letters, so it is the same one with or without the Owlbear link. tracker.party: names typed in. */
@@ -2837,7 +2959,7 @@
   function newDay(tracker) {
     const tr = clearClock(endEncounter(tracker, { options: [] }));
     for (const c of (tr.conditions || []).filter((x) => x.until)) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
-    return Object.assign(tr, { uses: {}, usedAt: {}, treated: {}, focusSpent: 0, spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
+    return Object.assign(tr, { uses: {}, usedAt: {}, treated: {}, focusSpent: 0, explorePlan: (tr.explorePlan || []).filter((p) => !p.done), spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
   }
 
   /** The filter beside the search: basic actions everyone has, what comes from gear (Strikes, items), and the rest (class
@@ -3035,6 +3157,7 @@
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, clearClock,
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,
+    isActivity, timeNote, planExplore, togetherBy, toggleOngoing, scoutBonus, initiativeBonuses, initiative,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

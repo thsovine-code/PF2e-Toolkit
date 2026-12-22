@@ -832,6 +832,8 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
+      // what the party does while it travels (options.js, ongoing activities)
+      tactics: ((libs.core || {})._tactics || []).map((n) => ({ key: key(n), rec: findIn(actions, n) })).filter((t) => t.rec).map((t) => ({ key: t.key, name: t.rec.name, text: t.rec.text })),
       options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), maths: RC.factsOf(build, sheet.description, conv.level, seen, !!own, { cls, familiar: familiar(), weapon: (n) => { const r = gearRecord(gear, n); return r && r.kind === 'weapon' ? r : null; } }), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
       weaponRanks: own ? null : ['simple', 'martial', 'advanced'].reduce((r, k) => Object.assign(r, { [k]: Number((build.proficiencies || {})[k]) || 0 }), {}), built: BUILD
     };
@@ -888,7 +890,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 27;
+  const BUILD = 28;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

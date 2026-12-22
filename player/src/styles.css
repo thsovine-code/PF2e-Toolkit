@@ -123,6 +123,13 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .clock-ask span { flex: 1 1 200px; }
 .clock-log { list-style: none; margin: 8px 0 0; padding: 0; gap: 4px 14px; font-size: 12.5px; color: var(--bone-dim); max-height: 96px; overflow-y: auto; }
 .clock-log b { font-weight: 600; color: var(--bone); }
+.step-time { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 0 2px; font-size: 12px; color: var(--bone-dim); }
+.step-time b { color: var(--gold); font-weight: 600; }
+.step-time .ends { color: var(--garnet-text); }
+.step-time label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.ongoing .extras { align-items: center; }
+.ongoing .init-row { margin-top: 8px; }
+.init-notes { margin: 6px 0 0; font-size: 12.5px; }
 .clock-open, .clock-share { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; font-size: 13px; }
 .clock-share { flex-wrap: nowrap; color: var(--bone-dim); cursor: pointer; }
 .blocks { display: inline-flex; gap: 3px; }
