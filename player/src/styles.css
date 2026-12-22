@@ -109,6 +109,13 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 
 /* ---------- Turn bar ---------- */
 .turnbar { position: sticky; top: 61px; z-index: 15; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 18px; background: var(--surface); border-bottom: 1px solid var(--surface-line); }
+/* Encounter or Exploration, first in the bar; and the offer to end an encounter that was left (a row of its own). */
+.mode-pick button { padding: 6px 12px; }
+.turnbar .pips { flex-wrap: nowrap; }
+.end-ask { flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 12px; border: 1px solid var(--gold-dim); border-radius: 6px; background: var(--surface-raised); font-size: 13px; }
+.end-ask span { flex: 1 1 220px; }
+.g-heal .card { border-top-color: var(--verdigris); }
+.g-heal .card-line { border-left-color: var(--verdigris); }
 .round { font-family: var(--font-display); color: var(--bone-dim); }
 .pips { display: flex; gap: 5px; align-items: center; }
 .pip { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--gold); background: var(--gold-dim); color: var(--gold-ink); font-size: 12px; user-select: none; }

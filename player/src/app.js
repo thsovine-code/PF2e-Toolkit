@@ -71,6 +71,12 @@
   const MOVE_NAMES = new Set(['step', 'crawl', 'stride', 'tumble through', 'balance', 'sneak', 'leap', 'high jump', 'long jump', 'climb', 'swim', 'fly', 'maneuver in flight', 'burrow']);
   /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
+  /* The Exploration page's sections (O.exploreSection), in order. */
+  const EXPLORE_GROUPS = [
+    { key: 'exploration', label: 'Exploration & downtime' }, { key: 'heal', label: 'Healing' }, { key: 'skill', label: 'Skills' },
+    { key: 'spell', label: 'Longer spells' }, { key: 'item', label: 'Items' }, { key: 'utility', label: 'Other actions' }
+  ];
+  const FIGHT_TABS = ['offense', 'defense', 'reaction'];      // no tab of their own while exploring: All has them
   const THIRD_GROUP = { key: 'third', label: 'Good third actions', encounter: true };
   const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked', draw: 'Draw first' };
   const GLYPH = { 1: '◆', 2: '◆◆', 3: '◆◆◆', reaction: '⟲', free: '◇' };
@@ -132,7 +138,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoMode: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -219,6 +225,7 @@
       { key: 'showText', label: 'Rules text open on every card' }
     ] },
     { key: 'automation', icon: '⚙', label: 'Automation', intro: 'What the app does for you. Switch off what you would rather do by hand: it then shows what to do, with a button where it can.', options: [
+      { key: 'autoMode', label: 'Switch between Encounter and Exploration', hint: 'Encounter when one starts at your table in Owlbear, Exploration when it is over or you end it. What ends with it waits for you to say so. Off: only with the switch at the top.' },
       { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC, saves, skills and Speed follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
       { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
@@ -405,10 +412,19 @@
       },
       /** Whether the This turn plan has steps still to do: then the cards and the Hands panel show the turn as it will
        * stand after them, so what you pick next is seen as the next step. */
-      planPending() { return !!(this.prefs.planTurn && this.tracker && this.plan.some((p) => !p.done)); },
+      /** Exploration mode: no turns, so nothing is planned and no action is counted. */
+      exploring() { return O.exploring(this.tracker); },
+      planOn() { return this.prefs.planTurn && !this.exploring; },
+      /** Hands change for free: the setting, or no turn to spend actions in. */
+      handsFree() { return this.prefs.freeHands || this.exploring; },
+      /** What watches the table for an encounter starting or ending (O.modeStep). */
+      modeKey() { return [this.activeId, this.liveEncounter, this.encounterOver, !!(this.tracker && this.tracker.liveSeen)].join(':'); },
+      /** An encounter left without ending it: what ending it clears, or null when there is nothing to ask. */
+      endAsk() { return this.tracker && this.tracker.endAsk ? O.encounterEnds(this.tracker, this.character) : null; },
+      planPending() { return !!(this.planOn && this.tracker && this.plan.some((p) => !p.done)); },
       /** The plan played out: { steps, end } (O.planTurn). */
       planResult() {
-        if (!this.character || !this.tracker || !this.prefs.planTurn) return { steps: [], end: this.tracker };
+        if (!this.character || !this.tracker || !this.planOn) return { steps: [], end: this.tracker };
         return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo });
       },
       unbuiltNames() { return Object.values(this.unbuilt).map((ch) => ch.name); },
@@ -546,7 +562,7 @@
       /** Your actions are spent and nothing planned is left to do: End turn lights up. */
       turnDone() { return !!this.tracker && !this.tracker.turn.ended && this.actionsLeft <= 0 && !this.plan.some((p) => !p.done); },
       /** Someone else's turn (or yours is next): reactions are what you can use, so they go first and stand out. */
-      reactionTime() { return this.turn.state === 'other' || this.turn.state === 'next'; },
+      reactionTime() { return !this.exploring && (this.turn.state === 'other' || this.turn.state === 'next'); },
       /** The card sections, the reactions first while it isn't your turn, and the ones with every card hidden last. */
       shownSections() {
         if (!this.reactionTime || this.reactColOn) return O.hiddenLast(this.sections);   // the column has them
@@ -562,7 +578,7 @@
       /** Whether rolls are being kept off the table now: "My turn only" on, and someone else's turn in Owlbear. */
       holdDice() { return !!(this.diceOn && !OB.rollsToTable(this.turn.state, this.prefs.turnRollsOnly, false)); },
       /** The favorites strip under This turn (Settings: Your turn), and its chips (O.favoriteChips), as the grid shows them. */
-      favStripOn() { return !!(this.prefs.favStrip && this.prefs.planTurn); },
+      favStripOn() { return !!(this.prefs.favStrip && this.planOn); },
       favChips() { return this.favStripOn && this.character ? O.favoriteChips(this.cards, (this.prefs.favorites || {})[this.activeId]) : []; },
       favPicked() { return this.favPick ? this.favChips.find((c) => c.o.id === this.favPick) || null : null; },
       /* ---------- The roll highlight ---------- */
@@ -764,7 +780,7 @@
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
       ctx() { return this.planPending ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -883,12 +899,20 @@
           if (list.length) out.push({ group: FAV_GROUP, cards: dimLast(O.sortCards(list, this.prefs.sortBy, false)), hidden: 0 });
           return out;
         }
+        // Exploring: its own sections (O.exploreSection). A search looks through every card, as it does in an encounter.
+        if (view === 'now' && this.exploring && !q) {
+          for (const g of EXPLORE_GROUPS) {
+            const list = O.sortCards(this.cards.filter((c) => match(c.o) && O.exploreSection(c.o, this.character) === g.key), this.prefs.sortBy, true);
+            const h = hide(list, g.key, (c) => (this.prefs.hideBlocked && this.lookOf(c) === 'blocked' ? 'blocked' : this.prefs.hideUntrained && c.o.skill && this.rankOf(c) === 'U' ? 'untrained' : niche(c) ? 'niche' : ''));
+            if (list.length) out.push(Object.assign({ group: g, cards: dimLast(h.keep) }, h));
+          }
+          return out;
+        }
         for (const g of GROUPS) {
           if (view === 'now' && !g.encounter) continue;
           if (view !== 'now' && view !== 'all' && view !== g.key) continue;
-          // In a live encounter (Owlbear's turn order, the GM Aid's live targets) exploration and downtime are out of
-          // the way; a search still finds them.
-          if (g.key === 'exploration' && this.liveEncounter && !q) continue;
+          // In an encounter exploration and downtime are out of the way; a search still finds them.
+          if (g.key === 'exploration' && !this.exploring && !q) continue;
           if (g.key === 'passive') {
             const list = this.character ? this.character.passives.filter(match).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
             if (list.length) out.push({ group: g, cards: dimLast(list), hidden: 0 });
@@ -946,7 +970,7 @@
       /* ---------- Off your turn: the Reactions column ---------- */
       /** Whether the Reactions column is shown (it sits beside This turn, or alone where This turn is off). */
       /* Only with the This turn bar on: without it, the reactions stay with the other cards. */
-      reactColOn() { return !!(this.prefs.reactCol && this.prefs.planTurn && this.character && this.allReactions.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
+      reactColOn() { return !!(this.prefs.reactCol && this.planOn && this.character && this.allReactions.length + (this.tracker && this.tracker.readied ? 1 : 0)); },
       /** Your reactions, as the turn really stands (they are used straight away, never planned). */
       allReactions() { return this.character ? O.sortCards(this.cardsNow.filter((c) => c.o.cost === 'reaction'), 'alpha', false) : []; },
       /** The ones in the Reactions column: your favorites (pinned from a card's menu). */
@@ -1024,8 +1048,9 @@
       turnKey() { this.autoTurn(); },
       settingsTab(t) { if (t === 'saving') this.refreshStoreInfo(); },
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
-      /* The Exploration tab goes away while an encounter is live: a page left on it goes back to Now. */
-      liveEncounter(live) { if (live && this.prefs.view === 'exploration') this.prefs.view = 'now'; },
+      modeKey: { immediate: true, handler() { this.followTable(); } },
+      /* A page left on a tab the other mode doesn't have goes back to its first one. */
+      exploring: { immediate: true, handler(on) { if (this.tracker && (on ? FIGHT_TABS.concat('third') : ['exploration']).includes(this.prefs.view)) this.prefs.view = 'now'; } },
       /* The first time a character's gear moves its numbers (it may be from before the app did that), say so once. */
       gearShort: { immediate: true, handler(v) {
         const id = this.activeId;
@@ -1109,8 +1134,8 @@
     updated() { this.watchFoot(); this.watchFavRow(); },
     methods: {
       sectionOf,
-      /** Whether a section's tab shows: it has cards, and Exploration only outside a live encounter. */
-      tabShown(g) { return !!(this.counts[g.key] && this.counts[g.key].all) && !(g.key === 'exploration' && this.liveEncounter); },
+      /** Whether a section's tab shows: it has cards, and belongs to the mode. */
+      tabShown(g) { return !!(this.counts[g.key] && this.counts[g.key].all) && !(this.exploring ? FIGHT_TABS.includes(g.key) : g.key === 'exploration'); },
       glyph(cost) { return GLYPH[cost] || ''; },
       statusLabel(s) { return STATUS_LABEL[s]; },
       signed(n) { return (n >= 0 ? '+' : '') + n; },
@@ -1581,7 +1606,7 @@
 
       /* ---------- Consumables ---------- */
       /** What a consumable's card needs first (O.drawFirst), or null: { id, hands, cost, error }. */
-      drawOf(c) { return c.o.item || (c.o.strike && c.o.strike.bomb) ? O.drawFirst(c.o, c.view, this.ctx, this.prefs.freeHands) : null; },
+      drawOf(c) { return c.o.item || (c.o.strike && c.o.strike.bomb) ? O.drawFirst(c.o, c.view, this.ctx, this.handsFree) : null; },
       /** How a card looks: its status, or 'draw' for an item that only has to be drawn. */
       lookOf(c) { const d = this.drawOf(c); return d && !d.error ? 'draw' : c.view.status; },
       /** Whether one button draws it and uses it. Not what waits for a trigger, or takes minutes: those are only drawn. */
@@ -1597,7 +1622,7 @@
         const d = this.drawOf(c), row = d && this.gearRows.find((r) => r.id === d.id);
         if (!row) return;
         if (d.error) { this.flash(d.error); return; }
-        const both = this.drawsAndUses(c.o), plans = this.prefs.planTurn;
+        const both = this.drawsAndUses(c.o), plans = this.planOn;
         if (plans) {
           this.changeHands('draw', row, d.hands);
           if (both) this.act({ o: c.o, view: c.view });
@@ -1656,12 +1681,12 @@
       /* ---------- This turn: the planned turn ---------- */
       /** Whether a card's action button plans the step: planning on, and not a reaction, which happens on someone
        * else's turn, nor an item that takes minutes. Free actions are planned like the rest. */
-      plansIt(o) { return !!this.prefs.planTurn && o.cost !== 'reaction' && !(o.item && o.cost === null); },
+      plansIt(o) { return this.planOn && o.cost !== 'reaction' && !(o.item && o.cost === null); },
       /** A card's action button. step: the This turn step the card is a copy of (then it does it); else it plans the
        * step or, with planning off (or a reaction), does it. Doing it is always as the turn really stands. */
       act(card, actions, opts, step) {
         if (step || !this.plansIt(card.o)) {
-          if (this.tracker.turn.ended && !this.turn.state && card.o.cost !== 'reaction') { this.startIfEnded(card.o); card = this.cardsNow.find((x) => x.o.id === card.o.id) || card; }
+          if (!this.exploring && this.tracker.turn.ended && !this.turn.state && card.o.cost !== 'reaction') { this.startIfEnded(card.o); card = this.cardsNow.find((x) => x.o.id === card.o.id) || card; }
         }
         const now = this.cardsNow.find((x) => x.o.id === card.o.id) || card;
         if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key, mode: step.mode })); return; }
@@ -2394,7 +2419,7 @@
       },
       /** With no turn order of Owlbear's to go by, using something after End turn starts your next turn first. */
       startIfEnded(o) {
-        if (this.tracker && this.tracker.turn.ended && !this.turn.state && (!o || o.cost !== 'reaction')) this.newTurn();
+        if (this.tracker && !this.exploring && this.tracker.turn.ended && !this.turn.state && (!o || o.cost !== 'reaction')) this.newTurn();
       },
       endTurn() {
         const state = this.turn.state;
@@ -2455,9 +2480,28 @@
         if (rows.length) this.addLog({ title: 'Start of your turn', riders: rows });
         if (this.prefs.autoRecovery) this.recoveryCheck();
       },
+      /** The table's encounter started or ended (Owlbear's turn order, the GM Aid's live targets): the page follows. Not an
+       * Undo step; a mode picked by hand stays until the next one starts. */
+      followTable() {
+        if (!this.tracker || !this.character) return;
+        const tr = O.modeStep(this.tracker, { live: this.liveEncounter, over: this.encounterOver && !this.liveEncounter, auto: this.prefs.autoMode });
+        if (!tr) return;
+        const was = this.exploring;
+        this.writeTracker(tr);
+        if (was !== this.exploring) this.flash(this.exploring ? 'The encounter is over: Exploration.' : 'An encounter started.');
+      },
+      setMode(mode) { const tr = O.setMode(this.tracker, mode, this.character, this.liveEncounter); if (tr !== this.tracker) { this.notes = []; this.setTracker(tr); } },
+      startEncounter() {
+        this.notes = [];
+        this.setTracker(Object.assign(O.startEncounter(this.tracker), { liveSeen: this.liveEncounter }));
+        this.addLog({ title: 'Encounter started', divider: true });
+      },
+      /** "Keep them" on the offer to end the encounter: nothing is cleared, and it doesn't ask again. */
+      keepAfterEncounter() { const tr = Object.assign({}, this.tracker); delete tr.endAsk; this.setTracker(tr); },
       endEncounter() {
         this.notes = [];
-        const before = this.tracker.effects || [], tr = Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: 0 });
+        const before = this.tracker.effects || [], tr = Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: 0, liveSeen: this.liveEncounter });
+        if (this.prefs.autoMode) tr.mode = 'exploration';
         const over = before.filter((e) => !tr.effects.some((x) => x.id === e.id)).map((e) => e.label);
         this.setTracker(tr);
         this.addLog({ title: 'Encounter over', sub: over.length ? over.join(', ') + ' ended' + (tr.effects.length ? '; ' + tr.effects.map((e) => e.label).join(', ') + ' stayed' : '') : undefined, divider: true });
@@ -2796,7 +2840,7 @@
         if (i.held) this.changeHands('stow', this.gearRowFor(i) || r);
       },
       /** A button's action cost for a hand change: nothing with "Change without spending actions" on. */
-      handCost(g, pickUp) { return this.prefs.freeHands ? '' : this.glyph(pickUp ? 1 : g.cost); },
+      handCost(g, pickUp) { return this.handsFree ? '' : this.glyph(pickUp ? 1 : g.cost); },
       drawTip(g) { return (g.dropped ? 'Pick it up: Interact' : g.bag ? 'Get it out of your ' + g.bag + ': both hands free' + (g.cost > 1 ? ', and the pack comes off first (two Interacts)' : ', an Interact') : 'Draw it: Interact'); },
       stowTip(g) { return g.bag ? 'Put it back in your ' + g.bag + ': your other hand too' + (g.cost > 1 ? ', and the pack comes off first (two Interacts)' : ', an Interact') : 'Put it away: Interact'; },
       /** Draws what was picked in the Hands panel's menu, which goes back to its first line. */
@@ -2973,8 +3017,8 @@
       /** Runs a loadout change (O.draw, stow, drop, regrip) and logs it, or says why it can't be done. With This turn on,
        * the Hands panel's buttons plan it instead (opts.now: do it, from its step in the bar, which opts.planKey names). */
       changeHands(what, row, hands, opts) {
-        const free = this.prefs.freeHands;
-        if (this.prefs.planTurn && !(opts && opts.now)) {
+        const free = this.handsFree;
+        if (this.planOn && !(opts && opts.now)) {
           const hand = { what, id: row.id };
           if (hands !== undefined) hand.hands = hands;
           this.addStep({ hand }, O.handOption(this.shown, this.character, hand, free).name);

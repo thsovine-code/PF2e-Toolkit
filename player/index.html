@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=7e7ee4fe">
+<link rel="stylesheet" href="src/styles.css?v=3fb29140">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -357,7 +357,11 @@
   <template v-else>
     <!-- Owlbear's turn order (linked): a border round the page when you're next (yellow) or it's your turn (white). -->
     <div class="turn-frame" v-if="turnFrame" :class="turnFrame" aria-hidden="true"></div>
-    <section class="turnbar">
+    <section class="turnbar" :class="{ exploring }">
+      <div class="seg mode-pick" role="group" aria-label="Pace of play">
+        <button type="button" :class="{ on: !exploring }" :aria-pressed="!exploring" @click="setMode('encounter')" title="Turns, actions and rounds">Encounter</button>
+        <button type="button" :class="{ on: exploring }" :aria-pressed="exploring" @click="setMode('exploration')" title="Between fights: no actions to count, and the cards for exploring">Exploration</button>
+      </div>
       <div class="turn-alert" v-if="turn.state" :class="turn.state" role="status" aria-live="polite">
         <template v-if="turn.state === 'mine'">
           <b>Your turn</b>
@@ -365,6 +369,7 @@
         <template v-else-if="turn.state === 'next'"><b>You're up next</b><span>{{ turn.current.name }} is going</span></template>
         <template v-else><b>{{ turn.current.name }}'s turn</b><span>{{ tracker.turn.reactionUsed ? 'Reaction used' : 'Reaction ready' }}</span></template>
       </div>
+      <template v-if="!exploring">
       <div class="round" :title="roomRound !== null ? 'The GM Aid\'s round' : 'Your turns this encounter'">Round {{ roomRound !== null ? roomRound : tracker.round || 1 }}</div>
       <div class="pips" title="Actions this turn. Click a spent one to give it back.">
         <span v-for="(p, i) in pips" :key="i" class="pip" :class="{ used: p.used, lost: p.lost, extra: p.extra, over: p.over }" @click="p.used && giveBackAction()">{{ p.lost ? '×' : '◆' }}</span>
@@ -380,6 +385,7 @@
         <button class="mini" :disabled="!thrallCount" @click="adjustThralls(-1)" aria-label="One thrall fewer" title="One thrall destroyed or gone">&minus;</button>
         <button class="mini" @click="adjustThralls(1)" aria-label="One thrall more" title="One thrall more">+</button>
       </div>
+      </template>
       <label class="dc target-pick" v-if="targets.length" title="Rolls are made against this target's AC or DC, unless a DC is typed">Target
         <select :value="tracker.targetId || ''" @change="pickTarget($event.target.value)">
           <option value="">None</option>
@@ -389,14 +395,22 @@
       <label class="dc" :title="target ? 'Leave empty to use ' + target.name + '\'s AC or DC for each roll' : 'The DC for the next rolls'">DC <input type="number" v-model.number="dc" min="0" :placeholder="target ? 'target' : '-'"></label>
       <div class="turn-buttons">
         <button class="btn ghost" @click="undo" :disabled="!undoStack.length" title="Undo (Ctrl+Z)">Undo</button>
+        <button class="btn gold" v-if="exploring" @click="startEncounter" title="Turns from round 1. What is on you stays.">Start encounter</button>
+        <template v-if="!exploring">
         <button class="btn end-turn" :class="{ gold: turnDone }" @click="endTurn" :disabled="tracker.turn.ended && turn.state !== 'mine'"
           :title="tracker.turn.ended ? (turn.state ? 'Your turn has ended: the next one starts when Owlbear\'s turn order comes back to you' : 'Your turn has ended: the next one starts when you next use something') : turnDone ? 'Every action is spent: end your turn' : 'Your turn is over: frightened drops, and effects that last until your turn ends stop'">{{ tracker.turn.ended && turn.state !== 'mine' ? 'Turn ended' : 'End turn' }}</button>
         <button class="btn" @click="endEncounter" title="Per-minute uses come back, panache and rage end">End encounter</button>
+        </template>
         <button class="btn" @click="newDay" title="Daily preparations: every use back, HP to full">New day</button>
       </div>
-      <ul class="notes" v-if="notes.length || pool.notes.length">
+      <div class="end-ask" v-if="endAsk" role="status">
+        <span><b>End the last encounter?</b> {{ endAsk.length ? endAsk.join(', ') + (endAsk.length === 1 ? ' ends' : ' end') + ' with it.' : 'Uses that come back after a fight return.' }}</span>
+        <button type="button" class="btn small gold" @click="endEncounter">End encounter</button>
+        <button type="button" class="btn small ghost" @click="keepAfterEncounter">{{ endAsk.length ? 'Keep everything' : 'Not now' }}</button>
+      </div>
+      <ul class="notes" v-if="notes.length || (pool.notes.length && !exploring)">
         <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
-        <li v-for="(n, i) in pool.notes" :key="'p' + i" class="pool">{{ n }}</li>
+        <li v-for="(n, i) in exploring ? [] : pool.notes" :key="'p' + i" class="pool">{{ n }}</li>
       </ul>
     </section>
 
@@ -439,10 +453,10 @@
 
 
         <nav class="views">
-          <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" title="What you can do in an encounter, best first">Now</button>
+          <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" :title="exploring ? 'What you do between fights: exploring, healing, skills and longer spells' : 'What you can do in an encounter, best first'">{{ exploring ? 'Exploring' : 'Now' }}</button>
           <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
           <button class="fav-tab" v-if="!favStripOn" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
-          <button class="third-tab" :class="{ on: prefs.view === 'third', hot: thirdHot }" @click="prefs.view = 'third'" :title="'Good things to do with an action when your next attack would only hit on a high roll' + (thirdHot ? ': your next Strike takes ' + mapLine.split('next ')[1] : '')">3rd action</button>
+          <button class="third-tab" v-if="!exploring" :class="{ on: prefs.view === 'third', hot: thirdHot }" @click="prefs.view = 'third'" :title="'Good things to do with an action when your next attack would only hit on a high roll' + (thirdHot ? ': your next Strike takes ' + mapLine.split('next ')[1] : '')">3rd action</button>
           <button class="gear-tab" v-if="gearView" :class="{ on: prefs.view === 'gear' }" @click="prefs.view = 'gear'" title="What you carry, wear and have invested, with its Bulk, and your coins">Gear <span class="n" :class="{ over: gearView.bulk.encumbered }">{{ gearView.bulk.total }}/{{ gearView.bulk.limit }}</span></button>
           <button v-for="g in groups" :key="g.key" v-show="tabShown(g)" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
             {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
@@ -606,7 +620,7 @@
           <span class="quiet dim-hint" v-else>Right-click or long-press a card to pin it to your favorites or dim it</span>
         </div>
 
-        <section class="unlocked-strip" v-if="unlocked.length && prefs.view === 'now'">
+        <section class="unlocked-strip" v-if="unlocked.length && prefs.view === 'now' && !exploring">
           <h4>Opened up by this turn</h4>
           <button v-for="c in unlocked" :key="c.o.id" class="chip-unlocked" :title="c.view.unlockedBy" @click="toggle(c.o.id); prefs.view = sectionOf(c.o.group)">
             <span class="cost">{{ glyph(c.o.cost) }}</span> {{ c.o.name }}
@@ -617,7 +631,7 @@
           <h2>{{ s.group.label }} <button type="button" class="hidden-count" v-if="s.hidden" @click="toggle('hid:' + s.key)" :aria-pressed="s.reveal" :title="hiddenTip(s)">{{ s.reveal ? 'hide ' + s.hidden + ' again' : s.hidden + ' hidden' }}</button>
             <button v-if="s.subs" class="mini-btn view-toggle" @click="prefs.spellRows = !prefs.spellRows" :title="prefs.spellRows ? 'Show the spells as cards' : 'Show the spells as rows'">{{ prefs.spellRows ? 'Cards' : 'Rows' }}</button>
           </h2>
-          <pet-lanes v-if="s.group.key === 'companion' && !prefs.planTurn"></pet-lanes>
+          <pet-lanes v-if="s.group.key === 'companion' && !planOn"></pet-lanes>
           <!-- Spells by rank: cantrips, each rank, focus spells; as cards or as rows -->
           <template v-if="s.subs">
             <div v-for="sub in s.subs" :key="sub.key" class="rank-group">
@@ -759,10 +773,10 @@
 
       <!-- This turn and the Reactions column, in one row: at the top of the cards, or across the whole page above the
            columns (Settings: This turn across the whole page). -->
-      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="prefs.planTurn || reactColOn || hlOn">
-        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !prefs.planTurn }" :style="turnRowStyle">
+      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="planOn || reactColOn || hlOn">
+        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !planOn }" :style="turnRowStyle">
             <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
-            <section class="planbar" v-if="prefs.planTurn" :class="{ quick: prefs.quickMoves && quickMoves, favs: favStripOn }">
+            <section class="planbar" v-if="planOn" :class="{ quick: prefs.quickMoves && quickMoves, favs: favStripOn }">
               <div class="plan-head">
                 <h4>This turn</h4>
                 <span class="plan-sum" :class="{ over: planSummary.over }">{{ planSummary.text }}</span>
@@ -1094,7 +1108,7 @@
                 </div>
               </div>
             </div>
-            <p class="quiet strap plan-note" v-if="prefs.planTurn">The buttons add a step to This turn.</p>
+            <p class="quiet strap plan-note" v-if="planOn">The buttons add a step to This turn.</p>
             <p class="quiet strap" v-if="loadout.buckler">{{ loadout.buckler.name }} strapped on{{ loadout.shield ? ': ready to raise' : ': free that hand to raise it' }}</p>
             <ul class="gear">
               <li v-for="g in shownGear" :key="g.id" :class="{ held: g.held !== null, dropped: g.dropped }" v-hold="(e) => hideGear(e, g)" title="Right-click or long-press to hide it from this list">
@@ -1104,11 +1118,11 @@
                 </div>
                 <div class="gbtns">
                   <template v-if="g.held !== null">
-                    <button v-if="g.twoHand && g.held === 1" class="mini-btn" @click="changeHands('regrip', g, 2)" title="Add your other hand: Interact">Both hands {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button v-if="g.twoHand && g.held === 1" class="mini-btn" @click="changeHands('regrip', g, 2)" title="Add your other hand: Interact">Both hands {{ handsFree ? '' : '◆' }}</button>
                     <button v-if="g.twoHand && g.held === 2" class="mini-btn" @click="changeHands('regrip', g, 1)" title="Take a hand off: Release, a free action">One hand ◇</button>
                     <button v-if="!g.buckler" class="mini-btn" @click="changeHands('stow', g)" :title="stowTip(g)">Stow {{ handCost(g) }}</button>
                     <button v-if="!g.buckler" class="mini-btn" @click="changeHands('drop', g)" title="Let go of it: Release, a free action">Drop ◇</button>
-                    <button v-else class="mini-btn" @click="changeHands('stow', g)" title="Take the buckler off: Interact">Unstrap {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button v-else class="mini-btn" @click="changeHands('stow', g)" title="Take the buckler off: Interact">Unstrap {{ handsFree ? '' : '◆' }}</button>
                   </template>
                   <template v-else-if="g.n">
                     <button class="mini-btn" @click="changeHands('draw', g, g.hold)" :title="drawTip(g)">{{ g.dropped ? 'Pick up' : g.buckler ? 'Strap on' : 'Draw' }} {{ handCost(g, g.dropped) }}</button>
@@ -1119,12 +1133,12 @@
             </ul>
             <select class="draw-pick" v-if="drawGroups.length" @change="drawPicked" aria-label="Draw something from your gear" title="What you carry that isn't a weapon or shield. Getting it out of a bag takes both hands free, and out of a backpack on your back two actions.">
               <option value="">Draw from your gear...</option>
-              <optgroup v-for="g in drawGroups" :key="g.key" :label="g.label + (g.rows[0].bag && !prefs.freeHands ? ' (' + handCost(g.rows[0]) + ', both hands)' : '')">
+              <optgroup v-for="g in drawGroups" :key="g.key" :label="g.label + (g.rows[0].bag && !handsFree ? ' (' + handCost(g.rows[0]) + ', both hands)' : '')">
                 <option v-for="r in g.rows" :key="r.id" :value="r.id">{{ r.name }}{{ r.n > 1 ? ' (' + r.n + ')' : '' }}</option>
               </optgroup>
             </select>
             <div class="hands-foot">
-              <label class="check small"><input type="checkbox" v-model="prefs.freeHands"> Change without spending actions</label>
+              <label class="check small" v-if="!exploring"><input type="checkbox" v-model="prefs.freeHands"> Change without spending actions</label>
               <button class="mini-btn" v-if="hiddenGearCount" @click="unhideGear" title="Bring back what you hid from this list">Show hidden ({{ hiddenGearCount }})</button>
             </div>
           </section>
@@ -1543,7 +1557,7 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/character.js?v=d2906f08"></script>
 <script src="src/gear.js?v=83b8031e"></script>
-<script src="src/options.js?v=04419e41"></script>
+<script src="src/options.js?v=52f0ed00"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1552,6 +1566,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=cd0e89ee"></script>
+<script src="src/app.js?v=04c3813a"></script>
 </body>
 </html>

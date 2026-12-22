@@ -69,6 +69,14 @@
     items = items.map((i) => (i.metadata[I] ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: { count: i.metadata[I].count, active: i.id === nextId } }) }) : i));
     changed();
   };
+  // The live encounter over: no turn order, and the creatures' target data off, as the GM Aid leaves them. Again: back on.
+  let kept = null;
+  document.getElementById('fight').onclick = () => {
+    const now = items;
+    items = kept || items.map((i) => { const m = Object.assign({}, i.metadata); delete m[I]; if (m[T]) m[T] = { v: 1, off: true }; return Object.assign({}, i, { metadata: m }); });
+    kept = kept ? null : now;
+    changed();
+  };
   document.getElementById('hurt-pc').onclick = () => edit('t-bufor', (i) => { i.metadata[B].health = Math.max(0, i.metadata[B].health - 5); return i; });
   // Owlbear's own bubble editing: click a token's HP to type a new value, as a player or the GM would.
   function render() {

@@ -2043,7 +2043,7 @@
     const left = pool.total - turn.actionsUsed;
     let unlockedBy = null;
 
-    if (o.cost === null) checks.push(o.item && o.item.time ? 'Takes ' + o.item.time + '.' : o.trainedOnly || o.group === 'exploration' ? 'Takes longer than a turn.' : 'No action cost given.');
+    if (o.cost === null && !(ctx.exploring && !(o.item && o.item.time))) checks.push(o.item && o.item.time ? 'Takes ' + o.item.time + '.' : o.trainedOnly || o.group === 'exploration' ? 'Takes longer than a turn.' : 'No action cost given.');
     if (pool.cantAct) reasons.push('You can\'t act.');
     else if (typeof o.cost === 'number' && o.cost > left) reasons.push(left <= 0 ? 'No actions left.' : 'Needs ' + o.cost + ' actions; ' + left + ' left.');
     else if (o.cost === 'reaction') {
@@ -2195,6 +2195,10 @@
    * more.skillPick as contextOf's.
    * Returns a new tracker; the old one is left alone so the screen can undo. */
   function use(tracker, o, actions, more) {
+    const tr = useInTurn(tracker, o, actions, more);
+    return exploring(tracker) ? offTheClock(tracker, tr, more && more.character) : tr;
+  }
+  function useInTurn(tracker, o, actions, more) {
     if (o.pet) return usePet(tracker, o, more && more.character);
     const tr = JSON.parse(JSON.stringify(tracker));
     const ch = more && more.character;
@@ -2347,7 +2351,7 @@
    * the cards. */
   function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
-    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: tracker.turn, uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker),
+    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: turnOf(tracker), exploring: exploring(tracker), uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker),
       dropped: tracker.dropped || [], gear: tracker.gear, spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
@@ -2567,6 +2571,7 @@
     tr.targets = [];
     tr.targetId = null;
     tr.thralls = 0;      // they last a minute
+    delete tr.endAsk;
     delete tr.readied;
     tr.dimmed = [];
     tr.turn = freshTurn();
@@ -2578,6 +2583,89 @@
     tr.uses = resetUses(tr.uses, character, 'encounter');
     return tr;
   }
+
+  /* ---------- Encounter and Exploration ----------
+   * tracker.mode: 'encounter' (also when a saved tracker has none) or 'exploration', where nothing is counted in actions.
+   * The turn is left as it was while exploring, so a look at the exploration cards in the middle of a fight costs nothing.
+   * tracker.liveSeen: the live encounter at the table has been answered already, so a mode picked by hand during it stays.
+   * tracker.endAsk: an encounter was left without ending it; the page offers to, since ending it clears effects. */
+  const exploring = (tracker) => !!tracker && tracker.mode === 'exploration';
+  /** The turn the cards are read against: a clean one while exploring (special ammunition stays loaded). */
+  function turnOf(tracker) {
+    if (!exploring(tracker)) return tracker.turn;
+    return Object.assign(freshTurn(), tracker.turn && tracker.turn.ammo ? { ammo: tracker.turn.ammo } : null);
+  }
+  /** What using a card while exploring leaves behind: no actions, attacks or reaction spent, and what comes back within
+   * a minute is back at once. */
+  function offTheClock(before, tr, ch) {
+    const turn = JSON.parse(JSON.stringify(before.turn || freshTurn()));
+    delete turn.ammo;
+    if (tr.turn.ammo) turn.ammo = tr.turn.ammo;
+    const uses = Object.assign({}, tr.uses);
+    for (const o of (ch && ch.options) || []) {
+      const f = uses[o.id] && frequencyOf(o.frequency);
+      if (f && /\b(?:round|turn|minute)$/i.test(f.label)) delete uses[o.id];
+    }
+    return Object.assign(tr, { turn, uses });
+  }
+  /** The mode changed by hand. Leaving an encounter this way ends nothing: if there is something to end, it asks,
+   * unless the table's encounter is still live (only a look at the other cards). */
+  function setMode(tracker, mode, ch, live) {
+    if (exploring(tracker) === (mode === 'exploration')) return tracker;
+    const tr = Object.assign({}, tracker, { mode });
+    delete tr.endAsk;
+    if (mode === 'exploration' && !live && unfinished(tracker, ch)) tr.endAsk = true;
+    return tr;
+  }
+  /** A new encounter: turns from round 1. What is on you stays. */
+  function startEncounter(tracker) {
+    const tr = Object.assign(JSON.parse(JSON.stringify(tracker)), { mode: 'encounter', turn: freshTurn(), round: 1 });
+    if (tracker.turn && tracker.turn.ammo) tr.turn.ammo = tracker.turn.ammo;
+    delete tr.endAsk;
+    return tr;
+  }
+  /** What ending the encounter would take off you, by name. */
+  function encounterEnds(tracker, ch) {
+    const after = endEncounter(tracker, ch || { options: [] }), left = new Set((after.effects || []).map((e) => e.id)), conds = new Set(after.conditions.map((c) => c.key));
+    return (tracker.effects || []).filter((e) => !left.has(e.id)).map((e) => e.label).concat((tracker.conditions || []).filter((c) => !conds.has(c.key)).map(conditionLabel));
+  }
+  /** Whether there is an encounter to end: turns taken in it, or something that ends with it. */
+  function unfinished(tracker, ch) {
+    const t = tracker.turn || {}, s = tracker.states || {};
+    return (tracker.round || 1) > 1 || !!t.ended || !!(t.used && t.used.length) || !!(s.rage || s.panache || s.shieldRaised || s.cascade) || encounterEnds(tracker, ch).length > 0;
+  }
+  /** The mode as the table's encounter starts or ends. at: { live (someone's turn in Owlbear, or live targets), over
+   * (linked, and no encounter running), auto (the page may switch by itself) }. Returns a new tracker, or null for no
+   * change. A dropped link is neither live nor over, so it changes nothing. */
+  function modeStep(tracker, at) {
+    if (at.live && !tracker.liveSeen) {
+      const tr = Object.assign({}, tracker, { liveSeen: true }, at.auto ? { mode: 'encounter' } : null);
+      delete tr.endAsk;
+      return tr;
+    }
+    if (at.over && tracker.liveSeen) {
+      const tr = Object.assign({}, tracker, { liveSeen: false });
+      if (unfinished(tracker)) tr.endAsk = true;
+      if (at.auto) tr.mode = 'exploration';
+      return tr;
+    }
+    return null;
+  }
+  const TEN_MINUTES = /\b(?:(?:[1-9]\d+) minutes?|hours?|days?|weeks?|months?|years?|daily|unlimited)\b/i;
+  const TURN_ONLY = new Set(['delay', 'ready', 'prepare to aid', 'interact', 'release']);      // about turns, or free outside them
+  /** Where a card goes on the Exploration page: 'heal', 'exploration', 'skill', 'spell' (minutes to cast, or lasting 10
+   * minutes or more), 'item', 'utility', or null: a fight's (All and a search still have it). */
+  function exploreSection(o, ch) {
+    if (!o || o.strike || o.pet || o.cost === 'reaction' || o.group === 'reaction' || o.group === 'passive') return null;
+    if (healingCheck(o, ch, NaN) || vitalKind(o) === 'heal' || healSpell(o, ch) || abilityHeal(o) || (o.item && o.traits.includes('healing'))) return 'heal';
+    if (o.group === 'exploration') return 'exploration';
+    if (o.spell) return TEN_MINUTES.test(o.spell.duration || '') || /minute|hour|day/i.test(o.spell.time || '') ? 'spell' : null;
+    if (o.item) return o.item.ammo ? null : 'item';
+    if (o.traits.includes('attack') || TURN_ONLY.has(C.key(o.name))) return null;
+    if (o.skill && ['skill', 'move', 'utility'].includes(o.group)) return 'skill';
+    return o.group === 'utility' || (o.group === 'feat' && o.cost === null) ? 'utility' : null;
+  }
+
   /** Daily preparations: every use, slot and Focus Point back. Pool sizes set by hand stay, and
    * so do effects that last until taken off. */
   function newDay(tracker) { return Object.assign(endEncounter(tracker, { options: [] }), { uses: {}, spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) }); }
@@ -2775,6 +2863,7 @@
 
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
+    exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
