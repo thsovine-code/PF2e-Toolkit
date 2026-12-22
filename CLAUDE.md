@@ -305,6 +305,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `RC.proficiency(facts, rec, tracker.gear.prof)` = { rank | null, by, cat, why, ask }. `prof` = { cats (a PDF's, by category), named (one weapon, over anything) } is the player's (`RC.setProficiency`). Feats'
     `familiar` and weapons' `base` in the reference lists are Foundry's (importer.js `familiarOf`). `ch.maths` also has `familiar`, `groups` (a fighter's, told from the weapon the file names), `guns`, `bombs`, `hint`.
   - The GM Aid is sent `baseCharacter.itemBonuses`, never the ones with added weapons. Handwraps wait for part 4.
+- Gear recalculation, part 3: armor and shields (BUILD 24; tests in armor.test.js). An armor item has `i.armor` (`RC.armorFacts`: category, ac, dexCap, penalties, strength, potency, resilient), from the import too.
+  - `RC.dress(ch, G.itemsOf(...), tracker.gear, prefs.autoGear)` runs after withGear in the app's `character` (`dressed`). Wearing what the file has returns **the same object**. Otherwise a copy with new sheet.ac, saves,
+    speeds, `itemBonuses`, `unarmored`, and `ch.wear` (its header lists the fields; app `wear` puts it in words). The cache signature has each suit's count, place and investing in it.
+  - A rank is the file's; from a PDF the same category's is what its AC leaves over, another category's is asked (`wear.ask`, `tracker.gear.prof.cats`). `wear.cant`: the file's armor isn't in the item list.
+  - Check penalties are modifiers (`RC.armorCheck` in rollFor), never with the attack trait, and never given back: the import's skill numbers don't have them. `G.wear` puts one suit on and the others off.
+  - An added shield is in `ch.shields` (id 'gear:' + key, `speedPenalty`: options.js `shieldSpeed`). `prefs.gearTold`: which characters have had the one-time notice.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.

@@ -55,7 +55,7 @@
    * Kept on the character as ch.maths: { abp, weapons, armor, saves, named, status, special, thief, familiar, groups, guns, bombs, hint }.
    * weapons, armor and saves: proficiency bonuses without the level (0, 2, 4, 6, 8) by category; null from a PDF, which has none.
    * named: { weapon's name: its own proficiency }. status: a status bonus the file adds to a category's attack and damage.
-   * special: 0, 1 (weapon specialization) or 2 (greater). thief: Dexterity to damage with finesse.
+   * special: 0, 1 (weapon specialization) or 2 (greater). thief: Dexterity to damage with finesse. iron: Unburdened Iron, no armor slows you.
    * familiar: [{ from, as, when, max }] what feats and features make you treat as an easier category (importer.js familiarOf).
    * groups: { weapon group: the weapon that shows it } a fighter's mastered one. guns: a gunslinger's firearms and crossbows,
    * { easy (simple and martial), advanced }. bombs: an alchemist's go by simple weapons. hint: what the file can't tell.
@@ -79,7 +79,7 @@
   }
   function numbersOf(build, text, level, names, fromPdf) {
     const has = (n) => names.has(n), out = { abp: abpIn(fromPdf ? null : build, text, level), weapons: null, armor: null, saves: null, named: {}, status: {},
-      special: has('greater weapon specialization') ? 2 : has('weapon specialization') ? 1 : 0, thief: has('thief racket') || has('thief') };
+      special: has('greater weapon specialization') ? 2 : has('weapon specialization') ? 1 : 0, thief: has('thief racket') || has('thief'), iron: has('unburdened iron') };
     const pr = !fromPdf && build.proficiencies && typeof build.proficiencies === 'object' ? build.proficiencies : null;
     if (!pr) return out;
     const pick = (keys) => keys.reduce((r, k) => Object.assign(r, { [k]: num(pr[k]) }), {});
@@ -215,5 +215,87 @@
     return { check: strong ? 0 : num(rec.checkPenalty), speed: strong ? Math.min(0, speed + 5) : speed };
   }
 
-  return { abpAt, abpIn, abp, setAbp, factsOf, rankOf, RANKS, wordsOf, proficiency, setProficiency, weaponStrike, weaponWay, attack, flatDamage, armorClass, save, burden, SAVES };
+  /* ---------- The armor worn now ---------- */
+  const ARMORS = ['unarmored', 'light', 'medium', 'heavy'], CHECKED = ['acrobatics', 'athletics', 'stealth', 'thievery'], RESILIENT = { '': 1, greater: 2, major: 3 };
+  /** What an armor's record and name say, kept on the item: { category, ac, dexCap?, strength?, checkPenalty, speedPenalty, potency, resilient }. */
+  function armorFacts(rec, name) {
+    if (!rec || rec.kind !== 'armor' || !ARMORS.includes(rec.category)) return null;       // barding is an animal's
+    const pot = /^\+(\d)\b/.exec(name || ''), res = /\bresilient\b(?:\s*\((greater|major)\))?/i.exec(pot ? name : ''), own = rec.runes || {};
+    const out = { category: rec.category, ac: num(rec.ac), checkPenalty: num(rec.checkPenalty), speedPenalty: num(rec.speedPenalty), potency: pot ? Number(pot[1]) : num(own.potency), resilient: res ? RESILIENT[String(res[1] || '').toLowerCase()] : num(own.resilient) };
+    for (const k of ['dexCap', 'strength']) if (Number.isFinite(rec[k])) out[k] = rec[k];
+    return out;
+  }
+  const BARE = { category: 'unarmored', ac: 0, checkPenalty: 0, speedPenalty: 0, potency: 0, resilient: 0 };
+  /** The check penalty by skill: { stealth: -2 }. Flexible armor leaves Acrobatics and Athletics out, and Strength doesn't quiet a noisy one. */
+  function checksOf(i, str) {
+    const out = {}, a = i && i.armor, t = (i && i.traits) || [];
+    if (!a || !a.checkPenalty) return out;
+    const strong = !burden(a, str).check;
+    for (const s of CHECKED) if ((!strong || (s === 'stealth' && t.includes('noisy'))) && !(t.includes('flexible') && (s === 'acrobatics' || s === 'athletics'))) out[s] = a.checkPenalty;
+    return out;
+  }
+  const slowed = (i, str, iron) => (i && i.armor ? (iron ? 0 : burden(i.armor, str).speed) - ((i.traits || []).includes('hindering') ? 5 : 0) : 0);
+  /** Which armor is worn: { was: the file's item, now, known: whether the file's is }. Of two at once (an older save), the one the player put on. */
+  function armorOn(ch, items) {
+    const suits = items.filter((i) => i.armor), was = suits.find((i) => !i.added && i.imported && i.imported.n > 0 && i.imported.place === 'worn') || null;
+    const on = suits.filter((i) => i.place === 'worn' && i.n > 0), now = on.find((i) => i !== was) || on[0] || null;
+    // no armor in the file: sure of a JSON; a PDF only prints items, so not with one the item list doesn't have
+    return { was, now, known: !!was || !!ch.unarmored || (ch.gear.from === 'pdf' && !items.some((i) => !i.added && !i.known && !i.card)) };
+  }
+  /**
+   * The character as dressed now: its AC, saves, Speeds and check penalties moved by the difference the armor makes. items: gear.js itemsOf.
+   * Wearing what the file has gives back the very same character. Otherwise a copy with wear = { was, now (names, or null), ac: { value, was, parts },
+   * saves: { value: what each gains } or null, speed: { value, was } or null, checks: { skill: n }, notes, category, rank, by,
+   * ask: the armor category whose proficiency isn't known, cant: why there are no numbers }.
+   * With auto false, or ask or cant, the numbers stay and wear only tells.
+   */
+  function dress(ch, items, layer, auto) {
+    if (!ch || !ch.gear || !ch.sheet || !ch.maths) return ch;
+    const { was, now, known } = armorOn(ch, items), on = abp(ch, { gear: layer }).on, f = ch.maths, mine = (layer && layer.prof) || {};
+    const lit = (i, invested) => on || !i || !i.investable || invested;              // a rune only works while its armor is invested
+    if (was === now && (!was || lit(was, was.invested) === lit(was, was.imported.invested))) return ch;
+    const wear = { was: was ? was.name : null, now: now ? now.name : null, ac: null, saves: null, speed: null, checks: {}, notes: [], off: auto === false };
+    const say = (cant) => Object.assign({}, ch, { wear: Object.assign(wear, { cant }) });
+    if (!known) return say('The armor in your file isn\'t in the item list, so the app can\'t tell what taking it off changes. Your AC stays as the file has it.');
+    const who = { level: ch.level, mods: ch.sheet.abilityMods || {} }, str = who.mods.str, at = on ? abpAt(ch.level) : null, bonuses = ch.itemBonuses || {};
+    const a = was ? was.armor : BARE, b = now ? now.armor : BARE;
+    const potA = at ? at.ac : was ? (lit(was, was.imported.invested) ? a.potency : 0) : num(bonuses.ac), potB = at ? at.ac : lit(now, now && now.invested) ? b.potency : 0;
+    // the proficiency: the file's; from a PDF what its AC leaves, and for another category the player's own answer
+    const left = ch.sheet.ac - armorClass(who, a, 0, potA).total, rankA = f.armor ? num(f.armor[a.category]) : left - ch.level;
+    const said = now && (mine.named || {})[key(now.of || now.name)], cat = (mine.cats || {})[b.category];
+    let rank = Number.isFinite(said) ? said : f.armor ? num(f.armor[b.category]) : b.category === a.category ? rankA : cat;
+    wear.by = Number.isFinite(said) || (!f.armor && b.category !== a.category) ? 'you' : 'file';
+    wear.category = b.category;
+    if (!f.armor && b.category !== a.category) wear.asks = b.category;
+    if (!Number.isFinite(rank)) return Object.assign({}, ch, { wear: Object.assign(wear, { ask: b.category }) });
+    wear.rank = rank;
+    const old = armorClass(who, a, rankA, potA), made = armorClass(who, b, rank, potB), value = ch.sheet.ac + made.total - old.total;
+    const parts = made.parts.map((p) => (p.label === 'Potency' ? Object.assign({}, p, { label: on ? 'Your level (ABP)' : 'Potency rune' }) : p.label === 'Armor' ? Object.assign({}, p, { label: now.name }) : p));
+    if (value !== made.total) parts.push({ label: 'Other, from your file', value: value - made.total });
+    wear.ac = { value, was: ch.sheet.ac, parts };
+    const res = at ? 0 : (lit(now, now && now.invested) ? b.resilient : 0) - (was && lit(was, was.imported.invested) ? a.resilient : 0);
+    if (res) wear.saves = { value: res };
+    const slow = slowed(now, str, f.iron) - slowed(was, str, f.iron), land = (ch.sheet.speeds || []).find((s) => s.type === 'land');
+    if (slow && land) wear.speed = { value: Math.max(5, land.value + slow), was: land.value };
+    // A JSON's skills are worked out without the armor, so its penalty was never in them. A PDF's may have it: what isn't sure isn't given back.
+    const before = checksOf(was, str);
+    for (const [s, n] of Object.entries(checksOf(now, str))) { const d = ch.gear.from === 'pdf' ? Math.min(0, n - num(before[s])) : n; if (d) wear.checks[s] = d; }
+    if (ch.gear.from === 'pdf' && Object.keys(before).length) wear.notes.push('Your file\'s skills may still have the check penalty of ' + was.name + ' in them.');
+    const t = (now && now.traits) || [];
+    if (t.includes('bulwark') && num(who.mods.dex) < 3) wear.notes.push('Bulwark: on a Reflex save against damage, use +3 in place of your Dexterity (add ' + (3 - num(who.mods.dex)) + ').');
+    if (t.includes('ponderous')) wear.notes.push('Ponderous: a penalty to initiative, -1 or its check penalty without the Strength for it.');
+    if (now && !on && b.potency + b.resilient && !lit(now, now.invested)) wear.notes.push('Its runes don\'t count until you invest it.');
+    if (auto === false) return Object.assign({}, ch, { wear });
+    const saves = Object.assign({}, ch.sheet.saves), items2 = Object.assign({}, bonuses, { ac: b.ac + potB });
+    if (res) for (const k of Object.keys(SAVES)) { saves[k] += res; items2[k] = Math.max(0, num(bonuses[k]) + res); }
+    return Object.assign({}, ch, { wear, itemBonuses: items2, unarmored: b.category === 'unarmored',
+      sheet: Object.assign({}, ch.sheet, { ac: value, saves }, slow ? { speeds: ch.sheet.speeds.map((s) => (s.value > 0 ? Object.assign({}, s, { value: Math.max(5, s.value + slow) }) : s)) } : null) });
+  }
+  /** What the armor put on takes off a check, as modifiers: none with the attack trait. */
+  function armorCheck(ch, skill, traits) {
+    const w = ch && ch.wear, n = w && !w.off && w.checks[skill];
+    return n && !(traits || []).includes('attack') ? [{ label: w.now + ' (check penalty)', type: 'untyped', value: n }] : [];
+  }
+
+  return { abpAt, abpIn, abp, setAbp, factsOf, rankOf, RANKS, wordsOf, proficiency, setProficiency, weaponStrike, weaponWay, attack, flatDamage, armorClass, save, burden, armorFacts, dress, armorCheck, SAVES };
 });

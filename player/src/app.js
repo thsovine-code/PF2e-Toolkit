@@ -65,6 +65,8 @@
   const FAV_GROUP = { key: 'fav', label: 'Favorites', encounter: true };
   /* The Third action view: what to do with an action once your next Strike would take a big penalty (O.thirdAction). */
   /* The move actions with a distance (moveSpeed): 0 ft while you can't move. */
+  /** A character as its gear dresses it (recalc.js). */
+  const dressed = (ch, layer, auto) => RC.dress(ch, G.itemsOf(ch, { gear: layer }), layer, auto);
   const MOVE_NAMES = new Set(['step', 'crawl', 'stride', 'tumble through', 'balance', 'sneak', 'leap', 'high jump', 'long jump', 'climb', 'swim', 'fly', 'maneuver in flight', 'burrow']);
   /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
@@ -129,7 +131,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoGear: true, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -360,13 +362,15 @@
       baseCharacter() { return this.activeId ? this.characters[this.activeId] || null : null; },
       /** And with what the player added to its gear: the same object until one of those changes, as most of the screen is worked out from it. */
       character() {
-        const base = this.baseCharacter, added = base && base.gear && this.trackers[this.activeId] && ((this.trackers[this.activeId].gear || {}).added || []);
-        if (!added || !added.length) return base;
+        const base = this.baseCharacter, own = base && base.gear && this.trackers[this.activeId] && this.trackers[this.activeId].gear, added = (own && own.added) || [];
+        if (!own || (!added.length && !own.items)) return base;
         // what an added weapon's Strike goes by: your proficiencies, runes or level, whether any is left, and the switch
-        const layer = this.trackers[this.activeId].gear, auto = this.prefs.autoGear !== false, left = added.map((a) => !!((layer.items || {})[a.key] || {}).n);
-        const book = this.gearBook, sig = JSON.stringify([added, left, layer.prof, layer.abp, auto]), was = this._withGear;
+        // (and what the armor you wear changes: where each suit is, and whether it is invested)
+        const layer = own, suits = base.gear.items.filter((i) => i.armor).map((i) => i.key).concat(added.map((a) => a.key)).map((k) => { const m = (layer.items || {})[k]; return m ? [k, m.n > 0 || m.n === undefined, m.place, m.invested] : 0; });
+        const auto = this.prefs.autoGear !== false, left = added.map((a) => !!((layer.items || {})[a.key] || {}).n);
+        const book = this.gearBook, sig = JSON.stringify([added, left, suits, layer.prof, layer.abp, auto]), was = this._withGear;
         if (was && was.base === base && was.sig === sig && was.book === book) return was.ch;
-        this._withGear = { base, sig, book, ch: C.withGear(base, added, book, { layer, auto }) };
+        this._withGear = { base, sig, book, ch: dressed(C.withGear(base, added, book, { layer, auto }), layer, auto) };
         return this._withGear.ch;
       },
       /** The added items, of every character, whose record isn't kept or is from an older version. */
@@ -619,6 +623,23 @@
         const a = RC.abp(this.character, this.tracker), is = (on) => (on ? 'level' : 'runes');
         const text = a.by === 'file' ? 'Read from your file.' : a.by === 'you' ? 'Your choice.' + (a.file === null ? '' : ' The file says ' + is(a.file) + '.') : this.character.level < 2 ? 'No difference before level 2.' : 'The file doesn\'t say: pick one.';
         return Object.assign(a, { text });
+      },
+      /** What the armor you wear now changes from your file (recalc.js dress), in words; null while it is the file's. */
+      wear() {
+        const w = this.character && this.character.wear;
+        if (!w) return null;
+        const mine = ((this.tracker.gear || {}).prof || {}).cats || {}, cat = (c) => (c === 'unarmored' ? 'no armor' : c + ' armor'), lines = [];
+        const head = (w.now ? 'You wear ' + w.now : 'You wear no armor') + ', ' + (w.was === w.now ? 'and whether it is invested has changed' : 'not ' + (w.was || 'without armor') + ' as in your file') + '.';
+        if (w.ac) lines.push('AC ' + w.ac.value + ' (your file: ' + w.ac.was + '): ' + w.ac.parts.map((p) => p.label + ' ' + (p.label === 'Base' ? p.value : this.signed(p.value)) + (p.label === 'Proficiency' ? ' (' + RC.RANKS[w.rank] + ', ' + cat(w.category) + (w.by === 'you' ? ', your pick' : '') + ')' : '')).join(', ') + (w.rank > 0 ? '' : ', untrained in ' + cat(w.category)) + '.');
+        if (w.saves) lines.push('Saves ' + this.signed(w.saves.value) + ': resilient rune.');
+        if (w.speed) lines.push('Speed ' + w.speed.value + ' ft (your file: ' + w.speed.was + ').');
+        const checks = Object.entries(w.checks);
+        if (checks.length) lines.push('Check penalty: ' + checks.map(([s, n]) => this.cap(s) + ' ' + this.signed(n)).join(', ') + '. Not on attacks (Grapple, Trip...).');
+        if (w.ask) lines.push('Your file doesn\'t give proficiencies. Pick yours with ' + cat(w.ask) + ', and your AC follows. Until then it stays ' + this.character.sheet.ac + '.');
+        if (w.cant) lines.push(w.cant);
+        const differs = !w.off && w.ac && (w.ac.value !== w.ac.was || w.saves);
+        return { head, lines: lines.concat(w.notes), off: w.off && !!w.ac, asks: w.asks || null, askLabel: w.asks ? 'Your proficiency with ' + cat(w.asks) : '', pick: w.asks && mine[w.asks] !== undefined ? mine[w.asks] : '',
+          gm: differs && this.gmSynced ? 'The GM Aid still has your file\'s AC' + (w.saves ? ' and saves' : '') + ': tell your GM.' : '', short: w.off || !w.ac ? '' : 'AC ' + w.ac.value + (w.speed ? ', Speed ' + w.speed.value + ' ft' : ''), title: w.off || !w.ac ? '' : 'From the armor you wear in Gear. Your file says ' + w.ac.was + '.' };
       },
       gearView() { return this.character && this.tracker ? G.view(this.character, this.tracker, { coinBulk: this.prefs.coinBulk, held: this.loadout ? this.loadout.held.map((h) => h.id) : [], dropped: (this.shown && this.shown.dropped) || [] }) : null; },
       /** The tab's groups with the search on them: an empty group stays only while nothing is searched. */
@@ -958,6 +979,13 @@
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
       /* The Exploration tab goes away while an encounter is live: a page left on it goes back to Now. */
       liveEncounter(live) { if (live && this.prefs.view === 'exploration') this.prefs.view = 'now'; },
+      /* The first time a character's gear moves its numbers (it may be from before the app did that), say so once. */
+      'wear.short': { immediate: true, handler(v) {
+        const id = this.activeId;
+        if (!v || !id || (this.prefs.gearTold || {})[id]) return;
+        this.prefs.gearTold = Object.assign({}, this.prefs.gearTold, { [id]: true });
+        this.$nextTick(() => this.flash('Your numbers follow the armor you wear in Gear now: ' + v + '. The Gear tab says why; Settings, Automation turns it off.'));
+      } },
       cardVars: { immediate: true, handler(v) { if (typeof document !== 'undefined') for (const k of Object.keys(v)) document.documentElement.style.setProperty(k, v[k]); } },
       /* The portrait goes on the page as a CSS variable, once, rather than in a style binding each render. */
       portraitUrl: {
@@ -1156,7 +1184,7 @@
       },
       /** The skills a card can roll with, best first, for its picker (Aid: every trained skill). */
       skillChoices(o) { return O.skillChoices(o, this.character); },
-      skillBonusOf(skill) { const b = C.skillBonus(this.character, skill); return O.statWith(Number.isFinite(b) ? b : 0, R.skillTarget(skill), O.whoOf(this.character, this.shown)).value; },
+      skillBonusOf(skill) { const b = C.skillBonus(this.character, skill); return O.statWith(Number.isFinite(b) ? b : 0, R.skillTarget(skill), O.whoOf(this.character, this.shown), RC.armorCheck(this.character, skill)).value; },
       setSkillPick(o, skill) { this.skillPick = Object.assign({}, this.skillPick, { [o.id]: skill }); },
       /** A healing check (Treat Wounds, Battle Medicine) as it stands: O.healingCheck with the bonus now, and the tier
        * rolled for (the DC picked on the card, else the one that heals the most on average). null for other cards. */
@@ -2729,7 +2757,20 @@
       },
       /** Where this character's weapon, armor and save bonuses come from: their level (Automatic Bonus Progression) or runes. */
       setAbp(on) { this.gearChange(RC.setAbp(this.tracker, this.character, on)); },
-      moveGear(i, place) { this.gearChange(G.move(this.tracker, this.character, i.key, place)); },
+      moveGear(i, place) {
+        if (!i.armor || place !== 'worn' || i.place === 'worn') { this.gearChange(G.move(this.tracker, this.character, i.key, place)); return; }
+        const w = G.wear(this.tracker, this.character, i.key);
+        this.gearChange(w.tracker);
+        this.flash('You wear ' + i.name + (w.off.length ? ' in place of ' + w.off.join(' and ') : '') + '. Putting armor on takes ' + (i.armor.category === 'medium' || i.armor.category === 'heavy' ? '5 minutes.' : i.armor.category === 'light' ? '1 minute.' : 'a moment.'));
+      },
+      /** What an armor or a shield you added does, for the open item. */
+      suitLine(i) {
+        const a = i.armor, s = i.shield, n = (x) => this.signed(x);
+        if (s) return n(s.ac) + ' AC while raised' + (s.hardness ? ', Hardness ' + s.hardness : '') + (s.hp ? ', ' + s.hp + ' HP (broken at ' + Math.floor(s.hp / 2) + ')' : '') + (s.speedPenalty ? ', ' + n(s.speedPenalty) + ' ft to your Speed while you hold it' : '') + '.';
+        const str = ((this.character.sheet || {}).abilityMods || {}).str || 0;
+        return n(a.ac) + ' AC' + (a.dexCap !== undefined ? ', at most ' + n(a.dexCap) + ' Dexterity' : '') + (a.checkPenalty ? ', check penalty ' + n(a.checkPenalty) : '') + (a.speedPenalty ? ', ' + n(a.speedPenalty) + ' ft to your Speed' : '')
+          + (Number.isFinite(a.strength) && (a.checkPenalty || a.speedPenalty) ? '. Strength ' + n(a.strength) + ' takes the check penalty off and 5 ft of the Speed penalty: you have ' + n(str) : '') + '.';
+      },
       investGear(i) {
         const r = G.invest(this.tracker, this.character, i.key, !i.invested);
         if (r.error) this.flash(r.error); else this.gearChange(r.tracker);
@@ -2771,16 +2812,17 @@
         return out;
       },
       rankChoices() { return Object.entries(RC.RANKS).map(([v, l]) => ({ v: Number(v), l: this.cap(l) })); },
+      setArmorProf(v) { this.setProf({ cat: this.wear.asks }, v); },
       setProf(what, v) { this.gearChange(RC.setProficiency(this.tracker, what, v === '' ? null : Number(v))); },
       /** What the app doesn't do for this item, or ''. */
       gearGap(i) {
-        if (i.added && ['armor', 'shield'].includes(i.kind) && !i.card) return 'Carried only: the app doesn\'t work out its numbers yet, so your AC stays as the import has it.';
+        if (i.shield && i.n && !this.prefs.autoGear) return 'You can\'t raise it: "My gear changes my numbers" is off (Settings, Automation).';
         if (i.added && i.kind === 'weapon' && !i.card) {
           if (i.prof && i.prof.rank === null) return 'Your file doesn\'t give proficiencies. Pick yours below, and this weapon gets its Strike.';
           if (i.numbers) return i.n && !this.prefs.autoGear ? 'It has no Strike: "My gear changes my numbers" is off (Settings, Automation). With it on, it would have these numbers.' : '';
           return 'Carried only: it changes your unarmed attacks or has no damage in the item list, so it gets no Strike.';
         }
-        if (i.added && i.investable) return 'Its bonuses aren\'t in your numbers: they stay as the import has them.';
+        if (i.added && i.investable && !i.armor) return 'Its bonuses aren\'t in your numbers: they stay as the import has them.';
         if (['weapon', 'shield'].includes(i.kind) && !i.card) return 'Carried only: it isn\'t among your sheet\'s ' + (i.kind === 'shield' ? 'shields' : 'weapons') + ', so it has no numbers here.';
         return i.kind === 'consumable' && !this.character.options.some((o) => o.item && o.item.key === i.key) ? 'It has no card: follow its text, and lower the count.' : '';
       },

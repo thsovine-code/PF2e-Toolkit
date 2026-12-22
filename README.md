@@ -139,7 +139,7 @@ import says, with your changes over it:
 - **Coins:** type them in. A PDF gives no coins, bags or worn items beyond what the item itself says.
 - **Weapon and armor bonuses from:** Level (Automatic Bonus Progression, where potency, striking and resilient bonuses come with
   your level) or Runes. It is read from your file. Pick it yourself if that is wrong, or for a PDF below level 3, which
-  can't tell. Weapons you add go by it; the numbers from
+  can't tell. Weapons you add and armor you put on go by it; the numbers from
   your file stay as they are.
 - **An item's name** opens its rules text, price and level. One the item list doesn't have says so, and you can set its Bulk.
 - **A change is marked** ("Import says 2"), and the open item has a button to go back. Undo works on all of it.
@@ -151,8 +151,15 @@ import says, with your changes over it:
   opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a
   bigger coin. Arrows and the like are sold by the ten. More of something you have joins it.
 - **An added item** is marked "Added" and works like the rest: a potion or a bomb gets its card, a bag holds things. Open it to
-  take it off the list. Importing your file again keeps it. Armor and shields are only
-  carried for now: your AC stays as the import has it.
+  take it off the list. Importing your file again keeps it.
+- **The armor you wear sets your AC.** Put on another suit, or take yours off, and AC, Speed and the check penalty follow; **Your
+  armor**, at the top of the tab, says where each number comes from. You wear one suit at a time. Runes on it count while it is
+  invested, or come from your level (above). Until you change something, every number is the one in your file. A PDF doesn't give
+  proficiencies, so another category of armor asks for yours. The app leaves some things to you, and says so there: bulwark on a
+  Reflex save against damage, and ponderous armor on initiative. It can't work out a change from armor the item list doesn't have.
+- **A shield you add** can be drawn and raised, with its AC, Hardness and HP on the item. A heavy one slows you while you hold it.
+- **The GM Aid keeps the AC and saves from your file.** Your AC shows a ≠ when the two differ; the saves don't, so tell your GM.
+- **To keep the numbers in your file,** turn off "My gear changes my numbers" in Settings, Automation. The tab then says what would change.
 - **A weapon you add gets its Strike:** attack, damage, traits, hands, ammunition and critical specialization, worked out from your
   proficiency, abilities, level and the weapon's own runes. Open the item, or its Strike card, to see where each number comes from.
   Weapon familiarity feats count. A combination weapon gets a Strike for each half. Draw it before you use it, like any other.

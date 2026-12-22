@@ -137,6 +137,11 @@
   const setCount = (tracker, ch, key, n) => change(tracker, ch, key, { n: whole(n, MOST) });
   /** place: 'worn', 'carried' or 'in:' + a bag's id. Putting it in a bag ends its investing; that is known from the place. */
   const move = (tracker, ch, key, place) => change(tracker, ch, key, { place });
+  /** Wearing an armor: { tracker, off: the names of what comes off for it, as you wear one at a time }. */
+  function wear(tracker, ch, key) {
+    const worn = itemsOf(ch, tracker).filter((i) => i.armor && i.place === 'worn' && i.n && i.key !== key);
+    return { tracker: move(worn.reduce((tr, i) => move(tr, ch, i.key, 'carried'), tracker), ch, key, 'worn'), off: worn.map((i) => i.name) };
+  }
   /** Investing or not: { tracker } or { error }. */
   function invest(tracker, ch, key, on) {
     const v = view(ch, tracker), i = v && v.items.find((x) => x.key === key);
@@ -343,5 +348,5 @@
     return found.sort((a, b) => a.rank - b.rank || !!b.r.remaster - !!a.r.remaster || (a.r.level || 0) - (b.r.level || 0) || a.r.name.localeCompare(b.r.name)).map((x) => x.r);
   }
 
-  return { differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, invest, setBulk, reset, setCoin };
+  return { differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setBulk, reset, setCoin };
 });

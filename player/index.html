@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=5a561d65">
+<link rel="stylesheet" href="src/styles.css?v=e8d0a844">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -479,6 +479,14 @@
               <div class="quiet">{{ abpView.text }}</div>
             </div>
           </div>
+          <div class="gsum gwear" v-if="wear">
+            <span class="glabel">{{ wear.off ? 'Your armor would change' : 'Your armor' }}</span>
+            <p>{{ wear.head }}</p>
+            <p v-for="(l, x) in wear.lines" :key="x">{{ l }}</p>
+            <label v-if="wear.asks">{{ wear.askLabel }} <select :value="wear.pick" @change="setArmorProf($event.target.value)"><option value="">Pick yours</option><option v-for="r in rankChoices()" :key="r.v" :value="r.v">{{ r.l }}</option></select></label>
+            <p class="gwarn" v-if="wear.off">"My gear changes my numbers" is off (Settings, Automation), so your numbers stay as in your file.</p>
+            <p class="gwarn" v-if="wear.gm">{{ wear.gm }}</p>
+          </div>
           <p class="quiet gear-note" v-if="gearView.bulk.unknown.length">Bulk not known, so not counted: {{ gearView.bulk.unknown.join(', ') }}. Set it on the item.</p>
           <p class="quiet gear-note" v-if="gearView.from === 'pdf'">A PDF doesn't say which bag things are in: move them with the menu on each item.</p>
           <div class="gear-tools"><input type="search" class="gear-search" v-model="gearSearch" placeholder="Search your gear" aria-label="Search your gear">
@@ -514,7 +522,7 @@
                     <button class="mini-btn" v-if="r && r.held !== null" @click="changeHands('stow', r)" :title="stowTip(r)">{{ r.buckler ? 'Unstrap' : 'Stow' }} {{ handCost(r) }}</button>
                     <button class="mini-btn" v-else-if="r && i.n && (r.dropped || i.card || i.place !== 'worn')" @click="changeHands('draw', r, r.hold)" :title="drawTip(r)">{{ r.dropped ? 'Pick up' : r.buckler ? 'Strap on' : 'Draw' }} {{ handCost(r, r.dropped) }}</button>
                   </template>
-                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
+                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="i.armor ? 'Armor protects you either way; its runes work while it is invested' : 'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
                   <select :value="i.place" @change="moveGear(i, $event.target.value)" :aria-label="i.out ? 'Where ' + i.name + ' goes back to' : 'Where ' + i.name + ' is'" :title="i.out ? 'Where it goes when you put it away' + (i.n > 1 ? ', and where the other ' + (i.n - 1) + ' are' : '') : 'Where it is'">
                     <option v-for="p in placesFor(i)" :key="p.key" :value="p.key">{{ p.label }}</option>
                   </select>
@@ -522,6 +530,7 @@
                 <div class="gi-more" v-if="open['gear:' + i.key]">
                   <p class="quiet">{{ gearFacts(i) }}</p>
                   <p class="gwarn" v-if="gearGap(i)">{{ gearGap(i) }}</p>
+                  <p v-if="i.armor || i.shield">{{ suitLine(i) }}</p>
                   <div class="gi-num" v-if="i.added && i.prof">
                     <p v-for="(l, x) in weaponLines(i)" :key="'n' + x"><b v-if="l.name">{{ l.name }}. </b>{{ l.attack }} {{ l.damage }}</p>
                     <label v-for="p in profPicks(i)" :key="p.key">{{ p.label }} <select :value="p.value" @change="setProf(p.what, $event.target.value)">
@@ -1161,7 +1170,7 @@
       <span class="k">HP</span>
       <span class="v">{{ tracker.hp ? tracker.hp.current : hpMax }}<small>/{{ hpMax }}</small><em v-if="tracker.hp && tracker.hp.temp"> +{{ tracker.hp.temp }}</em></span>
     </div>
-    <div class="stat" :class="{ up: defenses.ac.delta > 0, down: defenses.ac.delta < 0 }" :title="defenses.ac.mods || 'Armor Class'">
+    <div class="stat" :class="{ up: defenses.ac.delta > 0, down: defenses.ac.delta < 0 }" :title="[defenses.ac.mods || 'Armor Class', wear && wear.title].filter(Boolean).join('\n')">
       <span class="k">AC</span><span class="v">{{ defenses.ac.value }}<i class="gm-differs" v-if="acDiffers" role="img" :aria-label="'The GM Aid has ' + acDiffers.gm" :title="'The GM Aid has your AC as ' + acDiffers.gm + ', not ' + acDiffers.here + '. The GM may know of something you don\'t, or one of the two has older numbers for your character.'">&ne;{{ acDiffers.gm }}</i></span>
     </div>
     <span class="stat-group" role="group" aria-label="Saves">
@@ -1491,10 +1500,10 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/recalc.js?v=26034989"></script>
-<script src="src/character.js?v=1d1257e4"></script>
-<script src="src/gear.js?v=1419e795"></script>
-<script src="src/options.js?v=ce8b2bcb"></script>
+<script src="src/recalc.js?v=e4af875a"></script>
+<script src="src/character.js?v=7eab0e94"></script>
+<script src="src/gear.js?v=c3454bb1"></script>
+<script src="src/options.js?v=04419e41"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1503,6 +1512,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=1d7c0521"></script>
+<script src="src/app.js?v=80408d84"></script>
 </body>
 </html>

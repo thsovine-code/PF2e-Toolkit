@@ -4,9 +4,9 @@
  * spends actions, counts attacks for the multiple attack penalty, and resets at the start of a turn, an encounter's end
  * and a new day. No screen in it, so it is tested in Node. Works in Node (require) and in the browser (window.BLOptions). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'));
-  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables);
-})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'), require('./recalc'));
+  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables, root.BLRecalc);
+})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U, RC) {
   /* Conditions that change what a player can do but carry no numbers, so the shared rules do not list them.
    * Numbers for the rest (frightened, clumsy, prone's -2 to attacks...) come from R.CONDITIONS. */
   const EXTRA_CONDITIONS = {
@@ -342,7 +342,12 @@
   }
   function speedBonus(ch, tracker) {
     const shadow = tracker && tracker.states && tracker.states.cascade && has1(ch, 'laughing shadow');
-    return statWith(0, { kind: 'speed', key: 'speed' }, { character: ch, conditions: [], effects: (tracker && tracker.effects) || [] }, (shadow ? [{ label: 'Laughing Shadow', type: 'status', value: ch.unarmored ? 10 : 5 }] : []).concat(panacheSpeed(ch, tracker)));
+    return statWith(0, { kind: 'speed', key: 'speed' }, { character: ch, conditions: [], effects: (tracker && tracker.effects) || [] }, (shadow ? [{ label: 'Laughing Shadow', type: 'status', value: ch.unarmored ? 10 : 5 }] : []).concat(panacheSpeed(ch, tracker), shieldSpeed(ch, tracker)));
+  }
+  /** A heavy shield you added slows you while you hold it (one from your file is left as the file counts it); Unburdened Iron takes 5 feet off that. */
+  function shieldSpeed(ch, tracker) {
+    if (!ch || !(ch.shields || []).some((s) => s.speedPenalty) || !tracker) return [];
+    return loadout(ch, heldOf(tracker, ch)).held.filter((h) => h.speedPenalty).map((h) => ({ label: h.name, type: 'untyped', value: Math.min(0, h.speedPenalty + (ch.maths && ch.maths.iron ? 5 : 0)) })).filter((m) => m.value);
   }
 
   /* ---------- Spell Crash ----------
@@ -702,7 +707,7 @@
     }
     // A character saved before shields were listed has only ch.shield.
     const shields = ch.shields || (ch.shield ? [Object.assign({ id: 'shield:0', buckler: /buckler/i.test(ch.shield.name) }, ch.shield)] : []);
-    for (const s of shields) out.push({ id: s.id, name: s.name, kind: 'shield', hold: s.buckler ? 0 : 1, strike: 0, buckler: !!s.buckler, ac: s.ac, hardness: s.hardness, hp: s.hp, traits: [] });
+    for (const s of shields) out.push({ id: s.id, name: s.name, kind: 'shield', hold: s.buckler ? 0 : 1, strike: 0, buckler: !!s.buckler, ac: s.ac, hardness: s.hardness, hp: s.hp, speedPenalty: s.speedPenalty || 0, traits: [] });
     // Anything the list doesn't have, taken in hand: one hand, so it fills a hand as a weapon would.
     return out.concat(gearItems(ch), OBJECT_ITEM);
   }
@@ -2007,6 +2012,7 @@
     if (isAttack(o)) mods.push(...R.multipleAttackPenalty((ctx.turn.attacks || 0) + 1, o.strike ? o.strike.agile : false));
     if (o.check && !o.strike) mods.push({ label: o.name, type: 'circumstance', value: o.check });
     if (at.skill && (o.traits || []).includes('bravado') && has1(ctx.character, 'stylish combatant')) mods.push({ label: 'Stylish Combatant', type: 'circumstance', value: 1 });
+    if (at.skill) mods.push(...RC.armorCheck(ctx.character, at.skill, o.traits));
     if (o.strike && sweeps(o, ctx.turn, ctx.targetId)) mods.push({ label: 'Sweep', type: 'circumstance', value: 1 });
     const res = statWith(at.base, at.target, ctx, mods);
     return { bonus: res.value, base: at.base, mods: res.mods, skill: at.skill };

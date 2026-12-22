@@ -148,7 +148,8 @@
       let k = 'g:' + slug(name), i = 2;
       while (taken.has(k)) k = 'g:' + slug(name) + ':' + i++;
       taken.add(k);
-      const it = Object.assign({ key: k, name, n, place }, itemFacts(rec, name), extra);
+      const it = Object.assign({ key: k, name, n, place }, itemFacts(rec, name), extra), suit = RC.armorFacts(rec, name);
+      if (suit) it.armor = suit;
       if ((it.traits || []).includes('invested') || (it.kind === 'armor' && /^\+\d/.test(name))) { it.investable = true; it.invested = place === 'worn' || (place === 'carried' && it.kind !== 'armor'); }
       items.push(it);
       return it;
@@ -530,19 +531,31 @@
   }
   /** The character with those items among its gear (none of each: the counts are the tracker's) and their cards among its own. An item whose
    * book entry isn't there yet is only its name. The character it was given is left alone.
-   * opts: { layer: tracker.gear (your proficiencies, runes or level, which weapons are left), auto: false gives weapons no Strike, only i.numbers }. */
+   * opts: { layer: tracker.gear (your proficiencies, runes or level, which weapons and shields are left), auto: false gives weapons no Strike, only
+   * i.numbers, and shields nothing to raise }. What armor does is recalc.js dress. */
   function withGear(ch, added, book, opts) {
     if (!ch || !ch.gear || !added || !added.length) return ch;
-    const layer = (opts && opts.layer) || {}, auto = !opts || opts.auto !== false, strikes = {};
+    const layer = (opts && opts.layer) || {}, auto = !opts || opts.auto !== false, strikes = {}, shields = [];
     const items = [], bags = [], cards = [], traitInfo = Object.assign({}, ch.traitInfo);
     for (const a of added) {
       const e = (book || {})[a.name] || {}, rec = e.rec || null, i = Object.assign({ key: a.key, name: a.name, n: 0, place: a.place, added: true }, itemFacts(rec, a.name));
-      if ((i.traits || []).includes('invested')) { i.investable = true; i.invested = false; }
+      const suit = RC.armorFacts(rec, a.name);
+      if (suit) i.armor = suit;
+      if ((i.traits || []).includes('invested') || (suit && suit.potency)) { i.investable = true; i.invested = false; }
       items.push(i);
       if (i.holds) bags.push({ id: i.key, name: i.name, item: true });
       Object.assign(traitInfo, e.traits);
       const c = rec && itemCard(i, { abilities: e.hand ? { [rec.name]: e.hand } : {} });
       if (c) cards.push(c);
+      if (rec && rec.kind === 'shield') {
+        i.shield = { ac: Number(rec.ac) || 0, hardness: rec.hardness || null, hp: rec.hp || null, speedPenalty: Number(rec.speedPenalty) || 0 };
+        if (!auto || !((layer.items || {})[a.key] || {}).n) continue;
+        i.card = 'gear:' + i.key;                 // the id it has in your hands anyway (gear.js idOf)
+        // the text of the other bucklers says so ("This steel buckler (Hardness 6..."), and "similar in size to a buckler" is none
+        const buckler = /buckler/i.test(a.name) || /^(?!Similar).{0,90}\bbuckler\b/i.test(rec.text || '');
+        shields.push(Object.assign({ id: i.card, name: a.name, buckler }, i.shield));
+        continue;
+      }
       if (!rec || rec.kind !== 'weapon') continue;
       if (U.isBomb(rec)) {
         const p = RC.proficiency(ch.maths, rec, layer.prof);
@@ -560,7 +573,7 @@
     }
     // what the runes give is in the new Strikes' numbers, so an effect's item bonus doesn't add to it
     const itemBonuses = Object.keys(strikes).length ? Object.assign({}, ch.itemBonuses, { strikes: Object.assign({}, (ch.itemBonuses || {}).strikes, strikes) }) : ch.itemBonuses;
-    return Object.assign({}, ch, { itemBonuses, options: ch.options.concat(cards), traitInfo, gear: Object.assign({}, ch.gear, { items: ch.gear.items.concat(items), bags: ch.gear.bags.concat(bags) }) });
+    return Object.assign({}, ch, shields.length ? { shields: (ch.shields || []).concat(shields) } : null, { itemBonuses, options: ch.options.concat(cards), traitInfo, gear: Object.assign({}, ch.gear, { items: ch.gear.items.concat(items), bags: ch.gear.bags.concat(bags) }) });
   }
   const STRIKING = { '': 1, greater: 2, major: 3 };
   /** The Strike cards for a weapon from the item list: one, or two for a combination weapon (its melee half has modeOf: the card of the
@@ -851,7 +864,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 23;
+  const BUILD = 24;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
