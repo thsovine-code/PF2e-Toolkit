@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=a466a3f9">
+<link rel="stylesheet" href="src/styles.css?v=703da822">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -313,6 +313,11 @@
         <button class="mini" v-if="tracker.turn.attacks > 0" @click="adjustAttacks(-1)" title="One attack fewer (taken back, or not made)">&minus;</button>
         <button class="mini" @click="adjustAttacks(1)" title="One attack more (made outside the app)">+</button>
       </div>
+      <div class="map thralls" v-if="hasThralls" :class="{ hot: thrallCount > 0 }" title="Your thralls. Cards that make or destroy them change it; the buttons put it right by hand (one destroyed by an enemy, or gone after its minute).">
+        <span>{{ thrallCount }} {{ thrallCount === 1 ? 'thrall' : 'thralls' }}</span>
+        <button class="mini" :disabled="!thrallCount" @click="adjustThralls(-1)" aria-label="One thrall fewer" title="One thrall destroyed or gone">&minus;</button>
+        <button class="mini" @click="adjustThralls(1)" aria-label="One thrall more" title="One thrall more">+</button>
+      </div>
       <label class="dc target-pick" v-if="targets.length" title="Rolls are made against this target's AC or DC, unless a DC is typed">Target
         <select :value="tracker.targetId || ''" @change="pickTarget($event.target.value)">
           <option value="">None</option>
@@ -498,6 +503,7 @@
               <button class="mini-btn" v-if="!e.outcome || e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, true) : spellAttackDamage(e, true)">{{ e.outcome ? 'Double damage' : 'Crit' }}</button>
             </div>
             <rider-rows :e="e"></rider-rows>
+            <div class="lb" v-if="e.freeStrike"><button class="mini-btn primary" @click="thrallStrikeFree(e)" title="Create Thrall commands it as part of the same action">Thrall Strike, no action</button></div>
             <!-- a save spell: what each of the target's results does; its damage rolled once, read off for each target -->
             <div class="quiet" v-if="e.save && spellDisrupted(e)">The Strike critically failed, so the spell is disrupted: no save, no damage.</div>
             <div class="saves" v-else-if="e.save">
@@ -520,6 +526,14 @@
                   <span class="quiet" v-else>{{ e.sentTo }}: {{ e.sendNote }}</span>
                 </template>
                 <button class="mini" v-if="e.targetRoll.told && !e.sentTo" @click="e.targetRoll = null" title="Pick another result">&times;</button>
+              </div>
+              <div class="lb" v-if="e.condsOn || saveCondsOf(e).length">
+                <span class="quiet" v-if="e.condsOn">{{ e.condsOn }}</span>
+                <button class="mini-btn" v-else @click="putSaveConds(e)">Put {{ condsText(saveCondsOf(e)) }} on {{ e.targetRoll.name }}</button>
+              </div>
+              <div class="lb tap" v-if="tapOf(e)">
+                <label>Creature's level <input type="number" min="0" max="30" v-model="e.tapLevel"></label>
+                <heal-btns v-if="tapOf(e).n" :e="e" :n="tapOf(e).n"></heal-btns><span class="quiet" v-else>for the healing: twice the HP drained {{ tapOf(e).drained }} takes</span>
               </div>
               <div class="lb" v-if="e.rollable">
                 <button class="mini-btn" :class="{ primary: !e.rolled }" @click="rollSaveDamage(e)">{{ e.rolled ? 'Roll again' : 'Roll damage' }}</button>
@@ -960,7 +974,8 @@
 <!-- What a feat adds to a Harm or Heal just cast (rider-rows): Sap Life, Communal Healing -->
 <template id="rider-rows">
   <div class="riders" v-if="e.riders">
-    <div class="rider" v-for="r in e.riders" :key="r.title"><b>{{ r.title }}</b> {{ r.text }} <heal-btns :e="r" :n="r.n"></heal-btns></div>
+    <div class="rider" v-for="r in e.riders" :key="r.title"><b>{{ r.title }}</b> {{ r.text }} <heal-btns v-if="r.n" :e="r" :n="r.n"></heal-btns>
+      <template v-if="r.temp"><span class="quiet" v-if="r.took">You took it.</span><button type="button" class="mini-btn" v-else @click="takeTemp(r)" title="Your temporary HP goes up to this (it doesn't add to what you have)">Give me {{ r.temp }}</button></template></div>
   </div>
 </template>
 <!-- A check's bonus taken apart (roll-parts). One that didn't count is struck through, with why. -->
@@ -1153,6 +1168,14 @@
     </div>
     <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o, step)"> &middot; <b>{{ spellDamage(c.o, step) }}</b></span></p>
     <p class="meta" v-if="c.o.ability"><b>{{ c.o.ability.heal ? 'Heals' : 'Damage' }}</b> {{ abilityRoll(c.o) }}</p>
+    <p class="meta" v-if="tempOf(c.o)"><b>Temporary HP</b> {{ tempOf(c.o) }}</p>
+    <!-- a necromancer's thralls: what this does to them, and how many when that is yours to pick -->
+    <p class="meta thrall-line" v-if="thrallView(c)"><b>Thralls</b> {{ thrallText(thrallView(c)) }}
+      <select v-if="thrallView(c).choices.length" class="act-pick" :value="thrallView(c).pick" @change="setThrallPick(c, $event.target.value)" :aria-label="'Thralls for ' + c.o.name">
+        <option v-for="x in thrallView(c).choices" :key="x.n" :value="x.n">{{ x.label }}</option>
+      </select>
+      <span class="quiet">&middot; you have {{ thrallView(c).have }}</span>
+    </p>
     <!-- Harm and Heal: which of the two it does, and what each number of actions gives -->
     <div class="extras" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
@@ -1278,9 +1301,9 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=42972317"></script>
-<script src="src/character.js?v=3bb6474c"></script>
-<script src="src/options.js?v=d09b1a80"></script>
-<script src="src/abilities.js?v=7b1d83d6"></script>
+<script src="src/character.js?v=eceb35f7"></script>
+<script src="src/options.js?v=4ddbe944"></script>
+<script src="src/abilities.js?v=2f5b8e83"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1288,6 +1311,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=18abe2b9"></script>
+<script src="src/app.js?v=6612f648"></script>
 </body>
 </html>

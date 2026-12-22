@@ -302,6 +302,25 @@ each does is read from its rules text, so ones the demos don't have work too.
   shows the activity's own lines: Brutish Shove's failure effect, Felling Strike's "If the attack is a critical hit…".
 - **The planner:** an activity planned in This turn shows its Strikes as they'd be at that point in the turn.
 
+**Thralls (Necromancer).** The bar at the top counts your thralls. It is only a count: where they stand stays with you and the
+GM.
+- **By itself:** Create Thrall, Inevitable Return and the like add to it (with the Puppeteer's extra thrall once a round); grave spells
+  and feats that destroy one take from it. Each card says what it does and how many you have, and is blocked when you have too few.
+  End encounter clears it.
+- **By hand:** − and + beside the count, for one an enemy destroys or one that has lasted its minute (the app doesn't time them).
+- **A choice of how many** (Reclaim Power, Bony Barrage, Create Thrall's "make one and command it") is a list on the card. The
+  commanded thrall's Strike is a button in the log, with no action to pay.
+- **When a thrall is destroyed,** what your features do about it shows in the log. Blood's healing is one click.
+- **Draining Strike** adds a die of spirit damage for each thrall. They go when you roll its damage, so a miss keeps them, and the
+  spirit damage has its **Heal me** button. **Thrall Charge**'s switch takes a thrall as well.
+- **Life Tap:** pick the save's result and type the creature's level for the healing. **Reclaim Power** and **Muscle Barrier** give
+  their amount in one click. **Consume Thrall** gives back its Focus Point by itself.
+- **Blood Infusion** shows the bleed for each result; tell the GM, since persistent damage isn't sent.
+
+**Conditions from a save.** When you know how the target's save went, the log offers what that result puts on it ("Put Frightened
+2 on Goblin"), for any class's spells and abilities. One click puts it on your target; its Send button passes it to the GM. What the result only might
+do stays in the text.
+
 **Spellstrike.** The card has a second list under the weapon, for the spell it carries: your spells with a spell attack or a
 save that take 1 or 2 actions, cantrips first.
 - **A spell with a spell attack** uses the Strike's result. Its damage is rolled with the weapon's, and a critical hit doubles

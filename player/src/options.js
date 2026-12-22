@@ -185,6 +185,101 @@
     }
     return out;
   }
+  /* ---------- Thralls ----------
+   * tracker.thralls is how many a necromancer has: a count, with no places or hit points. A card's thralls entry (abilities.json) says what using it
+   * does to that. turn.thrallsLost counts the ones destroyed this turn, for what your features do about it; turn.extraThrall is
+   * the Puppeteer's extra one, used once a round. */
+  const usesThralls = (ch) => !!ch && (ch.options || []).some((o) => o.thralls);
+  const thrallsOf = (tr) => Math.max(0, (tr && tr.thralls) || 0);
+  const worth = (f, vars) => { const n = Number(/@/.test(f) ? SP.fillIn('(' + f + ')', vars) : f); return Number.isFinite(n) ? n : 0; };
+  /**
+   * What using a card does to your thralls, or null: { have, make, kill, need (at least this many), onHit, choices: [{ n, label }] (how many, when it is
+   * yours to pick), pick, command (Create Thrall: one thrall, commanded at once), heal (Hit Points for the ones destroyed), drain }. pick: { thralls } picked on the card.
+   */
+  function thrallUse(o, ch, tracker, pick, castRank) {
+    const t = o && o.cost !== null && o.thralls;
+    if (!t || !ch) return null;
+    const vars = { level: ch.level, rank: Number(castRank) || (o.spell && (Number(o.spell.castRank) || Number(o.spell.rank))) || 1 };
+    const have = thrallsOf(tracker), turn = (tracker && tracker.turn) || {}, said = pick && Number.isFinite(pick.thralls) ? pick.thralls : null;
+    const out = { have, make: t.make ? worth(t.make, vars) : 0, kill: t.kill ? worth(t.kill, vars) : 0, need: t.need ? 1 : 0, onHit: !!t.onHit, choices: [], pick: null, command: false, heal: 0, drain: t.drain || '' };
+    out.need = Math.max(out.need, out.kill);
+    const range = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (x, i) => ({ n: from + i, label: String(from + i) }));
+    if (t.create) {
+      const more = has1(ch, 'puppeteer') && !turn.extraThrall ? 1 : 0;      // once a round, one more
+      out.choices = [{ n: 2, label: (2 + more) + ' thralls' }, { n: 1, label: (more ? '2 thralls' : '1 thrall') + ', and command one' }];
+      out.pick = said === 1 ? 1 : 2;
+      Object.assign(out, { make: out.pick + more, command: out.pick === 1, extra: more > 0 });
+    } else if (t.upTo) {
+      out.choices = range(1, out.make);
+      out.make = out.pick = said === null ? out.make : Math.max(1, Math.min(out.make, said));
+    } else if (t.most) {
+      const least = out.kill, most = Math.max(least, Math.min(worth(t.most, vars), have));
+      out.choices = most > least ? range(least, most) : [];
+      out.kill = out.pick = said !== null ? Math.max(least, Math.min(most, said)) : t.all ? most : t.none ? least : Math.min(most, Math.max(1, least));
+    }
+    if (t.heal) out.heal = worth(t.heal, vars) * out.kill;
+    return out;
+  }
+  /** Thralls destroyed (n above 0) or made (below 0). Returns a new tracker. */
+  function loseThralls(tracker, n) {
+    const turn = Object.assign({}, tracker.turn);
+    if (n > 0) turn.thrallsLost = (turn.thrallsLost || 0) + n;
+    return Object.assign({}, tracker, { thralls: Math.max(0, thrallsOf(tracker) - n), turn });
+  }
+  /** What your features do when n thralls are destroyed: [{ name, text, n: Hit Points you regain }]. */
+  function thrallsLost(ch, n) {
+    if (!(n > 0) || !usesThralls(ch)) return [];
+    return (ch.passives || []).filter((o) => o.thralls && o.thralls.lost).map((o) => {
+      const l = o.thralls.lost, hp = l.heal ? worth(l.heal, { level: ch.level }) * n : 0;
+      return { name: o.name, text: hp ? l.text + ' ' + hp + ' HP (' + n + (n === 1 ? ' thrall' : ' thralls') + ' destroyed).' : l.text, n: hp };
+    });
+  }
+  /** The temporary Hit Points a card gives, or 0. */
+  function tempOf(o, ch, castRank) {
+    return o && o.temp && ch ? worth(o.temp, { level: ch.level, rank: Number(castRank) || (o.spell && Number(o.spell.castRank)) || 1 }) : 0;
+  }
+  const focusPool = (ch, spells) => spellUse(ch, spells).tracked.map((en) => (en.pools || []).find((p) => p.kind === 'focus')).find(Boolean) || null;
+
+  /* ---------- Conditions a save's result gives ---------- */
+  const TIMELESS = ['frightened', 'stunned', 'doomed', 'drained', 'prone', 'sickened', 'dying', 'wounded'];     // they end their own way
+  const ABOUT_OTHERS = ['concealed', 'invisible', 'hidden', 'undetected', 'quickened'];     // a save's line says these of someone else
+  /** The conditions one of a target's save results puts on it, from the card's own line: [{ add, value, until?, from? }] for applyConds. "As success, but Drained 2"
+   * starts from that result's. A condition it might get ("or", "if", "while") is left out. */
+  function saveConditions(o, degree, castRank, depth) {
+    const s = o && (o.spell || o.ability);
+    if (!s || !s.save || (depth || 0) > 3) return [];
+    let line = resultLine(textOf(o, castRank), degree), list = [];
+    const as = /^As (critical success|success|failure|critical failure)\b/i.exec(line);
+    if (as) {
+      list = saveConditions(o, { 'critical success': 'criticalSuccess', success: 'success', failure: 'failure', 'critical failure': 'criticalFailure' }[as[1].toLowerCase()], castRank, (depth || 0) + 1);
+      line = line.slice(as[0].length);
+    }
+    const valued = new Set(CONDITION_LIST.filter((c) => c.valued).map((c) => c.key));
+    const names = CONDITION_LIST.map((c) => c.key).filter((k) => !ABOUT_OTHERS.includes(k));
+    const re = new RegExp('(\\b(?:or|not|no longer|isn\'t|never|already|against|loses?|maximum of|you are|you\'re|the)\\s+(?:the\\s+)?)?\\b(' + names.join('|') + ')\\b(?:\\s+(\\d)(?!d))?', 'gi'), own = new Set();
+    for (const part of line.split(/(?<=[.;])\s+/)) {
+      if (/^(?:If|When|Whenever|Each time|Once|While|It can|The target can|At the|Every)\b|\byour choice of\b/i.test(part)) continue;
+      const plain = part.split(/\b(?:while|as long as|if|when|unless|until|each time|which|that|on a failure)\b/i)[0];
+      const until = /\bfor 1 round\b|\buntil the start of your next turn\b/i.test(part) ? 'start-next' : /\buntil the end of your next turn\b/i.test(part) ? 'end-next' : (/\bfor (\d+) rounds\b/i.exec(part) || [])[1];
+      let m;
+      while ((m = re.exec(plain)) !== null) {
+        const key = m[2].toLowerCase();
+        if (m[1] || own.has(key) || (valued.has(key) && !m[3])) continue;      // "stunned for 1 round" has no number to put on
+        const t = until || (/^1 round$/i.test(String(s.duration || '')) && !/\buntil\b|\bfor (?:\d|the)/i.test(part) ? 'start-next' : '');
+        const c = Object.assign({ add: key, value: Number(m[3]) || 1 }, t && !TIMELESS.includes(key) ? { until: /^\d+$/.test(t) ? 'r' + t : t, from: o.name } : {});
+        own.add(key);
+        list = list.filter((x) => x.add !== key).concat(c);
+      }
+    }
+    return list;
+  }
+  /** Conditions put on a target. Returns { tracker, applied: ['Prone', ...] }. */
+  function putOnTarget(tracker, id, list) {
+    let applied = [];
+    const tr = targetConditions(tracker, id, (c) => { const r = applyConds(c, list, isMyTurn(tracker)); applied = r.applied; return r.conditions; });
+    return { tracker: tr, applied };
+  }
+
   /** A roll's damage with what conditions and effects add to it: { damage, mods }. It goes on the first part's flat number
    * (persistent damage gets none), so a critical hit doubles it with the rest. */
   function damageWith(entries, target, who) {
@@ -389,6 +484,8 @@
         return rest && !REQUIREMENT_RULES.some((r) => r.re.test(rest)) ? { check: x.req } : null;
       } },
     { re: /\bSpellstrike isn'?t charged\b/i, unlocks: true, check: (x) => (x.states.spellstrikeSpent ? null : 'Your Spellstrike is charged already.') },
+    { re: /\byou have 0 focus points\b/i,
+      check: (x) => { const p = x.ch && focusPool(x.ch, x.spells); return p && p.max - p.used > 0 ? 'Only with no Focus Points left; you have ' + (p.max - p.used) + '.' : null; } },
     // Aid: an action on your turn to prepare (the Prepare to Aid card), then the reaction when the ally acts.
     { re: /\bprepared to help\b/i, unlocks: true, check: (x) => (x.states.aidReady ? null : 'Prepare to Aid first: an action on your turn.') },
     { re: /\byou(?:'re| are) prone\b/i, unlocks: true, check: (x) => (has(x.conditions, 'prone') ? null : 'You aren\'t prone.') },
@@ -1314,7 +1411,7 @@
     const t = currentTarget(tracker);
     return !!t && ((t.conditions || []).some((c) => c.key === 'off-guard') || !!(t.live && (t.gmConditions || []).some((c) => c.key === 'off-guard')));
   }
-  const DESTROY = 'thrall-destroy';
+  const DESTROY = 'thrall-destroy', DRAIN = 'Thralls';
   /** Damage a weapon's traits add that the app can tell for itself: { damage, extras }.
    *  - Backstabber: 1 precision damage against an off-guard creature (2 with a +3 weapon). On by itself when the picked
    *    target is off-guard; a switch on the card otherwise (no target picked, or flanking the app doesn't know about).
@@ -1367,7 +1464,8 @@
     const view = strikeView(o, ch, tracker, lo);
     const next = SE.spend(tracker.extras, { spent: view.spent }, hit === true);
     if (!next) return tracker;
-    return Object.assign({}, tracker, { extras: next });
+    const out = Object.assign({}, tracker, { extras: next });
+    return view.spent.some((x) => x.id === DESTROY) ? loseThralls(out, 1) : out;     // the thrall went with its charge
   }
 
   /** Class states this character can have, so the screen only offers those. */
@@ -1568,6 +1666,9 @@
       if (spell) spell.entries = spellEntries(spell.o, spell.cantrip ? undefined : spell.rank);
       if (spell && spell.attack && strikes[0]) strikes[0].damage.push(...spell.entries.map((d) => Object.assign({}, d, { label: spell.o.name })));
     }
+    // Draining Strike: a die for each thrall destroyed on a hit, on the Strike's damage.
+    const tu = thrallUse(o, ch, tracker, p);
+    if (tu && tu.drain && tu.kill && strikes[0]) strikes[0].damage.push({ formula: tu.kill + 'd6', type: tu.drain, label: DRAIN });
     // How many attacks it counts as. A feat can lower it: Furious Focus makes a two-handed Vicious Swing count as one.
     let mapAdd = a.each ? n : a.mapAdd, lowered = null;
     if (mapAdd > 1 && !a.each) {
@@ -1702,6 +1803,8 @@
       if (!carriedSpells(o, ctx.character, ctx.spells).length) reasons.push('No spell it can carry: it needs a spell attack or a save, and 1 or 2 actions to cast.');
     }
     if (name === 'recharge spellstrike') { if (states.spellstrikeSpent) unlockedBy = 'Your Spellstrike is spent.'; else reasons.push('Your Spellstrike is charged already.'); }
+    const tu = thrallUse(o, ctx.character, { thralls: ctx.thralls, turn }, null, (ctx.castRank || {})[o.id]);
+    if (tu && tu.need > tu.have) reasons.push(tu.have ? 'Needs ' + tu.need + ' thralls; you have ' + tu.have + '.' : 'You have no thralls.');
     if (name === 'raise a shield' && states.shieldRaised) reasons.push('Your shield is already raised.');
     // A Strike activity needs a weapon it can use in hand (two melee weapons for Twin Takedown).
     const actBlock = activityBlock(o, ctx.character, ctx.held || defaultLoadout(ctx.character));
@@ -1710,7 +1813,7 @@
     // Sentence by sentence: "You have a hand free. Your target can't be more than one size larger" is known in its first
     // half and left to the player in its second.
     for (const req of String(o.requirements || '').split(/(?<=\.)\s+(?=[A-Z])|;\s*/).map((s) => s.trim()).filter(Boolean)) {
-      const x = { character: ctx.character, conditions: conds, states, req, lo, option: o };
+      const x = { character: ctx.character, conditions: conds, states, req, lo, option: o, ch: ctx.character, spells: ctx.spells };
       let known = false;
       for (const rule of REQUIREMENT_RULES) {
         if (!rule.re.test(req)) continue;
@@ -1792,7 +1895,15 @@
     if (spendsSpellstrike(o)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: true });
     else if (ch && rechargesSpellstrike(o, ch)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: false });
     const turn = tr.turn;
-    const n = o.costs && o.costs.includes(actions) ? actions : o.cost;
+    const n = more && more.free ? 'free' : o.costs && o.costs.includes(actions) ? actions : o.cost;      // more.free: another action pays for it
+    const tu = ch && thrallUse(o, ch, tr, more.thrallPick, more.castRank);
+    if (tu) {
+      tr.thralls = Math.max(0, tu.have - tu.kill) + tu.make;
+      if (tu.kill) turn.thrallsLost = (turn.thrallsLost || 0) + tu.kill;
+      if (tu.extra) turn.extraThrall = true;
+      const pool = (o.thralls.focus || (o.thralls.refill && tu.kill >= 3 && has1(ch, C.key(o.thralls.refill)))) && focusPool(ch, tr.spells);
+      if (pool && pool.used) tr.spells = adjustSpell(tr, pool, -(o.thralls.focus || pool.used)).spells;
+    }
     if (typeof n === 'number') turn.actionsUsed += n;
     if (o.cost === 'reaction') turn.reactionUsed = true;
     turn.attacks += more && Number.isFinite(more.attacks) ? more.attacks : attackCount(o);   // more.attacks: Whirlwind Strike's targets
@@ -1829,7 +1940,7 @@
    * the cards. */
   function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
-    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: tracker.turn, uses: tracker.uses, held, targetId: tracker.targetId || null,
+    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: tracker.turn, uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker),
       dropped: tracker.dropped || [], spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
@@ -1913,7 +2024,8 @@
       if (o.strike) { view.lo = loadout(ch, heldOf(sim, ch)); view.sv = strikeView(o, ch, sim, view.lo); }
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
-      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) });
+      view.tu = thrallUse(o, ch, sim, (o2.picks || {})[o.id], castRank[o.id]);
+      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act), thrallPick: (o2.picks || {})[o.id] });
       if (o.strike) sim = afterStrike(sim, ch, o, loadout(ch, heldOf(sim, ch)), null);
       return { entry, o, view };
     }
@@ -2043,6 +2155,7 @@
     // The fight is over: its targets go, and so do the cards dimmed for it.
     tr.targets = [];
     tr.targetId = null;
+    tr.thralls = 0;      // they last a minute
     delete tr.readied;
     tr.dimmed = [];
     tr.turn = freshTurn();
@@ -2255,7 +2368,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

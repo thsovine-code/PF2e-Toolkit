@@ -56,7 +56,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   the formulas out (`SP.fillIn`) into `o.ability` = { damage, save, against } | { heal, to? } and `o.rider` (BUILD 13).
   options.js: `spellEntries` and `saveResults` take `o.ability` as they take `o.spell`; `saveDc` (null when the file doesn't tell);
   `abilityHeal` (as healSpell); `riders(ch, vitalCast)`. App: `putSave`, `abilityRoll`, `e.riders` drawn by the `rider-rows` component (each
-  rider is its own entry for `heal-btns`). Next parts: Necromancer, Magus and Bard, then the table's other classes.
+  rider is its own entry for `heal-btns`). Next parts: the rest of Magus, Bard, then the table's other classes.
 - Ability framework, part 3: Spellstrike (options.js). `carriesSpell(o)` = { ranged, slots, hurts } or null: one Strike with one spell.
   `strikeActivity` then has `spell`, and `activityStrikes` returns `spells` / `spell` (`carriedSpells`; the pick is `activityPick[id].spell` and
   `.spellRank`). An attack spell's entries join the Strike's damage; a save spell is an entry of its own (`castInStrike`, `e.withStrike`
@@ -64,6 +64,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `states.spellstrikeSpent` (never "charged", so an old tracker needs nothing; statesFor's `off: true` draws the switch inverted):
   `spendsSpellstrike`, `rechargesSpellstrike`. character.js adds `action:recharge-spellstrike`, not with Spellstriker. BUILD 14.
   A JSON magus's Arcane Cascade is only a passive so far (the feature is found, not its action).
+- Ability framework, part 4: thralls (options.js). `tracker.thralls` is a count, cleared by endEncounter. `player/data/abilities.json` has
+  `thralls` ({ make, create, upTo | kill, most, all, none, onHit, drain, heal, focus, refill | need | lost }), `temp` and `tap`, put on the
+  cards by character.js `handFor` with their formulas as written; `thrallUse(o, ch, tracker, pick, castRank)` works them out (pick:
+  `activityPick[id].thralls`, given to use and planTurn as `thrallPick` / `picks`; a plan step has `view.tu`). `turn.thrallsLost` counts the
+  destroyed, `turn.extraThrall` the Puppeteer's; `thrallsLost(ch, n)` = what passives do about it (app `lostRows`, `noteThralls`, as
+  `e.riders`). Draining Strike's go when its damage is rolled (`e.drains`, `drained`). `use(..., { free: true })` spends no action
+  (`thrallStrikeFree`). BUILD 15.
+- Conditions from a save: `saveConditions(o, degree, castRank)` reads them from the result's line (`putOnTarget`; app `saveCondsOf`,
+  `putSaveConds`), for every save spell and ability. Persistent damage can't go to the GM Aid: its damage message has none.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps
   `@item.rank`, since saveResults reads it at the lowest rank: show it through `O.textOf(o, castRank)`.
 - Foundry's source for the data is `..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e` (29 classes). `pf2e-master`

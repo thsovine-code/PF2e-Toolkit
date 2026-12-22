@@ -609,12 +609,14 @@
       },
       /** The features that change a save's result (Evasion, Juggernaut, Bravery...): { fortitude, reflex, will }. */
       saveUps() { return C.saveUpgrades(this.character); },
+      hasThralls() { return O.usesThralls(this.character); },
+      thrallCount() { return O.thrallsOf(this.tracker); },
       spellUse() { return this.character && this.tracker ? O.spellUse(this.character, this.tracker.spells) : { tracked: [], byOption: {} }; },
       /** The castings with something to count, for the Spells panel: [{ name, pools: [{ key, kind, rank, max, used, guess, use }] }]. */
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
       ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank, this.skillPick) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -1730,13 +1732,14 @@
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
         const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
-        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av) });
-        const sp = av.spell;
+        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 } });
+        const sp = av.spell, tu = O.thrallUse(o, ch, this.tracker, this.activityPick[o.id]);
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         const counts = av.mapAdd;
         this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + this.carriedCost(sp) + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
         av.strikes.forEach((s, k) => {
           const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
+          if (tu && tu.drain && tu.kill) e.drains = tu.kill;      // destroyed on a hit: when its damage is rolled
           if (sp) e.carried = { id: sp.o.id, attack: sp.attack, rank: sp.cantrip ? undefined : sp.rank };
           Object.assign(e, { damage: s.damage, damageWhy: O.modLine(s.damageMods), attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
           if (e.degree) this.attackResult(e, s.weapon, e.degree);
@@ -1794,7 +1797,8 @@
         let roll = null;
         if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
         const castRank = this.castRank[o.id];
-        let tr = O.use(this.tracker, o, actions, { character: this.character, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed });
+        let tr = O.use(this.tracker, o, actions, { character: this.character, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id] });
+        const before = this.tracker, tu = O.thrallUse(o, this.character, before, this.activityPick[o.id], castRank);
         if (o.strike) {
           // The damage as it was for this attack goes with the log entry, so Damage there still has a Finisher's dice after
           // the switch goes off. Extras that last until a hit go only when the DC says it hit.
@@ -1830,6 +1834,13 @@
           if (adds.length) e.riders = adds.map((r) => ({ rider: true, title: r.name, text: r.text, n: r.n, canHealMe: r.me, others: r.others }));
           // The other healing spells, and abilities that heal: the same healing to roll.
           const mends = vital ? null : O.healSpell(o, this.character, { actions, castRank }) || O.abilityHeal(o);
+          if (tu && tu.heal) {
+            Object.assign(e, { canHealMe: true, healed: tu.heal, outcome: { label: 'Healing', cls: 'success', text: 'You regain ' + tu.heal + ' HP.' + (tu.kill >= 3 ? ' You can also lower your clumsy, enfeebled, frightened, sickened or stupefied by 1.' : ''), applied: [], heal: { formula: String(tu.heal) } } });
+          }
+          if (tu && tu.command) e.freeStrike = true;
+          const temp = O.tempOf(o, this.character, castRank);
+          if (temp) e.riders = (e.riders || []).concat({ rider: true, title: 'Temporary HP', text: temp + ', on ' + (o.cost === 'reaction' ? 'you.' : 'you or an ally.'), n: 0, temp });
+          if (o.tap) Object.assign(e, { tap: o.tap, canHealMe: true });
           if (mends) {
             Object.assign(e, { canHealMe: mends.self, healMany: mends.many });
             e.outcome = { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : mends.many ? 'Each target regains ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } };
@@ -1841,13 +1852,17 @@
           const fx = O.cardEffect(o, this.character, castRank);
           if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
             : { key: fx.entry.key, at: fx.at, text: 'Put on me: ' + fx.entry.versions[fx.at].mods.map(EF.modText).join('; ') };
-        } else if (spent) roll.sub += spent;
+          this.noteThralls(e, before);
+        } else {
+          if (spent) roll.sub += spent;
+          this.noteThralls(roll, before);
+        }
       },
       /** A save spell's save and damage on its log entry (an ability's too): what each result does, and the damage to roll once for every target. */
       putSave(e, o, castRank, save, plain) {
         // plain, with no damage bonus: Harm and Heal in an area (the one roll heals as well), a Spellstrike's spell (the Strike has it)
         const { damage, damageWhy } = plain ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
-        Object.assign(e, { spellId: o.id, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
+        Object.assign(e, { spellId: o.id, castRank, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
         // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
         if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
       },
@@ -2161,6 +2176,71 @@
       /** A spent pip clicked: the action back, and the attack with it when the last thing used was an attack. */
       giveBackAction() { const tr = O.giveBackAction(this.tracker, this.character); if (tr !== this.tracker) this.setTracker(tr); },
       /** The − and + by the attack count: put it right by hand (an attack made outside the app, or one taken back). */
+      /** One thrall more or fewer, by hand: made outside the app, or destroyed by an enemy (which your features may care about). */
+      adjustThralls(by) {
+        this.setTracker(O.loseThralls(this.tracker, -by));
+        const rows = by < 0 ? this.lostRows(1) : [];
+        if (rows.length) this.addLog({ title: 'A thrall destroyed', sub: O.thrallsOf(this.tracker) + ' left', riders: rows });
+      },
+      /** What your features do about n thralls destroyed, as rows on a log entry: Blood's healing is one click. */
+      lostRows(n) { return O.thrallsLost(this.character, n).map((r) => ({ rider: true, title: r.name, text: r.text, n: r.n, canHealMe: r.n > 0, others: false })); },
+      /** A log entry told what its action did to your thralls. before: the tracker before it. */
+      noteThralls(e, before) {
+        const n = ((this.tracker.turn || {}).thrallsLost || 0) - ((before.turn || {}).thrallsLost || 0), have = O.thrallsOf(this.tracker), made = have - O.thrallsOf(before) + n;
+        if (!(n > 0) && !(made > 0)) return;
+        e.sub = (e.sub ? e.sub + ' · ' : '') + [n > 0 ? n + (n === 1 ? ' thrall' : ' thralls') + ' destroyed' : '', made > 0 ? made + (made === 1 ? ' thrall' : ' thralls') + ' made' : ''].filter(Boolean).join(', ') + ' (' + have + ' now)';
+        const rows = this.lostRows(n);
+        if (rows.length) e.riders = (e.riders || []).concat(rows);
+      },
+      /** Draining Strike's damage rolled, so it hit: its thralls are destroyed (once), and what they added heals you. */
+      drained(src, entry, out) {
+        const n = out.pieces.filter((p) => p.label === O.DRAIN).reduce((t, p) => t + p.total, 0), before = this.tracker;
+        entry.riders = [{ rider: true, title: src.title.split(':')[0], text: 'You regain the spirit damage dealt: ' + n + ' HP, or less if the target resisted it.', n, canHealMe: true, others: false }];
+        if (src.drainDone) return;
+        src.drainDone = true;
+        this.setTracker(O.loseThralls(this.tracker, Math.min(src.drains, O.thrallsOf(this.tracker))));
+        this.noteThralls(entry, before);
+      },
+      /** What a card does to your thralls, as it stands in its step or on the grid (O.thrallUse). */
+      thrallView(c) { return c.view.tu || O.thrallUse(c.o, this.character, this.shown, this.activityPick[c.o.id], this.castRank[c.o.id]); },
+      tempOf(o) { return O.tempOf(o, this.character, this.castRank[o.id]); },
+      thrallText(t) {
+        const some = (n) => n + (n === 1 ? ' thrall' : ' thralls');
+        return [t.kill ? 'destroys ' + some(t.kill) + (t.onHit ? ' on a hit' : '') : '', t.make ? 'makes ' + some(t.make) : '', !t.kill && !t.make && t.need ? 'uses one' : ''].filter(Boolean).join(', ') + (t.heal ? ', and you regain ' + t.heal + ' HP' : '');
+      },
+      setThrallPick(c, n) { this.activityPick = Object.assign({}, this.activityPick, { [c.o.id]: Object.assign({}, this.activityPick[c.o.id], { thralls: Number(n) }) }); },
+      /** Create Thrall's Command: the new thrall Strikes at once, for no action of its own. */
+      thrallStrikeFree(e) {
+        const c = this.cardsNow.find((x) => x.o.id === 'thrall:strike');
+        if (!c) return;
+        e.freeStrike = false;
+        this.use(c, undefined, { free: true });
+      },
+      /** The conditions the save result picked puts on the target, in one click; the target's Send passes them to the GM. */
+      saveCondsOf(e) {
+        const o = e.targetRoll && !e.condsOn && this.optionOf(e.spellId);
+        return o && this.targets.some((t) => t.id === e.targetRoll.id && !t.dead) ? O.saveConditions(o, e.targetRoll.degree, e.castRank) : [];
+      },
+      condsText(list) { return list.map((c) => this.conditionLabel({ key: c.add, value: c.value })).join(', '); },
+      putSaveConds(e) {
+        const list = this.saveCondsOf(e);
+        if (!list.length) return;
+        const res = O.putOnTarget(this.tracker, e.targetRoll.id, list);
+        this.setTracker(res.tracker);
+        e.condsOn = (res.applied.length ? res.applied.join(', ') : 'Already') + ' on ' + e.targetRoll.name;
+      },
+      /** Life Tap: the Hit Points drained takes (its value for each of the creature's levels), times the card's tap. */
+      tapOf(e) {
+        const d = e.tap && e.targetRoll && (O.saveConditions(this.optionOf(e.spellId), e.targetRoll.degree, e.castRank).find((c) => c.add === 'drained') || {}).value;
+        return d ? { drained: d, n: Math.max(0, parseInt(e.tapLevel, 10) || 0) * d * e.tap } : null;
+      },
+      takeTemp(r) {
+        const typed = this.hpInput;
+        this.hpInput = String(r.temp);
+        this.applyHp('temp');
+        this.hpInput = typed;
+        r.took = true;
+      },
       adjustAttacks(by) {
         const tr = JSON.parse(JSON.stringify(this.tracker));
         tr.turn.attacks = Math.max(0, (tr.turn.attacks || 0) + by);
@@ -2876,7 +2956,8 @@
         return this.rollWith(o.name + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), run, undefined, { ok, src }).then((out) => {
           const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'), out.persistent.map((p) => 'then ' + p.formula + ' persistent ' + p.type));
           if (src) src.dealt = out.total;
-          this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (why ? ' (' + why + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
+          const entry = this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (why ? ' (' + why + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
+          if (src && src.drains) this.drained(src, entry, out);
         });
       },
       /* A roll that may go to Dice+: run(rng) rolls it with no side effects. With Dice+ on, a dry run finds the dice it

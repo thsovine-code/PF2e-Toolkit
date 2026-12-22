@@ -568,6 +568,7 @@
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
     for (const o of options.concat(passives)) if (!o.spell && !o.strike) Object.assign(o, abilityFor(o, L, abilityVars(sheet, conv.level, skillRanksOf(build, sheet))));
+    for (const o of options.concat(passives)) Object.assign(o, handFor(o.name, L.raw));
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
@@ -602,6 +603,12 @@
     const found = list.find((x) => books.includes(x.source));
     return found ? Object.assign({}, found, own) : null;
   }
+  /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap }. */
+  function handFor(name, raw) {
+    const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
+    for (const k of ['thralls', 'temp', 'tap']) if (e[k]) out[k] = e[k];
+    return out;
+  }
   function abilityFor(o, L, vars) {
     const e = abilityEntry(o.name, L);
     if (!e) return null;
@@ -614,7 +621,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 14;
+  const BUILD = 15;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -842,5 +849,5 @@
     return best;
   }
 
-  return { BUILD, abilityEntry, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

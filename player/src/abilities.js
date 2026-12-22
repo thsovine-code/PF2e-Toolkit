@@ -58,6 +58,13 @@
     if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
     // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
     if (kind === 'spell') return !!O.carriesSpell(o);
+    const th = o.thralls || {};      // what the thralls it destroys give (options.js thrallUse)
+    if (kind === 'damage' && th.drain) return true;
+    if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap)) return true;
+    // what each save result puts on the target, and damage each result names for itself (Blood Infusion's bleed)
+    const results = (o.spell || o.ability) && O.saveResults(o);
+    if (kind === 'condition' && results && results.results.some((r) => O.saveConditions(o, r.degree).length)) return true;
+    if (kind === 'damage' && results && results.results.some((r) => new RegExp('\\d(?:d\\d+)?\\)? (?:persistent )?(?:' + TYPES + ')\\b', 'i').test(r.text))) return true;
     if (o.strike) return kind !== 'healing';
     if (kind === 'damage') {
       if (o.ability && o.ability.damage) return true;
@@ -90,15 +97,15 @@
     const parts = C.splitText(rec.text), cost = C.costOf(rec);
     // what it rolls, with its formulas not worked out: enough to know that the app rolls it
     const e = libs && C.abilityEntry(rec.name, { raw: libs }, rec.source || ' ');
-    return { ability: e && !e.rider && cost !== null ? e : null, rider: (e && e.rider) || null, id: 'rec:' + rec.name, name: rec.name, cost, traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
-      frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) };
+    return Object.assign({ ability: e && !e.rider && cost !== null ? e : null, rider: (e && e.rider) || null, id: 'rec:' + rec.name, name: rec.name, cost, traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
+      frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) }, C.handFor(rec.name, libs));
   }
   /** A spell of the spell list as a card. */
-  function spellCard(sp) {
+  function spellCard(sp, libs) {
     const parts = C.splitText(sp.text), time = String(sp.time || ''), range = /^([123]) (?:to|or) ([123])$/.exec(time), base = { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
-    return { id: 'rec:' + sp.name, name: sp.name, cost: Number(time[0]) || time || null, costs: range ? [Number(range[1]), Number(range[2])] : null, traits: (sp.traits || []).map(C.key),
+    return Object.assign({ id: 'rec:' + sp.name, name: sp.name, cost: Number(time[0]) || time || null, costs: range ? [Number(range[1]), Number(range[2])] : null, traits: (sp.traits || []).map(C.key),
       trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text, level: sp.rank, source: '', group: 'spell',
-      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } };
+      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } }, C.handFor(sp.name, libs));
   }
   /** Every class's abilities (feats, features, actions such as Spellstrike, and its own spells): [{ name, total, does, done, gaps: [{ name, level, type: feat|feature|action|spell,
    * gaps }] }]. total: all of them; does: those whose text does something; done: those with nothing left by hand. */
@@ -113,7 +120,7 @@
       const items = feats.filter(mine).map((r) => ({ type: 'feat', o: recordCard(r, libs) }))
         .concat(features.filter((r) => mine(r) || names.has(C.key(r.name))).map((r) => ({ type: 'feature', o: recordCard(r, libs) })))
         .concat(actions.filter((r) => mine(r) && !feats.some((f) => f.name === r.name)).map((r) => ({ type: 'action', o: recordCard(r, libs) })))
-        .concat(once(libs.spells).filter((s) => mine(s)).map((r) => ({ type: 'spell', o: spellCard(r) })));
+        .concat(once(libs.spells).filter((s) => mine(s)).map((r) => ({ type: 'spell', o: spellCard(r, libs) })));
       // someone of the class at level 20, for the strike extras its class features give
       const ch = { level: 20, options: [], passives: [], sheet: { level: 20, description: c.name + ' 20', abilities: [], abilityMods: { int: 4 } } };
       const doing = items.filter((x) => { const d = does(x.o.text); return x.o.cost === null ? d.damage || d.healing : Object.keys(d).length; });

@@ -85,7 +85,7 @@ test('every entry gives a plain roll at levels 1 to 20, and names a real save', 
   }
   assert.ok(n > 100);
   // the ones by hand name abilities the lists have
-  const known = new Set(['feats', 'actions', 'features'].flatMap((f) => require('../../shared/data/reference/' + f + '.json')).map((r) => r.name));
+  const known = new Set(['feats', 'actions', 'features'].flatMap((f) => require('../../shared/data/reference/' + f + '.json')).concat(getLibs().spells).map((r) => r.name).concat('Thrall Strike'));
   for (const name of Object.keys(getLibs().abilities)) if (name !== '_about') assert.ok(known.has(name), name);
 });
 
@@ -112,9 +112,10 @@ test('a card the app rolls now has no mark for it', () => {
   assert.deepEqual(A.gaps(rec('Bone Burst'), someone), []);
   assert.deepEqual(A.gaps(rec('Sap Life'), someone), []);
   assert.deepEqual(A.gaps(rec('Communal Healing'), someone), []);
-  assert.ok(A.gaps(rec('Draining Strike'), someone).length);                 // not covered yet: still marked
+  assert.deepEqual(A.gaps(rec('Draining Strike'), someone), []);
+  assert.ok(A.gaps(rec('Vampiric Spell'), someone).length);                 // not covered yet: still marked
   // and the report by class counts it
   const lists = Object.assign({}, getLibs(), { feats: FEATS, features: require('../../shared/data/reference/features.json'), actions: require('../../shared/data/reference/actions.json') });
   const left = A.coverage(lists).find((c) => c.name === 'Necromancer').gaps.map((g) => g.name);
-  assert.ok(!left.includes('Bone Burst') && left.includes('Draining Strike'));
+  assert.ok(!left.includes('Bone Burst') && left.includes('Vampiric Spell'));
 });

@@ -24,7 +24,8 @@ test('gaps: what the app does already is no gap', () => {
   assert.deepEqual(A.gaps(spell('Heal'), someone), []);
   assert.deepEqual(A.gaps(spell('Fireball'), someone), []);
   assert.deepEqual(A.gaps(spell('Courageous Anthem'), someone), []);
-  assert.deepEqual(kinds(A.gaps(spell('Fear'), someone)), ['condition']);
+  assert.deepEqual(A.gaps(spell('Fear'), someone), []);          // each save result's condition is one click
+  assert.deepEqual(kinds(A.gaps(spell('Conglomerate of Limbs'), someone)), ['condition']);
   assert.deepEqual(A.gaps(rec('feats', 'Vicious Swing'), someone), []);
 });
 
@@ -61,7 +62,7 @@ test('coverage: every class, adding up, with its actions and spells', () => {
   for (const c of list) { assert.equal(c.done + c.gaps.length, c.does, c.name); assert.ok(c.total > 50, c.name); }
   const by = (n) => list.find((c) => c.name === n).gaps.map((g) => g.name);
   assert.ok(by('Magus').includes('Spellstrike'));
-  assert.ok(by('Necromancer').includes('Bone Burst') && by('Necromancer').includes('Blood Infusion'));
+  assert.ok(by('Necromancer').includes('Vampiric Spell') && by('Necromancer').includes('Skeletal Lancers'));
   assert.ok(by('Bard').includes('Discordant Voice'));
 });
 /* The lists as they are on disk (getLibs has them as lookups by name). */
