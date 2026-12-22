@@ -146,6 +146,10 @@ import says, with your changes over it:
 - **Importing the file again** keeps your changes, and what you didn't touch follows the new file. A window lists where the two
   differ, the ones the file changed too first: pick **Yours** or **File** for each, or the file's for all. Something you
   added that the file has now can also be **Both**, added up. Coins are in the list as well.
+  An item upgraded in Pathbuilder is still the same item, so your runes on it are kept and the window shows both. One you gave runes that the
+  file no longer has is in the window too.
+- **With a PDF** the app asks once for what it doesn't print (your proficiency with a kind of weapon or armor), gives no check penalties back,
+  and leaves a number alone when it can be read two ways. A JSON export has none of these limits.
 
 - **Add items** opens the whole item list: search by name, kind or trait, and narrow it by kind, level or common only. A name
   opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a

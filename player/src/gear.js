@@ -256,10 +256,49 @@
    * Your changes win, and the player is shown where they and the new file part, to pick the file's instead. */
   const sameCoins = (a, b) => COINS.every((k) => (Number(a[k]) || 0) === (Number(b[k]) || 0));
   const coinText = (c) => COINS.filter((k) => c[k]).map((k) => c[k] + ' ' + k).join(' ') || 'none';
+  /** What an item is under its runes and its own name: "+1 Striking Longsword" is a longsword. null for one that takes none. */
+  const baseOf = (i) => (i.runes ? String(i.of || i.plain || i.name).toLowerCase() : null);
+  /** Which item of the old file each one of the new file is: Map(old item, new item). The same name in the same place first, then the same name, then the
+   * same weapon or armor with other runes, the most alike first (an upgrade in Pathbuilder changes the name). */
+  function pairs(old, ch) {
+    const out = new Map(), left = new Set(ch.gear.items.filter((i) => !i.added)), was = old.gear.items.filter((i) => !i.added), name = (i) => i.name.toLowerCase();
+    const take = (fits) => { for (const o of was) if (!out.has(o)) { const f = [...left].find((i) => fits(o, i)); if (f) { out.set(o, f); left.delete(f); } } };
+    take((o, i) => name(o) === name(i) && o.place === i.place);
+    take((o, i) => name(o) === name(i));
+    const apart = (a, b) => Math.abs((a.potency || 0) - (b.potency || 0)) + Math.abs((a.striking || a.resilient || 0) - (b.striking || b.resilient || 0))
+      + (a.property || []).filter((p) => !(b.property || []).some((q) => RC.runeKey(q) === RC.runeKey(p))).length;
+    const near = [];
+    for (const o of was) if (!out.has(o) && baseOf(o)) for (const i of left) if (baseOf(i) === baseOf(o)) near.push({ o, i, d: apart(o.runes, i.runes) });
+    for (const x of near.sort((a, b) => a.d - b.d)) if (!out.has(x.o) && left.has(x.i)) { out.set(x.o, x.i); left.delete(x.i); }
+    return out;
+  }
+  /** The tracker with your changes, hands and bags on the new file's items: their keys come from their names, and a Strike's id from its place in the
+   * file, so both can move. old: the character from the file before; ch: from the new one. First of the three, before differences and settle. */
+  function carry(tracker, old, ch) {
+    if (!tracker || !old || !old.gear || !ch || !ch.gear) return tracker;
+    const at = pairs(old, ch), keys = new Map(), ids = new Map(), layer = layerOf(tracker), now = new Set(ch.gear.items.map((i) => i.key));
+    for (const o of old.gear.items) {
+      if (o.added) continue;
+      const f = at.get(o);
+      // one the file no longer has keeps its key for differences to tell of, unless another has that key now
+      const k = f ? f.key : now.has(o.key) ? o.key + '~' : o.key;
+      keys.set(o.key, k);
+      ids.set(idOf(o), f ? idOf(f) : (layer.items || {})[o.key] ? 'gear:' + k : null);
+    }
+    const place = (p) => (/^in:/.test(p || '') && keys.has(p.slice(3)) ? 'in:' + keys.get(p.slice(3)) : p), tr = clone(tracker);
+    const moved = (m) => { if (m.place) m.place = place(m.place); if (m.was && m.was.place) m.was.place = place(m.was.place); return m; };
+    if (tr.gear && tr.gear.items) tr.gear.items = Object.fromEntries(Object.entries(tr.gear.items).map(([k, m]) => [keys.get(k) || k, moved(m)]));
+    if (tr.gear && tr.gear.added) tr.gear.added.forEach(moved);
+    const id = (x) => (ids.has(x) ? ids.get(x) : x);
+    if (tr.held) tr.held = tr.held.map((h) => Object.assign({}, h, { id: id(h.id) })).filter((h) => h.id);
+    if (tr.dropped) tr.dropped = tr.dropped.map(id).filter(Boolean);
+    if (tr.turn && keys.has(tr.turn.ammo)) tr.turn.ammo = keys.get(tr.turn.ammo);
+    return tr;
+  }
   /**
    * Where the gear here and a new import differ: [{ id, kind, name, mine, file (in words), fileChanged, ... }].
    * ch: the character from the new file, with the added items (character.js withGear); old: the one before it, for the names of what is gone.
-   * kind: 'item' you changed; 'both', one you added that the file has too now; 'gone', one whose count you changed that the file no longer has;
+   * kind: 'item' you changed; 'both', one you added that the file has too now; 'gone', one whose count or runes you changed that the file no longer has;
    * 'coins'. fileChanged: the file says something else than when you made the change.
    */
   function differences(ch, tracker, old) {
@@ -267,23 +306,27 @@
     const layer = layerOf(tracker), rows = [], list = itemsOf(ch, tracker), file = list.filter((i) => !i.added), taken = new Set();
     const at = (p) => { const b = /^in:/.test(p) && ch.gear.bags.find((x) => 'in:' + x.id === p); return b ? 'in ' + b.name : p === 'worn' ? 'worn' : 'carried'; };
     const words = (x, i) => x.n + ', ' + at(x.place) + (i.investable ? (x.invested ? ', invested' : ', not invested') : '') + (i.runes && !same('runes', i.runes, i.imported.runes) ? ', ' + (RC.runedName(x.runes || {}, '', !!i.armor).trim() || 'no runes') : '');
-    const bare = (i) => i.name.toLowerCase();
-    for (const a of list.filter((i) => i.added)) {
-      const f = file.find((i) => !taken.has(i.key) && (bare(i) === bare(a) || (i.of === a.name && ['consumable', 'ammo'].includes(i.kind))));
+    const bare = (i) => i.name.toLowerCase(), mineToo = list.filter((i) => i.added), pair = new Map(), known = old && old.gear ? new Set([...pairs(old, ch).values()].map((i) => i.key)) : null;
+    const meet = (fits) => { for (const a of mineToo) if (!pair.has(a)) { const f = file.find((i) => !taken.has(i.key) && fits(a, i)); if (f) { pair.set(a, f); taken.add(f.key); } } };
+    meet((a, i) => bare(i) === bare(a) || (i.of === a.name && ['consumable', 'ammo'].includes(i.kind)));
+    // the same weapon or armor with other runes, when it is new in the file (one that was there already is another one)
+    meet((a, i) => !!known && !known.has(i.key) && !!baseOf(a) && baseOf(a) === baseOf(i));
+    for (const a of mineToo) {
+      const f = pair.get(a);
       if (!f) continue;
-      taken.add(f.key);
-      rows.push({ id: a.key, kind: 'both', name: a.name, to: f.key, mine: words(a, a), file: words(f.imported, f), sum: a.n + f.imported.n, fileChanged: true });
+      rows.push({ id: a.key, kind: 'both', name: a.name, to: f.key, mine: words(a, Object.assign({}, a, { imported: f.imported })), file: words(f.imported, Object.assign({}, f, { runes: a.runes })), sum: a.n + f.imported.n, fileChanged: true });
     }
     for (const i of file) {
       if (!i.changed || taken.has(i.key)) continue;
       if (i.n === i.imported.n && i.place === i.imported.place && !!i.invested === i.imported.invested && same('runes', i.runes, i.imported.runes)) continue;
       const was = ((layer.items || {})[i.key] || {}).was || i.imported;
-      rows.push({ id: i.key, kind: 'item', name: i.name, mine: words(i, i), file: words(i.imported, i), fileChanged: was.n !== i.imported.n || was.place !== i.imported.place || !!was.invested !== i.imported.invested || (!!was.runes && !same('runes', was.runes, i.imported.runes)) });
+      rows.push({ id: i.key, kind: 'item', name: i.name, mine: words(i, i), file: words(i.imported, i), fileChanged: TOLD.some((k) => ((layer.items || {})[i.key] || {})[k] !== undefined && was[k] !== undefined && !same(k, was[k], i.imported[k])) });
     }
     for (const [key, m] of Object.entries(layer.items || {})) {
-      if (!m.n || list.some((i) => i.key === key)) continue;
-      const o = old && old.gear && old.gear.items.find((i) => i.key === key);
-      if (o) rows.push({ id: key, kind: 'gone', name: o.name, n: m.n, place: m.place || o.place, mine: m.n + ' left', file: 'not in it any more', fileChanged: true });
+      const o = old && old.gear && old.gear.items.find((i) => i.key === key.replace(/~$/, '')), n = m.n !== undefined ? m.n : m.runes && o ? o.n : 0;
+      if (!n || !o || list.some((i) => i.key === key)) continue;
+      const runes = m.runes || o.runes, own = RC.anyRunes(runes);
+      rows.push({ id: key, kind: 'gone', name: m.runes ? RC.runedName(m.runes, o.plain || o.name, !!o.armor) : o.name, as: (own && o.of) || o.name, runes: own ? runes : null, n, place: m.place || o.place, mine: n + ' left', file: 'not in it any more', fileChanged: true });
     }
     if (layer.coins && ch.gear.coins && !sameCoins(layer.coins, ch.gear.coins)) {
       rows.push({ id: 'coins', kind: 'coins', name: 'Coins', mine: coinText(layer.coins), file: coinText(ch.gear.coins), fileChanged: !layer.coinsWere || !sameCoins(layer.coinsWere, ch.gear.coins) });
@@ -305,13 +348,16 @@
       if (r.kind === 'gone') {
         delete tr.gear.items[r.id];
         if (p === 'file') continue;
-        const place = ch.gear.bags.some((b) => 'in:' + b.id === r.place) || r.place === 'worn' ? r.place : 'carried', key = 'a:' + slugOf(r.name);
-        tr.gear.added = (tr.gear.added || []).filter((a) => a.key !== key).concat({ key, name: r.name, place });
-        tr.gear.items[key] = Object.assign({ was: { n: 0, place, invested: false }, n: r.n }, m && m.runes ? { runes: m.runes } : null);
+        const place = ch.gear.bags.some((b) => 'in:' + b.id === r.place) || r.place === 'worn' ? r.place : 'carried', key = freeKey(ch, tr, r.as);
+        tr.gear.added = (tr.gear.added || []).concat({ key, name: r.as, place });
+        tr.gear.items[key] = Object.assign({ was: { n: 0, place, invested: false }, n: r.n }, r.runes ? { runes: r.runes } : null, m && m.invested !== undefined ? { invested: m.invested } : null);
+        for (const h of tr.held || []) if (h.id === 'gear:' + r.id) h.id = 'gear:' + key;
         continue;
       }
       // both: the file's item takes over from the added one, in your hands and as a bag too
-      const a = list.find((i) => i.key === r.id), f = list.find((i) => i.key === r.to), swap = (id) => (id === idOf(a) ? idOf(f) : id);
+      const a = list.find((i) => i.key === r.id), f = list.find((i) => i.key === r.to);
+      if (p === 'sum' && a.runes && !RC.sameRunes(a.runes, f.imported.runes)) continue;          // two with other runes stay two items
+      const swap = (id) => (id === idOf(a) ? idOf(f) : id);
       delete tr.gear.items[r.id];
       tr.gear.added = (tr.gear.added || []).filter((x) => x.key !== r.id);
       if (p === 'mine') tr.gear.items[r.to] = { n: a.n, place: a.place, invested: !!a.invested, ...(a.runes ? { runes: a.runes } : null) };
@@ -406,5 +452,5 @@
     return found.sort((a, b) => a.rank - b.rank || !!b.r.remaster - !!a.r.remaster || (a.r.level || 0) - (b.r.level || 0) || a.r.name.localeCompare(b.r.name)).map((x) => x.r);
   }
 
-  return { differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setRunes, runesCost, setBulk, reset, setCoin };
+  return { carry, differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setRunes, runesCost, setBulk, reset, setCoin };
 });

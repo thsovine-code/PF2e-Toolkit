@@ -1300,10 +1300,13 @@
           if (source) ch.source = source;
           if (label === 'the demo') ch.demo = true;
           else this.keepStorage();
-          const old = this.trackers[ch.id];
+          // (one saved without its cards has its gear only once it is built from its file)
+          let before = was;
+          if (was && !was.gear && was.source) try { before = this.buildFrom(was.source, libs); } catch (e) { /* then the gear's names have to do */ }
+          const old = G.carry(this.trackers[ch.id], before, ch);
           let tr = old || this.newTracker(ch);
           // Where the gear here and the new file differ: yours is kept, and a window lets the player take the file's.
-          const full = old && old.gear && C.withGear(ch, old.gear.added, this.gearBook), rows = full ? G.differences(full, old, was) : [];
+          const full = old && old.gear && C.withGear(ch, old.gear.added, this.gearBook), rows = full ? G.differences(full, old, before) : [];
           if (full && full.gear) tr = G.settle(old, full, rows);
           this.gearDiff = rows.length ? { id: ch.id, name: ch.name, rows, picks: {}, before: old, full } : null;
           this.characters = Object.assign({}, this.characters, { [ch.id]: ch });

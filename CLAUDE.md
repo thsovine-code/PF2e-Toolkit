@@ -320,6 +320,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - Gear recalculation, part 5: worn items (BUILD 26, `i.bonuses` on gear items; tests in worn.test.js). `RC.outfit(ch, items, layer, auto)` runs last in the app's `dressed`: sheet skills, perception, saves, ac, speeds and `itemBonuses` moved, and
   `ch.worn` = { stats: { key: { value, was, now, gain, from, lost } }, notes, loose (untrained skills, read by `C.skillBonus`), off }. What the file wears stays as the file has it (counted or not); only what changed is weighed.
   - `RC.bonusesOn(ch, i, abpOn)` gives each bonus a state: on, off, abp, when, hand, told. App: `bonusLines`, `wornView`, `sometimesOf` / `putSwitch` (an ordinary effect with `when`, source 'Your gear'), `e.stat` on log entries for `baseSays`.
+- Gear recalculation, part 6: importing again (tests in gear-reimport.test.js). `G.carry(tracker, the character before, the new one)` comes first (addCharacter, before differences and settle): it moves the layer's keys, bags,
+  hands and `turn.ammo` to the new file's items, matched by `pairs` (same name and place, same name, then the same weapon or armor under its runes, the most alike first). An orphan whose key another item has now ends in '~'
+  until settle. Weapon cards are `strike:s<n>`, their place in the file, so what is in hand needs it as well. A 'gone' row also comes for an item with the player's runes.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.
