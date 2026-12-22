@@ -47,7 +47,7 @@
   }
 
   /* Features whose dice the character's cards or switches already have, under another name or worked out on import. */
-  const COUNTED = { damage: ['harming hands', 'healing hands', 'precision', 'exploit vulnerability', 'thralls'], healing: ['healing hands', 'medic dedication'] };
+  const COUNTED = { damage: ['harming hands', 'healing hands', 'precision', 'exploit vulnerability', 'thralls', 'sly striker', 'masterful hunter', 'masterful hunter (precision)'], healing: ['healing hands', 'medic dedication'] };
   /* Actions whose effect the app keeps as a state of its own (options.js ON_USE). */
   const STATES = { condition: ['drop prone', 'stand'], bonus: ['raise a shield', 'aid', 'prepare to aid', 'rage', 'capture magic'] };
   const inList = (map, kind, name) => (map[kind] || []).includes(name);
@@ -61,8 +61,12 @@
     const th = o.thralls || {};      // what the thralls it destroys give (options.js thrallUse)
     if (kind === 'damage' && th.drain) return true;
     if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap || o.regain || o.fast)) return true;
-    if (kind === 'condition' && o.put) return true;
-    if (kind === 'damage' && o.extra) return true;
+    if (kind === 'condition' && (o.put || o.strikeBy || o.gives)) return true;
+    if (o.by) return true;                                   // another card does it
+    if (kind === 'healing' && o.gives) return true;
+    if (kind === 'damage' && (o.extra || o.on || (o.choose && o.choose.some((x) => x.damage)))) return true;
+    if (kind === 'bonus' && (o.guard || o.check || o.choose || (o.strikeBy && o.strikeBy.attack))) return true;
+    if (kind === 'bonus' && o.strikeBy && o.strikeBy.damage) return true;
     // what each save result puts on the target, and damage each result names for itself (Blood Infusion's bleed)
     const results = (o.spell || o.ability) && O.saveResults(o);
     if (kind === 'condition' && results && results.results.some((r) => O.saveConditions(o, r.degree).length)) return true;

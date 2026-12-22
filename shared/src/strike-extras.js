@@ -93,12 +93,22 @@
     const add = (id, name, more) => out.push(Object.assign({ id, name, fits: () => true, tip: '' }, more));
     if (is('rogue') || has('Sneak Attack')) add('sneak', 'Sneak Attack', { formula: 1 + stepsAt(level, [5, 11, 17]) + 'd6', precision: true, fits: careful, tip: 'Against an off-guard target, with an agile, finesse or ranged attack.' });
     else if (has('Sneak Attacker')) add('sneak', 'Sneak Attack', { formula: level >= 6 ? '1d6' : '1d4', precision: true, fits: careful, tip: 'Against an off-guard target, with an agile, finesse or ranged attack.' });
+    if (has('Sly Striker')) add('sly', 'Sly Striker', { formula: (level >= 14 && is('rogue') ? 2 : 1) + 'd6', precision: true, fits: careful, tip: 'Against a target that is not off-guard, with an attack that could deal sneak attack damage.' });
+    if (has('Precise Debilitations')) add('debilitated', 'Precise Debilitations', { formula: '2d6', precision: true, tip: 'While the target has that debilitation: until the end of your next turn.' });
+    if (has('Analyze Weakness')) add('analyze', 'Analyze Weakness', { formula: (level >= 17 ? 4 : level >= 11 ? 3 : 2) + 'd6', precision: true, until: 'hit', fits: careful, tip: 'With sneak attack damage, the next time before the end of your turn. Switches off after a hit.' });
+    if (has('Poison Weapon')) add('poison-weapon', 'Poison Weapon', { formula: (has('Deadly Poison Weapon') ? 4 : has('Improved Poison Weapon') ? 2 : 1) + 'd4', type: 'poison', single: true, until: 'hit', tip: 'A simple injury poison on the weapon. Not doubled on a critical hit. Switches off after a hit.' });
+    if (is('gunslinger') || has("Slinger's Precision")) {
+      const legend = level >= 13 && is('gunslinger'), shoots = (g) => (st) => st.weaponGroup === g && !(st.traits || []).includes('repeating') && !melee(st);
+      add('slinger-gun', "Slinger's Precision", { formula: legend ? '1d6' : '1d4', precision: true, fits: shoots('firearm'), tip: 'With a firearm that isn\'t repeating.' });
+      add('slinger-bow', "Slinger's Precision", { formula: legend ? '3' : '2', precision: true, fits: shoots('crossbow'), tip: 'With a crossbow that isn\'t repeating.' });
+    }
     if (is('swashbuckler') || has('Finishing Precision')) {
       const n = is('swashbuckler') ? 2 + stepsAt(level, [5, 9, 13, 17]) : 1;
       add('precise', 'Precise Strike', { formula: String(n), precision: true, group: 'precise', fits: lightMelee, tip: 'With an agile or finesse melee attack.' });
       add('finisher', 'Finisher', { formula: n + 'd6', precision: true, group: 'precise', until: 'attack', fits: lightMelee, tip: 'Instead of Precise Strike\'s ordinary damage. Switches off after the attack.' });
     }
     if (is('ranger') && about(sheet, /(?:^|[,:.;(])\s*precision\b(?! damage)/)) add('edge', 'Precision edge', { formula: (level >= 19 ? 3 : level >= 11 ? 2 : 1) + 'd8', precision: true, until: 'hit', tip: 'The first hit on your prey each round. Switches off after a hit.' });
+    if (is('ranger') && level >= 17 && about(sheet, /(?:^|[,:.;(])\s*precision\b(?! damage)/)) add('edge-second', 'Masterful Hunter', { formula: (level >= 19 ? 2 : 1) + 'd8', precision: true, until: 'hit', tip: 'The second hit on your prey each round, in place of the first hit\'s. Switches off after a hit.' });
     if (is('investigator')) add('strategic', 'Strategic Strike', { formula: 1 + stepsAt(level, [5, 9, 13, 17]) + 'd6', precision: true, until: 'attack', fits: careful, tip: 'On the Strike that uses Devise a Stratagem. Switches off after the attack.' });
     if (is('barbarian') || has('Rage')) {
       const inst = is('barbarian') ? INSTINCTS.find((i) => about(sheet, i.re)) : null, n = inst ? byLevel(level, ...inst.dmg) : 2;

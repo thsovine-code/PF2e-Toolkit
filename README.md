@@ -321,6 +321,21 @@ GM.
 2 on Goblin"), for any class's spells and abilities. One click puts it on your target; its Send button passes it to the GM. What the result only might
 do stays in the text.
 
+**Fighter, Gunslinger, Ranger, Rogue, Swashbuckler and Thaumaturge.**
+- **Conditions from a Strike or a check** have a button on the log entry, by the result: Intimidating Strike offers Frightened 1 on a hit
+  and 2 on a critical hit. With no DC known, every one is offered and says when it applies. Some go on you (Overwhelming Blow's Stunned).
+- **Bonuses and extra damage** are in the activity's own numbers: Hunter's Aim, Deadly Aim, Advantageous Assault, Stab and Blast's second
+  Strike. Where it depends on something only you know, the card has a list (United Assault, Cover Fire, Alchemical Shot's bomb).
+- **An off-guard target for one Strike** (Twin Feint, Parting Shot) counts as +2 to hit, and switches Sneak Attack on for it.
+- **A save after a hit** (Stunning Finisher, Dazing Blow, Lethal Finisher) has a log entry of its own.
+- **Dodges** say the AC or save they give against that attack (Nimble Dodge, Charmed Life). **Parries** have a Put on me button.
+- **Panache** comes by itself from a bravado action's success, and until the end of your next turn from a failure. Finishers spend it. Its
+  Speed is on your move cards. Where it hangs on an enemy's miss, there is a Gain panache button. The switch in States still works.
+- **Switches that come on by themselves:** Slinger's Precision, Sly Striker (a target picked that isn't off-guard), Poison Weapon and Analyze
+  Weakness once used, until a hit.
+- **Thaumaturge:** Exploit Vulnerability rolls Esoteric Lore, and its result switches the weakness on. The chalice has a button for a sip and one for a
+  drain. Fling Magic has a list for the damage type and a box for the boosted dice.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.

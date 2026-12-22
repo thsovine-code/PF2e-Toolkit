@@ -465,7 +465,7 @@
               <span class="quiet" v-else>{{ e.sentTo }}: {{ e.sendNote }}</span>
             </div>
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
-            <div class="lb" v-for="p in (target && !target.dead ? e.puts || [] : (e.puts || []).filter((x) => x.done))" :key="'put' + p.label"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">Put {{ condsText(p.list) }} on {{ target.name }}{{ p.label ? ' (' + p.label + ')' : '' }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
+            <div class="lb" v-for="(p, i) in putsShown(e)" :key="'put' + i"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">{{ putText(p) }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
             <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="e.effect.key && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
             <div class="ls quiet" v-if="e.allySend">GM Aid: {{ e.sendNote }}</div>
             <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
@@ -490,9 +490,9 @@
               <heal-btns v-if="e.outcome.heal && e.healed > 0" :e="e" :n="e.healed" :many="!!e.healMany"></heal-btns>
               <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}{{ e.heal ? ' (to the patient)' : '' }}</button>
             </div>
-            <div class="lb pick" v-else-if="e.skillAction && !e.degree">
+            <div class="lb pick" v-else-if="(e.skillAction || e.cardId) && !e.degree">
               <span class="quiet">How did it go?</span>
-              <button v-for="d in degreeChoices()" :key="d.key" class="mini-btn" @click="pickOutcome(e, d.key)">{{ d.label }}</button>
+              <button v-for="d in degreeChoices()" :key="d.key" class="mini-btn" @click="pickResult(e, d.key)">{{ d.label }}</button>
             </div>
             <div class="lb pick" v-else-if="e.attack && !e.degree">
               <span class="quiet">Hit or miss?</span>
@@ -1175,6 +1175,13 @@
     <p class="meta" v-if="c.o.crash && crashOf(c.o).spell"><b>Spends</b>
       <select class="act-pick" :value="crashOf(c.o).spell.o.id" @change="setPick(c.o, { spell: $event.target.value })" :aria-label="'Spell for ' + c.o.name"><option v-for="s in crashOf(c.o).spells" :key="s.o.id" :value="s.o.id">{{ s.o.name }} &middot; rank {{ s.rank }}</option></select>
       <select class="act-pick" v-if="crashOf(c.o).types.length > 1" :value="crashOf(c.o).type" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in crashOf(c.o).types" :key="t" :value="t">{{ t }}</option></select></p>
+    <p class="meta" v-if="guardText(c.o)"><b>Gives</b> {{ guardText(c.o) }}</p>
+    <p class="meta" v-for="g in givesOf(c.o)" :key="g.name"><b>{{ g.name }}</b> {{ g.text }}</p>
+    <p class="meta" v-if="choiceOf(c.o)"><b>Choose</b>
+      <select class="act-pick" :value="choiceOf(c.o).at" @change="setPick(c.o, { choice: Number($event.target.value) })" :aria-label="'Choice for ' + c.o.name"><option v-for="(x, i) in choiceOf(c.o).list" :key="i" :value="i">{{ x.label }}</option></select></p>
+    <p class="meta" v-if="c.o.types"><b>Damage type</b>
+      <select class="act-pick" :value="pickOf(c.o).type || c.o.types[0]" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in c.o.types" :key="t" :value="t">{{ t }}</option></select>
+      <label v-if="c.o.boost"><input type="checkbox" :checked="!!pickOf(c.o).boost" @change="setPick(c.o, { boost: $event.target.checked })"> Boosted (d{{ c.o.boost }}s)</label></p>
     <p class="meta" v-if="tempOf(c.o)"><b>Temporary HP</b> {{ tempOf(c.o) }}</p>
     <!-- a necromancer's thralls: what this does to them, and how many when that is yours to pick -->
     <p class="meta thrall-line" v-if="thrallView(c)"><b>Thralls</b> {{ thrallText(thrallView(c)) }}
@@ -1216,8 +1223,8 @@
     <div class="act-strikes" v-if="actView(c) && actView(c).strikes.length">
       <div class="act-row" v-for="s in actView(c).strikes" :key="s.i" :class="{ away: !s.inHand }">
         <span class="act-n" v-if="actView(c).strikes.length > 1">{{ s.i + 1 }}</span>
-        <select v-if="actView(c).weapons.length > 1 && (actView(c).activity.eachWeapon || s.i === 0)" class="act-pick" :value="s.weapon.id" @change="setActWeapon(c, s.i, $event.target.value)" :aria-label="'Weapon for Strike ' + (s.i + 1)">
-          <option v-for="w in actView(c).weapons" :key="w.o.id" :value="w.o.id">{{ w.o.name }}{{ w.inHand ? '' : ' (not in hand)' }}</option>
+        <select v-if="s.choices.length > 1 && (actView(c).activity.eachWeapon || actView(c).activity.seq || s.i === 0)" class="act-pick" :value="s.weapon.id" @change="setActWeapon(c, s.i, $event.target.value)" :aria-label="'Weapon for Strike ' + (s.i + 1)">
+          <option v-for="w in s.choices" :key="w.o.id" :value="w.o.id">{{ w.o.name }}{{ w.inHand ? '' : ' (not in hand)' }}</option>
         </select>
         <b v-else class="act-w">{{ s.weapon.name }}</b>
         <span class="act-bonus" :title="s.mods.filter(m => m.applied).map(m => m.label + ' ' + signed(m.value)).join(', ')">{{ signed(s.bonus) }}</span>
@@ -1304,13 +1311,13 @@
 <script src="../shared/src/damage-text.js?v=e6dba3b0"></script>
 <script src="../shared/src/combat.js?v=bedf207b"></script>
 <script src="../shared/src/reference.js?v=6d3125f3"></script>
-<script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
+<script src="../shared/src/strike-extras.js?v=28c37192"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=dd7fb3bb"></script>
-<script src="src/character.js?v=7be374e2"></script>
-<script src="src/options.js?v=7756b5c8"></script>
-<script src="src/abilities.js?v=c1885622"></script>
+<script src="../shared/src/effects.js?v=37354784"></script>
+<script src="src/character.js?v=82ec1b4e"></script>
+<script src="src/options.js?v=b7128e67"></script>
+<script src="src/abilities.js?v=dcf33e1a"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1318,6 +1325,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=f1eb1acf"></script>
+<script src="src/app.js?v=af24b463"></script>
 </body>
 </html>

@@ -540,6 +540,10 @@
     }
     // Versatile Performance: Performance does for these too.
     if (seen.has('versatile performance')) for (const o of options) if (o.core && ['demoralize', 'make an impression', 'impersonate'].includes(key(o.name))) o.alt = (o.alt || []).concat('performance');
+    if (seen.has('panache')) {
+      const brave = ['tumble through'].concat(...Object.keys(BRAVADO).filter((s) => seen.has(s)).map((s) => BRAVADO[s]));
+      for (const o of options) if (brave.includes(key(o.name)) && !o.traits.includes('bravado')) o.traits = o.traits.concat('bravado');
+    }
     // Aid is a reaction that needs an action on your turn first ("you must first prepare to help"): that action gets a
     // card of its own, so it can be planned and spent, and it opens the Aid reaction (options.js, aidReady).
     if (seen.has('aid')) {
@@ -577,7 +581,7 @@
     // Numbers that grow with level are formulas in the lists ("(ceil(@actor.level/2))d8"): on a card they are this
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
-    for (const o of options.concat(passives)) if (!o.spell && !o.strike) Object.assign(o, abilityFor(o, L, abilityVars(sheet, conv.level, skillRanksOf(build, sheet))));
+    for (const o of options.concat(passives)) if (!o.spell && !o.strike) Object.assign(o, abilityFor(o, L, Object.assign(abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), { guns: gunDice(options) })));
     for (const o of options.concat(passives)) Object.assign(o, handFor(o.name, L.raw));
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
@@ -592,6 +596,12 @@
    *   rider: what it adds to a Harm or Heal (options.js riders) */
   const RANK_NUMBER = { U: 0, T: 1, E: 2, M: 3, L: 4 };
   /** The numbers a formula can use: the level, the ability modifiers, and each skill's rank where it is known. */
+  /** The most weapon dice among a character's firearms and crossbows (Spinning Crush goes by its striking rune). */
+  function gunDice(options) {
+    return Math.max(1, ...options.filter((o) => o.strike && ['firearm', 'crossbow'].includes(o.strike.weaponGroup)).map((o) => Number((/^(\d+)d/.exec(((o.strike.damage || [])[0] || {}).formula || '') || [])[1]) || 1));
+  }
+  /* The actions a swashbuckler's style gives the bravado trait, besides Tumble Through. */
+  const BRAVADO = { battledancer: ['perform'], braggart: ['demoralize'], fencer: ['create a diversion', 'feint'], gymnast: ['grapple', 'reposition', 'shove', 'trip'], rascal: ['dirty trick'], wit: ['bon mot'] };
   function abilityVars(sheet, level, ranks) {
     const vars = Object.assign({ level }, sheet.abilityMods);
     for (const [skill, r] of Object.entries(ranks)) if (r in RANK_NUMBER) vars['rank.' + skill] = RANK_NUMBER[r];
@@ -616,7 +626,7 @@
   /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap, put... }. */
   function handFor(name, raw) {
     const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
-    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra']) if (e[k]) out[k] = e[k];
+    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache']) if (e[k]) out[k] = e[k];
     return out;
   }
   function abilityFor(o, L, vars) {
@@ -631,7 +641,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 16;
+  const BUILD = 17;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -848,6 +858,11 @@
     if (skill === 'perception') return ch.sheet.perception ? ch.sheet.perception.mod : 0;
     const v = ch.sheet.skills ? ch.sheet.skills[skill] : undefined;
     if (Number.isFinite(v)) return v;
+    // a thaumaturge's own lore, where the file doesn't list it: Charisma, and a rank that grows by itself
+    if (skill === 'esoteric lore') {
+      const lv = Number(ch.level) || 1;
+      return key(ch.className) === 'thaumaturge' ? ((ch.sheet.abilityMods || {}).cha || 0) + lv + (lv >= 15 ? 8 : lv >= 7 ? 6 : lv >= 3 ? 4 : 2) : null;
+    }
     const ab = SKILL_ABILITY[skill];
     return ab && ch.sheet.abilityMods ? ch.sheet.abilityMods[ab] || 0 : null;
   }

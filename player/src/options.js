@@ -16,6 +16,9 @@
     fascinated: { label: 'Fascinated', valued: false, tip: '-2 status to Perception and skill checks, and concentrate actions only on the fascinating thing.' },
     paralyzed: { label: 'Paralyzed', valued: false, adds: 'off-guard', tip: 'You can\'t act, except Recall Knowledge and actions that use only the mind.' },
     unconscious: { label: 'Unconscious', valued: false, adds: 'off-guard', tip: 'You can\'t act.' },
+    dazzled: { label: 'Dazzled', valued: false, tip: 'Everything is concealed from you, if sight is your only precise sense.' },
+    blinded: { label: 'Blinded', valued: false, tip: 'You can\'t see: all terrain is difficult, and everything is undetected or hidden to you.' },
+    deafened: { label: 'Deafened', valued: false, tip: 'You can\'t hear.' },
     petrified: { label: 'Petrified', valued: false, tip: 'You can\'t act.' },
     encumbered: { label: 'Encumbered', valued: false, tip: 'Clumsy 1 and -10 feet to your Speeds.' },
     invisible: { label: 'Invisible', valued: false, tip: 'Undetected by everyone, or hidden from those who Seek you.' }
@@ -250,9 +253,59 @@
   const fastOf = (o, ch, castRank) => (o && o.fast && ch ? worth(o.fast, amountVars(o, ch, null, castRank)) : 0);
   /** The conditions a card puts on your target with no save of its own to read them from: [{ text, list }], a button each. degree: of its check or
    * Strike, null when it isn't known. */
-  function putsOf(o, degree) {
-    return ((o && o.put) || []).filter((p) => p.when !== 'hit' || !degree || degree === 'success' || degree === 'criticalSuccess')
-      .map((p) => ({ label: p.label || '', list: [Object.assign({ add: p.add, value: p.value || 1 }, p.until ? { until: p.until, from: o.name } : {})] }));
+  const HITS = ['success', 'criticalSuccess'], PUT_ON = { success: ['success'], crit: ['criticalSuccess'], failure: ['failure'], critfail: ['criticalFailure'], near: HITS.concat('failure'), notcritfail: HITS.concat('failure') };
+  const PUT_WHEN = { success: 'on a success', crit: 'on a critical success', failure: 'on a failure', critfail: 'on a critical failure' };
+  /* ch: for a put a feat of theirs adds. Besides a condition a put can be a switch: state (panache) or extra (a strike extra). me: on you. */
+  function putsOf(o, degree, ch) {
+    return ((o && o.put) || []).filter((p) => (!p.has || has1(ch, C.key(p.has))) && (!degree || !(p.on || p.when === 'hit') || (p.on ? PUT_ON[p.on] : HITS).includes(degree)))
+      .map((p) => Object.assign({ label: [p.label, !degree && PUT_WHEN[p.on]].filter(Boolean).join(', '), list: p.add ? [Object.assign({ add: p.add, value: p.value || 1 }, p.until ? { until: p.until, from: o.name } : {})] : [] },
+        p.who === 'me' ? { me: true } : null, p.state ? { state: p.state, name: 'Panache' } : null, p.extra ? { extra: p.extra, name: p.text } : null, p.last ? { last: true } : null, p.on || p.when ? { result: true } : null));
+  }
+  /** Puts one of putsOf's on: a condition on you or your target, or a switch. { tracker, done: what to say }. */
+  function applyPut(tracker, p) {
+    if (p.state === 'panache') return { tracker: gainPanache(tracker, true), done: 'You have panache, until the end of your next turn.' };
+    if (p.extra) return { tracker: extraOn(tracker, p.extra), done: 'Switched on: ' + p.name + '.' };
+    if (p.me) { const r = applyConds(tracker.conditions, p.list, isMyTurn(tracker)); return { tracker: Object.assign({}, tracker, { conditions: r.conditions }), done: (r.applied.length ? r.applied.join(', ') : 'Already') + ' on you' }; }
+    const t = currentTarget(tracker);
+    if (!t || t.dead) return null;
+    const r = putOnTarget(tracker, t.id, p.list);
+    return { tracker: r.tracker, done: (r.applied.length ? r.applied.join(', ') : 'Already') + ' on ' + t.name };
+  }
+  function extraOn(tracker, id) { const s = SE.state(tracker.extras); return Object.assign({}, tracker, { extras: Object.assign({}, s, { on: s.on.filter((x) => x !== id).concat(id) }) }); }
+
+  /* ---------- Panache ----------
+   * states.panache, until the encounter ends or a finisher spends it. tracker.panacheEnds: the ends of your turns it has left, when it only
+   * lasts until the end of your next turn. */
+  function gainPanache(tracker, brief) {
+    const had = tracker.states && tracker.states.panache, tr = Object.assign({}, tracker, { states: Object.assign({}, tracker.states, { panache: true }) });
+    if (!brief) delete tr.panacheEnds; else if (!had) tr.panacheEnds = isMyTurn(tracker) ? 2 : 1;      // one that lasts already isn't shortened
+    return tr;
+  }
+  /** A bravado action's result: panache on a success, and on a failure until the end of your next turn. { tracker, text } or null. */
+  function bravado(o, ch, tracker, degree) {
+    if (!o || !(o.traits || []).includes('bravado') || !has1(ch, 'panache') || !degree || degree === 'criticalFailure') return null;
+    const brief = degree === 'failure';
+    return { tracker: gainPanache(tracker, brief), text: 'You have panache' + (brief ? ', until the end of your next turn.' : '.') };
+  }
+
+  /** What a dodge or a deflection gives against one attack, in numbers: "AC 27 against it", or ''. */
+  function guardText(o, ch, tracker) {
+    const g = o && o.guard;
+    if (!g || !ch) return '';
+    if (g.ally) return 'your ally\'s AC is ' + g.ally + ' higher against it';
+    const s = ch.sheet, who = whoOf(ch, tracker), at = (base, t, n) => statWith(base, t, who, shieldMods(ch, tracker, t).concat({ label: o.name, type: 'circumstance', value: n })).value;
+    if (g.ac) return 'AC ' + at(s.ac, R.acTarget(), g.ac) + ' against it';
+    return ['fortitude', 'reflex', 'will'].map((k) => k.charAt(0).toUpperCase() + k.slice(1) + ' +' + at(s.saves[k], R.saveTarget(k), g.saves)).join(', ') + ' for that save';
+  }
+  /** What a card can give, one or the other (a sip or a drain of the chalice): [{ name, temp } | { name, n }]. */
+  function givesOf(o, ch) {
+    return ((o && ch && o.gives) || []).filter((g) => !g.level || ch.level >= g.level).map((g) => { const n = worth(g.temp || g.heal, amountVars(o, ch)); return Object.assign({ name: g.label, text: n + (g.temp ? ' temporary HP.' : ' HP.') }, g.temp ? { temp: n } : { n }); });
+  }
+  /** A card with the damage type and the bigger dice picked on it (Fling Magic). pick: { type, boost }. */
+  function pickedCard(o, pick) {
+    if (!o || !o.types || !o.ability) return o;
+    const p = pick || {}, type = o.types.includes(p.type) ? p.type : o.types[0];
+    return Object.assign({}, o, { ability: Object.assign({}, o.ability, { damage: o.ability.damage.map((d) => Object.assign({}, d, { type, formula: p.boost && o.boost ? d.formula.replace(/d\d+/, 'd' + o.boost) : d.formula })) }) });
   }
 
   /* ---------- Arcane Cascade ----------
@@ -280,9 +333,15 @@
     return out;
   }
   /** What effects and Laughing Shadow add to your Speeds, in feet: { delta, mods } as statWith's. */
+  /** A swashbuckler's Speed with panache. Without it, Vivacious Speed's half may be in the sheet's Speed already, so it isn't added. */
+  function panacheSpeed(ch, tracker) {
+    if (!(tracker && tracker.states && tracker.states.panache)) return [];
+    if (has1(ch, 'vivacious speed')) return [{ label: 'Vivacious Speed', type: 'status', value: 10 + 5 * [7, 11, 15, 19].filter((l) => ch.level >= l).length }];
+    return has1(ch, 'stylish combatant') ? [{ label: 'Stylish Combatant', type: 'status', value: 5 }] : [];
+  }
   function speedBonus(ch, tracker) {
     const shadow = tracker && tracker.states && tracker.states.cascade && has1(ch, 'laughing shadow');
-    return statWith(0, { kind: 'speed', key: 'speed' }, { character: ch, conditions: [], effects: (tracker && tracker.effects) || [] }, shadow ? [{ label: 'Laughing Shadow', type: 'status', value: ch.unarmored ? 10 : 5 }] : []);
+    return statWith(0, { kind: 'speed', key: 'speed' }, { character: ch, conditions: [], effects: (tracker && tracker.effects) || [] }, (shadow ? [{ label: 'Laughing Shadow', type: 'status', value: ch.unarmored ? 10 : 5 }] : []).concat(panacheSpeed(ch, tracker)));
   }
 
   /* ---------- Spell Crash ----------
@@ -729,7 +788,7 @@
    * off-guard) is put on their conditions. */
   const DEGREES = ['criticalSuccess', 'success', 'failure', 'criticalFailure'];
   /** The shared skill action an option is, by name, or null. */
-  function skillAction(o) { const k = C.key(o && o.name); return (o && !o.strike && !o.spell && SA.ACTIONS.find((a) => C.key(a.name) === k)) || null; }
+  function skillAction(o) { const k = C.key(o && (o.as || o.name)); return (o && !o.strike && !o.spell && SA.ACTIONS.find((a) => C.key(a.name) === k)) || null; }
   /** What the roll is against, for the card: "the target's Fortitude DC". */
   function versusText(a) { return a.vs === 'recall' ? 'the Recall Knowledge DC the GM sets' : 'the target\'s ' + SA.vsLabel(a.vs) + ' DC'; }
   /** What a result does: { text, self: [what it changes for the player, in words], damage }. actor: the character's name. */
@@ -1129,7 +1188,7 @@
    */
   function healSpell(o, ch, opts) {
     const s = o && o.spell, p = opts || {}, key = o ? SP.nameKey(o.name) : '';
-    if (!s || s.save || vitalKind(o) || isSpellAttack(o) || !o.traits.includes('healing') || key === 'life siphon') return null;
+    if (!s || (s.save && key !== 'soothing mist') || vitalKind(o) || isSpellAttack(o) || !o.traits.includes('healing') || key === 'life siphon') return null;
     const rank = Number(p.castRank) || Number(s.castRank) || Number(s.rank) || 1, text = String(o.text || '');
     const entries = spellEntries(o, p.castRank);
     if (key === 'lay on hands') return { heal: String(6 * rank), many: false, self: true, only: false };
@@ -1482,17 +1541,24 @@
   function extrasOf(ch) { return SE.known(ch.sheet || {}, ch.companions || []).filter((x) => !x.kind && !x.d20 && x.group !== 'activity'); }
   /* Extras that come on by themselves against an off-guard target (and stay a switch otherwise): Sneak Attack. Its
    * weapons (agile, finesse, ranged) are still its own to pick. */
+  /* Always on, for the weapons they fit. */
+  const ALWAYS_EXTRAS = { 'slinger-gun': 'always on', 'slinger-bow': 'always on' };
   const OFF_GUARD_EXTRAS = { sneak: 'against an off-guard target' };
   /** The ids switched on: by hand (tracker.extras.on), by state, and Sneak Attack by an off-guard target. A finisher's
    * damage replaces Precise Strike's. */
   function extrasOn(ch, tracker) {
     const known = new Set(extrasOf(ch).map((x) => x.id)), states = tracker.states || {};
-    const on = SE.state(tracker.extras).on.filter((id) => known.has(id) && !AUTO_EXTRAS[id]);
+    const on = SE.state(tracker.extras).on.filter((id) => known.has(id) && !AUTO_EXTRAS[id] && !ALWAYS_EXTRAS[id]);
     // Laughing Shadow's bigger bonus takes the place of the stance's own: off-guard target, other hand free (or by hand, when flanking)
     const shadow = states.cascade && known.has('cascade-shadow') && (on.includes('cascade-shadow') || (targetOffGuard(tracker) && loadout(ch, heldOf(tracker, ch)).free > 0));
+    for (const id of Object.keys(ALWAYS_EXTRAS)) if (known.has(id)) on.push(id);
     for (const [id, a] of Object.entries(AUTO_EXTRAS)) if (known.has(id) && states[a.state] && !(id === 'precise' && on.includes('finisher')) && !(id === 'cascade' && shadow)) on.push(id);
     if (shadow && !on.includes('cascade-shadow')) on.push('cascade-shadow');
     if (targetOffGuard(tracker)) for (const id of Object.keys(OFF_GUARD_EXTRAS)) if (known.has(id) && !on.includes(id)) on.push(id);
+    // Sly Striker is for a target that isn't off-guard: on with one picked, and never beside Sneak Attack
+    if (on.includes('sneak')) return on.filter((id) => id !== 'sly');
+    const t = currentTarget(tracker);
+    if (known.has('sly') && t && !t.dead && !on.includes('sly')) on.push('sly');
     return on;
   }
   /**
@@ -1502,7 +1568,7 @@
    */
   function strikeView(o, ch, tracker, lo) {
     if (o.strike.pet) return { damage: (o.strike.damage || []).map((d) => Object.assign({}, d)), extras: [], spent: [] };   // a companion's: its own damage
-    const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, damage: strikeDamage(o, lo) };
+    const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, weaponGroup: o.strike.weaponGroup, damage: strikeDamage(o, lo) };
     const list = extrasOf(ch), byTrait = traitDamage(o, tracker, base.damage);
     const total = (damage) => { const r = damageWith(damage, damageStat(o), whoOf(ch, tracker)); return { damage: r.damage, mods: r.mods }; };
     if (!list.length) return Object.assign(total(base.damage.concat(byTrait.damage)), { extras: byTrait.extras, spent: byTrait.spent });
@@ -1513,7 +1579,7 @@
     if (tracker.cascadeType || tracker.cascadeUp > 0) st.damage = st.damage.map((d) => (/^Arcane Cascade/.test(d.label || '') ? Object.assign({}, d, { type: tracker.cascadeType || d.type, formula: tracker.cascadeUp > 0 ? plusFlat(d.formula, 2) : d.formula }) : d));
     const mine = new Set(list.map((x) => x.id));
     const og = targetOffGuard(tracker);
-    const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : og && OFF_GUARD_EXTRAS[x.id] ? { auto: OFF_GUARD_EXTRAS[x.id] } : null));
+    const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : ALWAYS_EXTRAS[x.id] ? { auto: ALWAYS_EXTRAS[x.id] } : og && OFF_GUARD_EXTRAS[x.id] ? { auto: OFF_GUARD_EXTRAS[x.id] } : null));
     return Object.assign(total(st.damage.concat(byTrait.damage)), { extras: extras.concat(byTrait.extras), spent: (st.spent || []).concat(byTrait.spent) });
   }
   /** Sweep: +1 circumstance to the attack when this weapon already attacked a different target this turn (both picked). */
@@ -1603,8 +1669,8 @@
   function isAttack(o) { return o.traits.includes('attack'); }
   /* "Make a Strike", "Make a melee Strike", "Make two Strikes": an action without the attack trait whose Strikes are
    * attacks, so they count toward the multiple attack penalty (Brutish Shove, Confident Finisher, Twin Takedown). */
-  const MAKES_STRIKES = /(?:^|[.!?\n]\s*)(?:You |Then )?(?:make|attempt) (a|an|one|two|three) (?:\w+[- ]){0,3}?Strikes?\b/i;
-  const COUNT_WORD = { a: 1, an: 1, one: 1, two: 2, three: 3 };
+  const MAKES_STRIKES = /(?:^|[.!?\n]\s*)(?:You |Then )?(?:make|attempt) (a|an|one|two|three|six) (?:\w+[- ]){0,3}?Strikes?\b/i;
+  const COUNT_WORD = { a: 1, an: 1, one: 1, two: 2, three: 3, six: 6 };
   /** How many attacks using an option adds to the turn's count: 1 for an attack, the Strikes an activity makes, else
    * 0. A reaction's Strike is on someone else's turn, so it adds none. */
   function attackCount(o) {
@@ -1642,8 +1708,8 @@
     const cf = confluxStrike(o);
     if (cf) return { count: cf.count, each: false, mapAdd: cf.count, samePenalty: false, secondPenalty: 0, melee: /\bmelee\b/i.test(cf.words), ranged: /\branged\b/i.test(cf.words), unarmed: false, twoHanded: /\bwith your two-handed weapon\b/i.test(o.text), eachWeapon: false,
       extraDice: 0, rollTwice: false, finisher: false, conflux: true, only: cf.only, hit: sentencesOf(o.text).filter((s) => /^(?:On a success|If the Strike hits)\b/i.test(s)), crit: sentencesOf(o.text).filter((s) => /^On a critical success\b/i.test(s)) };
-    if (!o || o.pet || o.strike || o.spell || o.skill || o.cost === 'reaction' || isAttack(o)) return null;
-    const text = o.text || '', carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
+    if (!o || o.pet || o.strike || o.spell || (o.skill && !o.makes) || o.cost === 'reaction' || isAttack(o)) return null;
+    const text = (o.makes ? o.makes + ' ' : '') + (o.text || ''), hand = o.strikeBy || {}, carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
     if (!m) return null;
     // Spellstrike: one Strike with a spell in it. A melee one, unless the hybrid study or the feat says otherwise.
     if (carries) return { count: 1, each: false, mapAdd: 2, samePenalty: false, secondPenalty: 0, melee: !carries.ranged, ranged: carries.ranged, unarmed: false, twoHanded: false, eachWeapon: false, extraDice: 0,
@@ -1655,10 +1721,11 @@
     const says = sentencesOf(text).filter((s) => !/^(?:Critical )?(?:Success|Failure)\b/.test(s));
     return {
       count: COUNT_WORD[m[1].toLowerCase()], each,
-      mapAdd: /\bcounts as two attacks\b/i.test(text) ? 2 : COUNT_WORD[m[1].toLowerCase()],
-      samePenalty: each || /\bdon't increase (?:your|the) (?:multiple attack )?penalty until\b|\bsame multiple attack penalty\b/i.test(text),
+      seq: o.seq || null,
+      mapAdd: hand.counts || (/\bcounts as two attacks\b/i.test(text)) ? hand.counts || 2 : COUNT_WORD[m[1].toLowerCase()],
+      samePenalty: each || !!hand.same || /\bdon't increase (?:your|the) (?:multiple attack )?penalty until\b|\bsame multiple attack penalty\b/i.test(text),
       secondPenalty: /\bdoesn't have the agile trait, it takes a [–-]2 penalty\b/i.test(text) ? 2 : 0,
-      melee: /\bmelee\b/i.test(m[0]) || twoHanded || /\bmelee weapons?\b/i.test(req),
+      melee: !o.seq && (/\bmelee\b/i.test(m[0]) || twoHanded || /\bmelee weapons?\b/i.test(req)),
       ranged: /\branged\b/i.test(m[0]),
       unarmed: /\bunarmed\b/i.test(m[0]),
       twoHanded,
@@ -1666,7 +1733,7 @@
       extraDice: /\bextra die of weapon damage\b/i.test(text) ? (level >= 18 && /\b18th\b/.test(text) ? 3 : level >= 10 && /\b10th\b/.test(text) ? 2 : 1) : 0,
       rollTwice: /\broll twice on the attack roll and use the higher\b/i.test(text),
       finisher: o.traits.includes('finisher'),
-      hit: says.filter((s) => /\b(?:if|when) (?:you|it|this Strike|the Strike|the attack|both|either) (?:hits?|deals? damage)\b/i.test(s) && !/\bextra die of weapon damage\b/i.test(s)),
+      hit: says.filter((s) => /\b(?:if|when) (?:you|it|this Strike|the Strike|the attack|both|either) (?:hits?|deals? damage)\b|\bIf you hit and damage\b/i.test(s) && !/\bextra die of weapon damage\b/i.test(s)),
       crit: says.filter((s) => CRIT_ONLY.test(s))
     };
   }
@@ -1759,6 +1826,15 @@
    * one for each Strike when it says "one with each"). Each Strike has its multiple attack penalty (the same for all with
    * samePenalty), conditions, the activity's extra dice, and a finisher's damage for a finisher. Null for no activity.
    */
+  /** "(1+1)d6" or "4+2*2" with its values in: the dice stay dice. */
+  function filled(formula, vars) { const m = /^(.*?)(d\d+)$/.exec(String(formula)); return m ? worth(m[1], vars) + m[2] : String(worth(formula, vars)); }
+  /** The list on a Strike activity's card (Cover Fire: does it duck?): { list, at, item } or null. */
+  function choiceOf(o, pick) {
+    if (!o || !o.choose) return null;
+    const at = Math.min(o.choose.length - 1, Math.max(0, Number(pick && pick.choice) || 0));
+    return { list: o.choose, at, item: o.choose[at] };
+  }
+  const PHYSICAL = ['bludgeoning', 'piercing', 'slashing'];
   function activityStrikes(o, ch, tracker, pick) {
     const a = strikeActivity(o, ch);
     if (!a) return null;
@@ -1773,21 +1849,37 @@
     if (a.finisher && extrasOf(ch).some((x) => x.id === 'finisher') && !SE.state(tracker.extras).on.includes('finisher')) tr = Object.assign({}, tracker, { extras: SE.toggle(ch.sheet, tracker.extras, 'finisher') });
     const ctx = contextOf(tracker, ch), base = tracker.turn.attacks || 0;
     const strikes = [];
+    const by = o.strikeBy || {}, chosenOne = (choiceOf(o, p) || {}).item || null;
     let effects = tracker.effects;     // a switched-on Guidance goes on the first Strike only
     for (let i = 0; i < n; i++) {
-      let w = chosen[a.eachWeapon ? i : 0];
+      const isRanged = (x) => x.o.strike.attackType === 'ranged', fits = a.seq ? weapons.filter((x) => isRanged(x) === (a.seq[i] === 'ranged')) : weapons;
+      let w = a.seq ? fits.find((x) => (p.weapons || [])[i] === x.o.id) || fits[0] : chosen[a.eachWeapon ? i : 0];
       // One with each weapon: the next one not used yet, in hand first (sorted so), else any.
       if (!w) w = a.eachWeapon ? weapons.find((x) => !strikes.some((s) => s.weapon.id === x.o.id) && !chosen.includes(x)) || pool[0] : pool[0];
-      const r = rollFor(w.o, Object.assign({}, ctx, { effects, turn: Object.assign({}, tracker.turn, { attacks: a.samePenalty ? base : base + i }) }));
+      // What the activity itself changes on this Strike: its bonus, the list's, and an off-guard target (as +2, since its AC is only lower for this).
+      const own = i >= (by.from || 0), og = own && by.og && !targetOffGuard(tracker), more = [];
+      if (own && by.attack) more.push({ label: by.label || o.name, type: by.attack < 0 ? 'untyped' : 'circumstance', value: by.attack });
+      if (chosenOne && chosenOne.attack) more.push({ label: chosenOne.label, type: chosenOne.attack < 0 ? 'untyped' : 'circumstance', value: chosenOne.attack });
+      if (og) more.push({ label: 'Target off-guard', type: 'untyped', value: 2 });
+      const r = rollFor(w.o, Object.assign({}, ctx, { more, effects, turn: Object.assign({}, tracker.turn, { attacks: a.samePenalty ? base : base + i }) }));
       const before = effects;
       effects = spent(effects, [strikeStat(w.o), damageStat(w.o)], whoOf(ch, tracker));
       const mods = r.mods.slice();
       let bonus = r.bonus;
       if (i > 0 && a.secondPenalty && !w.o.strike.agile) { bonus -= a.secondPenalty; mods.push({ label: 'Second Strike, not agile', value: -a.secondPenalty, applied: true }); }
-      const view = strikeView(w.o, ch, Object.assign({}, tr, { effects: before }), lo);
-      const damage = view.damage.map((d) => Object.assign({}, d));
+      let at = Object.assign({}, tr, { effects: before });
+      if (og && extrasOf(ch).some((x) => x.id === 'sneak')) at = extraOn(at, 'sneak');
+      const view = strikeView(w.o, ch, at, lo);
+      let damage = view.damage.map((d) => Object.assign({}, d));
+      if (by.plain) damage = damage.filter((d) => !['Precise Strike', 'Finisher'].includes(d.label));      // Lethal Finisher: the save's dice instead
+      const grip = lo.held.find((h) => h.id === w.o.id), vars = Object.assign(amountVars(o, ch), { dice: Number((/^(\d+)d/.exec((damage[0] || {}).formula || '') || [])[1]) || 1, twohands: grip && grip.hands === 2 ? 1 : 0 });
+      if (chosenOne && chosenOne.type) damage = damage.map((d) => (PHYSICAL.includes(damageType(d.type)) ? Object.assign({}, d, { type: chosenOne.type }) : d));
+      for (const x of [own && by.damage ? { damage: by.damage } : null, chosenOne]) {
+        const f = x && x.damage && damage[0] ? filled(x.damage, vars) : '0';
+        if (f !== '0') damage.push(Object.assign({ formula: f, type: x.type || damage[0].type, label: x.label || o.name }, x.persistent ? { persistent: true } : null));
+      }
       if (a.extraDice && damage[0]) damage[0].formula = damage[0].formula.replace(/^(\d+)(?=d)/, (x) => Number(x) + a.extraDice);
-      strikes.push({ i, weapon: w.o, inHand: w.inHand, bonus, mods, damage, damageMods: view.mods || [], agile: w.o.strike.agile });
+      strikes.push({ i, weapon: w.o, inHand: w.inHand, bonus, mods, damage, damageMods: view.mods || [], agile: w.o.strike.agile, choices: fits });
     }
     // A Spellstrike's spell: one with a spell attack is rolled with the Strike (and doubled by its critical hit).
     let spells = null, spell = null;
@@ -1865,8 +1957,10 @@
   function rollFor(o, ctx) {
     const at = rollStat(o, ctx);
     if (!at) return null;
-    const mods = [];
+    const mods = (ctx.more || []).slice();
     if (isAttack(o)) mods.push(...R.multipleAttackPenalty((ctx.turn.attacks || 0) + 1, o.strike ? o.strike.agile : false));
+    if (o.check && !o.strike) mods.push({ label: o.name, type: 'circumstance', value: o.check });
+    if (at.skill && (o.traits || []).includes('bravado') && has1(ctx.character, 'stylish combatant')) mods.push({ label: 'Stylish Combatant', type: 'circumstance', value: 1 });
     if (o.strike && sweeps(o, ctx.turn, ctx.targetId)) mods.push({ label: 'Sweep', type: 'circumstance', value: 1 });
     const res = statWith(at.base, at.target, ctx, mods);
     return { bonus: res.value, base: at.base, mods: res.mods, skill: at.skill };
@@ -2073,7 +2167,9 @@
     if (o.cost === 'reaction') turn.reactionUsed = true;
     turn.attacks += more && Number.isFinite(more.attacks) ? more.attacks : attackCount(o);   // more.attacks: Whirlwind Strike's targets
     if (o.traits.includes('flourish')) turn.flourish = true;
-    if (o.traits.includes('finisher')) tr.states.panache = false;
+    if (o.traits.includes('finisher')) { tr.states.panache = false; delete tr.panacheEnds; }
+    if (o.on) tr.extras = extraOn(tr, o.on).extras;
+    if (o.panache) Object.assign(tr, gainPanache(tr, true));
     if (frequencyOf(o.frequency)) tr.uses[o.id] = (tr.uses[o.id] || 0) + 1;
     turn.used.push(o.id);
     if (Array.isArray(turn.spent)) turn.spent.push(typeof n === 'number' ? n : 0);
@@ -2308,6 +2404,7 @@
     notes.push(...t.notes, ...ef.notes);
     tickTargets(tr, 'end', notes);
     if (tr.cascadeUp > 0) tr.cascadeUp--;
+    if (tr.panacheEnds > 0 && --tr.panacheEnds === 0) { delete tr.panacheEnds; if (tr.states && tr.states.panache) { tr.states = Object.assign({}, tr.states, { panache: false }); notes.push('Panache is gone.'); } }
     const fr = val(tr.conditions, 'frightened');
     // frightDone: the GM lowered it already, as this turn ended in the GM Aid
     if (fr > 0 && !tr.turn.frightDone) { tr.conditions = setConditionValue(tr.conditions, 'frightened', fr - 1); notes.push(fr > 1 ? 'Frightened down to ' + (fr - 1) + '.' : 'Frightened is gone.'); }
@@ -2330,6 +2427,7 @@
     tr.turn = freshTurn();
     tr.extras = supportOff(tr.extras);
     tr.round = 1;
+    delete tr.panacheEnds;
     tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false, spellstrikeSpent: false, cascade: false });
     delete tr.cascadeType; delete tr.cascadeUp; delete tr.fast;
     tr.uses = resetUses(tr.uses, character, 'encounter');
@@ -2530,7 +2628,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

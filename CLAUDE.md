@@ -56,7 +56,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   the formulas out (`SP.fillIn`) into `o.ability` = { damage, save, against } | { heal, to? } and `o.rider` (BUILD 13).
   options.js: `spellEntries` and `saveResults` take `o.ability` as they take `o.spell`; `saveDc` (null when the file doesn't tell);
   `abilityHeal` (as healSpell); `riders(ch, vitalCast)`. App: `putSave`, `abilityRoll`, `e.riders` drawn by the `rider-rows` component (each
-  rider is its own entry for `heal-btns`). Next part: the table's other classes.
+  rider is its own entry for `heal-btns`).
 - Ability framework, part 3: Spellstrike (options.js). `carriesSpell(o)` = { ranged, slots, hurts } or null: one Strike with one spell.
   `strikeActivity` then has `spell`, and `activityStrikes` returns `spells` / `spell` (`carriedSpells`; the pick is `activityPick[id].spell` and
   `.spellRank`). An attack spell's entries join the Strike's damage; a save spell is an entry of its own (`castInStrike`, `e.withStrike`
@@ -79,6 +79,17 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `crashUse(o, ch, spells, pick)`: Spell Crash, whose `o` has the damage worked out. `activityPick[id]` holds the picks ({ spell, type }).
   - Compositions: `turn.composition`, `turn.harmonize`, `turn.encore` (from `performed`, which also refunds the Focus Point; the app's
     `performResult`, run again by a hero point), `encoreFor` / `encored`, `extendAnthem`. LIST entries with `composition`; `allies`: never for the caster; `give`: the version allies get.
+- Ability framework, part 6: Fighter, Gunslinger, Ranger, Rogue, Swashbuckler, Thaumaturge (options.js; tests in martials.test.js). BUILD 17. The entries
+  by hand (`_about` lists every key; character.js `handFor` copies them to the card, so **a new key goes in its list too**):
+  - `strikeBy`, `seq`, `makes`, `choose`: read by strikeActivity / activityStrikes (`choiceOf`, `activityPick[id].choice`; each strike has its own `choices` of
+    weapon). rollFor takes extra modifiers in `ctx.more`.
+  - `put`: `putsOf(o, degree, ch)`, put on by `applyPut` (a condition on the target or on you, `state` panache, a strike `extra`). App: `addPuts(e, o, degree,
+    'result' | 'main', last)`; attackResult narrows them once hit or miss is known.
+  - A card's own check: `e.cardId`, `cardResult` (its result line, puts, `fx`, `bravado`), run by the result buttons (`pickResult`) and a hero point.
+    `as` makes skillAction treat it as that action.
+  - Panache: `gainPanache(tracker, brief)`, `tracker.panacheEnds`; character.js gives the style's actions the bravado trait (BRAVADO).
+  - `guardText`, `givesOf`, `pickedCard` (types, boost). ALWAYS_EXTRAS: extras always on. strike-extras.js reads `st.weaponGroup`.
+  - Dazzled, blinded and deafened are in EXTRA_CONDITIONS (the GM Aid doesn't know them).
 - Conditions from a save: `saveConditions(o, degree, castRank)` reads them from the result's line (`putOnTarget`; app `saveCondsOf`,
   `putSaveConds`), for every save spell and ability. Persistent damage can't go to the GM Aid: its damage message has none.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps

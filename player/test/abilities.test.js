@@ -53,7 +53,7 @@ test('gaps: basic actions are never marked, and a demo character\'s Strikes neit
 
 privateTest('gaps: a real fighter\'s cards', () => {
   const ch = character('yaratza');
-  assert.deepEqual(kinds(A.gaps(opt(ch, 'Brutish Shove'), ch)), ['condition']);
+  assert.deepEqual(kinds(A.gaps(opt(ch, 'Brutish Shove'), ch)), []);
 });
 
 test('coverage: every class, adding up, with its actions and spells', () => {
