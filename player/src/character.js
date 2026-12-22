@@ -360,6 +360,16 @@
     return out;
   }
 
+  /* A thrall's Strike (thralls.js) as a card's strike: nothing to hold, no weapon group or runes. */
+  function thrallStrike(st) {
+    return { id: st.id, bonus: st.bonus, damage: st.damage, attackType: 'melee', agile: false, hands: { hold: 0, strike: 0, twoHand: null }, weaponGroup: null, potency: 0, grievous: false, thrall: true };
+  }
+  /* Harming Hands and Healing Hands: Harm or Heal rolls d10s instead of d8s. seen: the names of everything the character has. */
+  const HANDS_FEAT = { harm: 'harming hands', heal: 'healing hands' };
+  function biggerDice(name, seen, base) {
+    if (!HANDS_FEAT[name] || !seen.has(HANDS_FEAT[name])) return base;
+    return JSON.parse(JSON.stringify(base), (k, v) => (typeof v === 'string' ? v.replace(/^(\d+)d8$/, '$1d10') : v));
+  }
   /**
    * The class rules from class-extras.json (rules Foundry has no feature for) up to the character's level: a passive card
    * each, and for the necromancer's thralls (thralls.js) the thrall's Strike as well, rolled with the spell attack.
@@ -379,7 +389,7 @@
         if (st) add({ id: 'thrall:strike', name: 'Thrall Strike', cost: 1, traits: ['attack', 'concentrate', 'necromancer'], trigger: '', requirements: 'A thrall within 30 feet.', frequency: '',
           text: 'Command a Thrall: one thrall within 30 feet makes a melee Strike against a creature in its reach, with your spell attack modifier. It counts toward your multiple attack penalty.',
           source: 'Command a Thrall', group: 'strike', skill: null, trainedOnly: false,
-          strike: { id: 'thrall', bonus: st.bonus, damage: st.damage, attackType: 'melee', agile: false, hands: { hold: 0, strike: 0, twoHand: null }, weaponGroup: null, potency: 0, grievous: false, thrall: true } });
+          strike: thrallStrike(st) });
       } else if (x.text) add({ id: 'feature:' + slug(x.name), name: x.name, cost: null, traits: [], trigger: '', requirements: '', frequency: '', text: x.text, source: 'Class feature', group: 'passive', skill: null, trainedOnly: false });
     }
   }
@@ -484,7 +494,7 @@
         // Heightening counts up from the spell's own rank. sp.rank is the slot it is prepared in ("Harm (H+2)" in a rank
         // 3 slot), with the dice still those of the lowest rank.
         const rec = L.lookupSpell ? L.lookupSpell(sp.name) : null;
-        const base = { rank: (rec && rec.rank) || sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
+        const base = biggerDice(SP.nameKey(sp.name), seen, { rank: (rec && rec.rank) || sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null });
         const k = 'spell:' + key(c.name) + ':' + key(sp.name);
         if (seen.has(k)) continue;
         seen.add(k);
@@ -497,6 +507,13 @@
             base } });
       }
     });
+    // Thrall Charge is a cantrip whose damage is a thrall's Strike: thralls.js has its dice and attack. destroy: what
+    // destroying the thrall adds (a switch on the card, options.js traitDamage).
+    const charge = options.find((o) => o.spell && SP.nameKey(o.name) === 'thrall charge'), cs = charge && TH && TH.strikes(sheet).find((x) => x.id === 'thrall-charge');
+    if (cs) {
+      charge.traits = ['attack'].concat(charge.traits);
+      charge.strike = Object.assign(thrallStrike(cs), { destroy: cs.destroyBonus });
+    }
 
     const core = libs.core || {};
     for (const [name, info] of Object.entries(core)) {
@@ -547,7 +564,7 @@
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 9;
+  const BUILD = 10;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };

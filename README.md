@@ -548,6 +548,12 @@ Each spell card says what it draws on:
 - A spontaneous caster's card has a rank picker for casting in a higher slot. Its damage shows heightened for that rank.
   When a rank's slots run out but higher ones are left, the card turns amber: a higher slot works only for a signature
   spell, which Pathbuilder's export doesn't say.
+- **Harm and Heal** have a pair of buttons on the card: heal or harm, and who each is for. The card lists what one, two
+  and three actions do (two actions add 8 HP a rank to healing, never to damage). Healing gets a **Roll healing** button
+  in the rolls, then **Heal me** if it was for you. Three actions roll once for the whole area: damage for one kind of
+  creature and healing for the other. Invert Harm, Overwhelming Harm, Harming Hands and Healing Hands are counted.
+- **Thrall Charge** rolls the thrall's Strike with its extra dice. **Destroy the thrall** on the card adds the spell's
+  rank to the damage, for that one Strike.
 - **New day** brings every slot, Focus Point and daily spell back. **End encounter** doesn't.
 
 **Turn buttons.**
@@ -696,7 +702,6 @@ To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run im
   - Signature spells, marked by hand.
   - Staff charges (staff spells now count as once a day each).
   - Prepared casters swapping what they prepared.
-  - Heal and Harm's 1-, 2- and 3-action versions on the card (the shared `spell-use.js` `version` has them).
 - Hands, still to come: Quick Draw (draw and Strike in one action), reloading crossbows and firearms, and items other
   than weapons and shields (a staff, a wand, a healer's toolkit).
 - Strike extras, still to come:

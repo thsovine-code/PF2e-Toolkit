@@ -661,7 +661,8 @@
     const dice = (o.strike.damage || []).reduce((n, d) => n + (d.precision || d.persistent ? 0 : Number((/^(\d+)d/.exec(d.formula || '') || [])[1]) || 0), 0);
     return { group: g, text: CRIT_SPEC[g]({ dc: ch && ch.classDc, dice, potency: o.strike.potency || 0 }), when: always ? [{ from: 'Grievous rune', text: 'The rune gives this weapon its critical specialization effect.' }].concat(when) : when, always };
   }
-  const isSpellAttack = (o) => !!(o && o.spell && o.traits.includes('attack'));
+  // (Thrall Charge is a spell too, but what it rolls is a thrall's Strike: o.strike.)
+  const isSpellAttack = (o) => !!(o && o.spell && !o.strike && o.traits.includes('attack'));
   /** What an attack's result does: { degree, label, text, hit, crit }, and on a critical hit with a Strike, spec: its
    *  critical specialization (critSpec) when ch is given and has it. */
   function attackOutcome(o, degree, ch) {
@@ -689,6 +690,36 @@
     if (!s) return [];
     return castRank && s.base && Number(castRank) !== Number(s.rank) ? SP.damageAt(s.base, castRank) : (s.damage || []);
   }
+  /* ---------- Harm and Heal ----------
+   * Each heals one kind of creature and harms the other: Heal the living and the undead, Harm the other way round. The
+   * player picks which on the card. The number of actions sets the range, and two actions add 8 HP a rank to healing
+   * (never to damage). With three, everything in the area is healed or harmed at once by the one roll. */
+  const VITAL_RANGE = { 1: 'touch', 2: '30 feet' };
+  /** 'heal' or 'harm' for those spells' cards ("Harm (H+2)" too), else null. */
+  function vitalKind(o) { const k = o && o.spell && o.costs ? SP.nameKey(o.name) : ''; return k === 'heal' || k === 'harm' ? k : null; }
+  const isUndead = (ch) => ((ch.sheet && ch.sheet.traits) || []).some((t) => C.key(t) === 'undead')
+    || ['void healing', 'negative healing', 'basic undead benefits', 'dhampir'].some((n) => has1(ch, n));
+  /**
+   * Harm or Heal as cast: { kind, mode, actions, rank, where, heals, harms, heal, self }, or null for another card.
+   * opts: { mode: 'heal' | 'harm' (else what the spell is named for), actions, castRank }.
+   * heals / harms: who. heal: the healing's formula, null when it only harms. self: whether it would heal this character.
+   */
+  function vitalCast(o, ch, opts) {
+    const kind = vitalKind(o);
+    if (!kind) return null;
+    const p = opts || {}, actions = o.costs.includes(p.actions) ? p.actions : o.costs[0];
+    const rank = Number(p.castRank) || Number(o.spell.castRank) || Number(o.spell.rank) || 1;
+    const both = actions === 3, mode = p.mode === 'heal' || p.mode === 'harm' ? p.mode : kind;
+    // the shared rules give the added healing under Heal only; Harm heals by the same numbers
+    const v = SU.version(null, { name: 'Heal', time: o.spell.time, castRank: rank }, actions), invert = kind === 'harm' && has1(ch, 'invert harm');
+    const dice = spellEntries(o, p.castRank).map((d) => d.formula).join('+'), plus = v.plus || 0;
+    const area = both ? (kind === 'harm' && has1(ch, 'overwhelming harm') ? '30- or 60-foot emanation' : v.area) : '';
+    return { kind, mode, actions, rank, both, where: area || VITAL_RANGE[actions] || '',
+      heals: kind === 'heal' ? 'living' : invert ? 'undead or living' : 'undead', harms: kind === 'heal' ? 'undead' : 'living',
+      heal: both || mode === 'heal' ? dice + (plus ? '+' + plus : '') : null,
+      self: isUndead(ch) ? kind === 'harm' : kind === 'heal' || invert };
+  }
+
   /** What each of the target's save results does: { basic, statistic, dc, onSuccess, results: [{ degree, label, text, share }] }
    *  share: the part of the damage taken (0, 0.5, 1, 2); null when the spell deals none. Null when the spell has no save. */
   function saveResults(o) {
@@ -1030,7 +1061,7 @@
     if (o.strike.pet) return { damage: (o.strike.damage || []).map((d) => Object.assign({}, d)), extras: [], spent: [] };   // a companion's: its own damage
     const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, damage: strikeDamage(o, lo) };
     const list = extrasOf(ch), byTrait = traitDamage(o, tracker, base.damage);
-    if (!list.length) return { damage: base.damage.concat(byTrait.damage), extras: byTrait.extras, spent: [] };
+    if (!list.length) return { damage: base.damage.concat(byTrait.damage), extras: byTrait.extras, spent: byTrait.spent };
     // Players often type Sneak Attack into a weapon's extra damage in Pathbuilder ("2d6 precision"). With a switch for
     // precision damage, that always-on copy goes, or it would be counted twice.
     if (list.some((x) => x.precision)) base.damage = base.damage.filter((d, i) => i === 0 || !(d.precision || /^precision$/i.test(d.type || '')));
@@ -1038,7 +1069,7 @@
     const mine = new Set(list.map((x) => x.id));
     const og = targetOffGuard(tracker);
     const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : og && OFF_GUARD_EXTRAS[x.id] ? { auto: OFF_GUARD_EXTRAS[x.id] } : null));
-    return { damage: st.damage.concat(byTrait.damage), extras: extras.concat(byTrait.extras), spent: st.spent || [] };
+    return { damage: st.damage.concat(byTrait.damage), extras: extras.concat(byTrait.extras), spent: (st.spent || []).concat(byTrait.spent) };
   }
   /** Sweep: +1 circumstance to the attack when this weapon already attacked a different target this turn (both picked). */
   function sweeps(o, turn, targetId) {
@@ -1049,14 +1080,23 @@
     const t = currentTarget(tracker);
     return !!t && ((t.conditions || []).some((c) => c.key === 'off-guard') || !!(t.live && (t.gmConditions || []).some((c) => c.key === 'off-guard')));
   }
+  const DESTROY = 'thrall-destroy';
   /** Damage a weapon's traits add that the app can tell for itself: { damage, extras }.
    *  - Backstabber: 1 precision damage against an off-guard creature (2 with a +3 weapon). On by itself when the picked
    *    target is off-guard; a switch on the card otherwise (no target picked, or flanking the app doesn't know about).
    *  - Forceful: 1 more damage per weapon die on your second attack of the turn, 2 per die on the third and later.
-   *  - Twin: 1 more damage per weapon die when you attacked with a different weapon of the same type this turn. */
+   *  - Twin: 1 more damage per weapon die when you attacked with a different weapon of the same type this turn.
+   *  - Thrall Charge's switch for destroying the thrall (not a trait, but worked out the same way).
+   *  spent: the switches used up by this Strike. */
   function traitDamage(o, tracker, damage) {
-    const out = { damage: [], extras: [] }, traits = o.traits || [], first = damage[0];
+    const out = { damage: [], extras: [], spent: [] }, traits = o.traits || [], first = damage[0];
     if (!first) return out;
+    // Thrall Charge: destroying the thrall adds the spell's rank. For that one Strike, so the switch goes off after it.
+    if (o.strike.destroy) {
+      const on = SE.state(tracker.extras).on.includes(DESTROY);
+      out.extras.push({ id: DESTROY, label: 'Destroy the thrall +' + o.strike.destroy, on, tip: 'The thrall is destroyed as part of this Strike: a +' + o.strike.destroy + ' status bonus to its damage.' });
+      if (on) { out.damage.push({ formula: String(o.strike.destroy), type: first.type, label: 'Thrall destroyed' }); out.spent.push({ id: DESTROY, until: 'attack' }); }
+    }
     if (traits.includes('backstabber')) {
       const og = targetOffGuard(tracker);
       const byHand = SE.state(tracker.extras).on.includes('backstabber'), n = (o.strike.potency || 0) >= 3 ? 2 : 1;
@@ -1674,7 +1714,7 @@
   ];
   function kindOf(o) {
     if (o.core) return 'standard';
-    if (o.strike || o.source === 'Item') return 'gear';
+    if ((o.strike && !o.strike.thrall) || o.source === 'Item') return 'gear';
     return 'class';
   }
 
@@ -1863,7 +1903,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, vitalKind, vitalCast, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage };

@@ -279,6 +279,7 @@
         condPick: '',
         castRank: {},          // { spell option id: the slot rank picked on its card }
         skillPick: {},         // { option id: the skill picked on its card (Aid, Escape) }
+        spellMode: {},         // { Harm or Heal's option id: 'heal' | 'harm', picked on its card }
         healPick: {},          // { healing check's option id: the DC picked on its card (Treat Wounds, Battle Medicine) }
         activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
         targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
@@ -935,10 +936,31 @@
         return { stat, text: this.cap(stat) + dc + (sv.basic ? ' · basic' : ''),
           tip: 'The target rolls a ' + (sv.basic ? 'basic ' : '') + this.cap(stat) + ' save' + (dc ? ' against' + dc : '') + (sv.basic ? ': full damage on a failure, half on a success, double on a critical failure, none on a critical success.' : '.') };
       },
-      spellDamage(o) {
+      /** Harm or Heal: whether its card heals or harms: its This turn step's own pick, else the card's. */
+      vitalMode(o, step) { return (step && step.mode) || this.spellMode[o.id] || O.vitalKind(o); },
+      setVitalMode(o, step, mode) {
+        if (step) this.planWith((p) => p.map((x) => (x.key === step.key ? Object.assign({}, x, { mode }) : x)));
+        else this.spellMode = Object.assign({}, this.spellMode, { [o.id]: mode });
+      },
+      /** Its two choices, with who each is for; null for other cards. */
+      vitalModes(o) {
+        const v = O.vitalCast(o, this.character);
+        return v && [{ key: 'heal', label: 'Heal ' + v.heals }, { key: 'harm', label: 'Harm ' + v.harms }].sort((a, b) => (b.key === v.kind ? 1 : 0) - (a.key === v.kind ? 1 : 0));
+      },
+      /** What it does with each number of actions: [{ n, where, text }]. */
+      vitalRows(o, step) {
+        const mode = this.vitalMode(o, step), dmg = this.spellDamage(o, { mode: 'harm' });
+        return o.costs.map((n) => {
+          const v = O.vitalCast(o, this.character, { mode, actions: n, castRank: this.castRank[o.id] });
+          return { n, where: v.where, text: v.both ? dmg + ' to ' + v.harms + ', and heals ' + v.heals + ' as much' : v.heal ? 'heals ' + v.heal : dmg };
+        });
+      },
+      vitalTip(o, step, n) { const r = O.vitalKind(o) && this.vitalRows(o, step).find((x) => x.n === n); return r ? ': ' + r.where + ', ' + r.text : ''; },
+      spellDamage(o, step) {
         const at = this.castRank[o.id];
         let d = o.spell && Array.isArray(o.spell.damage) ? o.spell.damage : [];
         if (at && o.spell.base && at !== Number(o.spell.rank)) d = SP.damageAt(o.spell.base, at);    // heightened in a higher slot
+        if (O.vitalKind(o) && this.vitalMode(o, step) === 'heal') return d.map((x) => Dice.merge(x.formula)).join(' + ') + ' healing';
         return d.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
       },
       /** "Rank 1 slots 2/3", "Focus Points 0/1", "Once a day: cast" for a spell card. */
@@ -1307,8 +1329,9 @@
           if (this.tracker.turn.ended && !this.turn.state && card.o.cost !== 'reaction') { this.startIfEnded(card.o); card = this.cardsNow.find((x) => x.o.id === card.o.id) || card; }
         }
         const now = this.cardsNow.find((x) => x.o.id === card.o.id) || card;
-        if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key })); return; }
-        if (this.plansIt(card.o)) { this.addStep({ id: card.o.id, actions }, card.o.name); return; }
+        if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key, mode: step.mode })); return; }
+        // Harm or Heal keeps whether it heals or harms on its step, so picking the other for the next one leaves it alone.
+        if (this.plansIt(card.o)) { this.addStep(Object.assign({ id: card.o.id, actions }, O.vitalKind(card.o) ? { mode: this.vitalMode(card.o) } : null), card.o.name); return; }
         this.use(now, actions, opts);
       },
       planWith(fn) { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.plan = fn(tr.plan || []); this.setTracker(tr); },
@@ -1678,7 +1701,14 @@
         if (!roll) {
           const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent, planKey: (opts && opts.planKey) || null });
           // A save spell: what each of the target's results does, and its damage to roll once for every target.
-          const save = O.saveResults(o);
+          // Harm and Heal: healing one creature has no save, only the healing to roll; in an area the one roll does both.
+          const vital = O.vitalCast(o, this.character, { mode: this.vitalMode(o, opts), actions, castRank });
+          if (vital) {
+            e.canHealMe = vital.self;
+            if (vital.both) e.alsoHeals = this.cap(vital.heals) + ' creatures in the ' + vital.where + ' regain the amount rolled, with no save.';
+            else if (vital.heal) e.outcome = { label: 'Healing', cls: 'success', text: 'One willing creature (' + vital.heals + '), ' + (vital.where === 'touch' ? 'by touch' : 'within ' + vital.where) + ', regains ' + vital.heal + ' HP.', applied: [], heal: { formula: vital.heal } };
+          }
+          const save = vital && vital.heal && !vital.both ? null : O.saveResults(o);
           if (save) {
             const damage = O.spellEntries(o, castRank);
             Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
@@ -1788,6 +1818,7 @@
       healResult(e, degree) {
         if (!e.heal || !degree) return;
         const out = O.healOutcome(e.heal, e.heal.tier, degree);
+        e.canHealMe = true;
         e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), heal: out.heal, damage: out.damage };
       },
       /** A healing check's healing, rolled (with Dice+ when it is on, so the table sees it) and landing in the roll
@@ -1800,6 +1831,15 @@
           this.addLog({ title: e.title + ' healing', sub: h.formula + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, healing: true, src: e.id });
           return r;
         });
+      },
+      /** Healing you rolled, on yourself. It is one creature's healing, so once from an entry. */
+      healMe(e, n) {
+        if (e.healedMe || !(n > 0)) return;
+        const typed = this.hpInput;
+        this.hpInput = String(n);
+        this.applyHp('heal');
+        this.hpInput = typed;
+        e.healedMe = true;
       },
       rollOutcomeDamage(e) {
         const d = e.outcome.damage;
@@ -2712,7 +2752,7 @@
   /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
    * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
    * the step. */
-  const ROOT_DATA = ['open', 'castRank', 'skillPick', 'healPick', 'prefs', 'activityPick'];
+  const ROOT_DATA = ['open', 'castRank', 'spellMode', 'skillPick', 'healPick', 'prefs', 'activityPick'];
   const forwarded = { computed: {}, methods: {} };
   for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
   for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };

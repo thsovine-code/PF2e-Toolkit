@@ -66,6 +66,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   A spell card's `spell.base.rank` is the spell's own lowest rank (from the spell list), since `sp.rank` on the sheet is the slot it is
   prepared in; heightening counts up from it. `classSpells` (character.js, PDFs only) runs the shared `pcSpells`: class
   spells a PDF only names among the actions (Necrotic Bomb, Force Fang) become focus spells. BUILD 9.
+- Harm and Heal: `O.vitalKind(o)`, `O.vitalCast(o, ch, { mode, actions, castRank })` (action rules from the shared
+  `SU.version`; Invert Harm, Overwhelming Harm). App: `spellMode` (ROOT_DATA), `vitalMode(o, step)`; a This turn step keeps
+  its own `mode`. `useNow` gives a heal an `outcome.heal`, a three-action cast `e.alsoHeals`; `healMe` (`e.canHealMe`).
+  Harming / Healing Hands change the dice as the card is built (`biggerDice`).
+- Thrall Charge is a spell card with a `strike` (`thrall: true`, `destroy`: the bonus of its switch, extras id
+  `thrall-destroy`, in `traitDamage`), so `isSpellAttack` leaves it out. BUILD 10.
 - The card is a component now: `<template id="option-card">` in index.html (outside `#app`), registered in app.js.
   It forwards every root method and computed value, plus the data in `ROOT_DATA`, under the same names, so its
   template reads like the root's. Add new data the card reads to `ROOT_DATA`. The component's own `planning` (this

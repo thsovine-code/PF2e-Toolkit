@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=91863362">
+<link rel="stylesheet" href="src/styles.css?v=07d6088b">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -411,6 +411,7 @@
               <div class="quiet" v-if="e.outcome.notApplied">Roll only: nothing was put on you.</div>
               <button class="mini-btn primary" v-if="e.outcome.heal && e.healed === undefined" @click="rollHealing(e)">Roll healing {{ e.outcome.heal.formula }}</button>
               <span class="quiet" v-else-if="e.outcome.heal">Healed {{ e.healed }} HP</span>
+              <button class="mini-btn" v-if="e.outcome.heal && e.canHealMe && e.healed > 0 && !e.healedMe" @click="healMe(e, e.healed)" title="It was for you: your HP goes up by this much">Heal me {{ e.healed }}</button>
               <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}{{ e.heal ? ' (to the patient)' : '' }}</button>
             </div>
             <div class="lb pick" v-else-if="e.skillAction && !e.degree">
@@ -451,6 +452,9 @@
               <div class="lb" v-if="e.rollable">
                 <button class="mini-btn" :class="{ primary: !e.rolled }" @click="rollSaveDamage(e)">{{ e.rolled ? 'Roll again' : 'Roll damage' }}</button>
                 <span class="quiet" v-if="e.rolled">{{ e.rolled.total }} rolled: {{ e.rolled.text }}</span>
+              </div>
+              <div class="also-heals" v-if="e.alsoHeals">{{ e.alsoHeals }}<template v-if="e.rolled">{{ ' ' }}<b>{{ e.rolled.total }} HP</b></template>
+                <button class="mini-btn" v-if="e.rolled && e.canHealMe && !e.healedMe" @click="healMe(e, e.rolled.total)" title="You are in the area: your HP goes up by this much">Heal me {{ e.rolled.total }}</button>
               </div>
             </div>
           </li>
@@ -900,7 +904,11 @@
       <span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span>
       <span class="save-badge" v-if="saveBadge(c.o)" :class="'sv-' + saveBadge(c.o).stat" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</span>
       <span class="sr-meta">{{ spellLine(c.o) }}</span>
-      <b class="sr-dmg" v-if="spellDamage(c.o)">{{ spellDamage(c.o) }}</b>
+      <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
+        <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
+      </span>
+      <b class="sr-dmg" v-if="c.o.strike">{{ damageText(c.o, c.view) }}</b>
+      <b class="sr-dmg" v-else-if="spellDamage(c.o)">{{ spellDamage(c.o) }}</b>
       <span class="sr-count" v-if="c.view.spell" :class="{ out: c.view.spell.left <= 0 }" :title="spellCount(c.view)">{{ c.view.spell.left }}/{{ c.view.spell.max }}</span>
       <select v-if="castRanks(c.o).length" class="rank-pick" :value="castRank[c.o.id] || c.o.spell.rank" @change="setCastRank(c.o, $event.target.value)" title="Cast it in a higher slot">
         <option v-for="r in castRanks(c.o)" :key="r" :value="r">{{ 'R' + r }}</option>
@@ -908,7 +916,7 @@
       <span class="status" v-if="c.view.status !== 'ready'" :title="c.view.reasons.concat(c.view.checks).join(' ')">{{ statusLabel(c.view.status) }}</span>
       <span class="sr-actions">
         <template v-if="c.o.costs">
-          <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
+          <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
         </template>
         <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle('Cast it and roll the spell attack')">{{ planning ? 'Plan' : 'Cast' }} {{ signed(c.view.roll.bonus) }}</button>
         <button v-else class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle('Cast it')">{{ planning ? 'Plan' : 'Cast' }}</button>
@@ -929,10 +937,13 @@
         <button class="cl-name" @click="expand(c.o.id)"><span class="paw-wrap" v-if="c.o.group === 'companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}</button><span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span><template v-if="cardSummary(c)"><span class="cl-sep" aria-hidden="true">|</span><span class="cl-sum">{{ cardSummary(c) }}</span></template>
         <span class="cl-traits" v-if="prefs.traits && c.o.traits.length">({{ c.o.traits.map(t => t.replace(/-/g, ' ')).join(', ') }})</span>
       </span>
+      <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
+        <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
+      </span>
       <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
       <span class="cl-actions" v-if="c.o.group !== 'passive'">
         <template v-if="c.o.costs">
-          <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
+          <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
         </template>
         <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll')">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
         <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">{{ planning ? 'Plan' : c.o.spell ? 'Cast' : 'Use' }}</button>
@@ -980,7 +991,14 @@
       <button v-for="x in svOf(c.o, c.view).extras" :key="x.id" class="extra" :class="{ on: x.on, auto: x.auto }"
         :title="x.tip + (x.auto ? ' On ' + x.auto + '.' : '')" @click="toggleExtra(x)">{{ x.label }}</button>
     </div>
-    <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o)"> &middot; <b>{{ spellDamage(c.o) }}</b></span></p>
+    <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o, step)"> &middot; <b>{{ spellDamage(c.o, step) }}</b></span></p>
+    <!-- Harm and Heal: which of the two it does, and what each number of actions gives -->
+    <div class="extras" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
+        <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
+      </div>
+    <ul class="vital-rows" v-if="vitalModes(c.o)">
+      <li v-for="r in vitalRows(c.o, step)" :key="r.n"><span class="cost">{{ glyph(r.n) }}</span> {{ r.where }}: {{ r.text }}</li>
+    </ul>
     <div class="rem-chips" v-if="prefs.reminders && prefs.reminderChips && cardReminders(c).length">
       <button type="button" v-for="r in cardReminders(c)" :key="r.kind + r.from" class="rem-chip" :class="[r.kind, { on: open['rem:' + c.o.id + ':' + r.from] }]" :aria-expanded="!!open['rem:' + c.o.id + ':' + r.from]"
         @click.stop="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">{{ r.from }}<span class="rc-cost" v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
@@ -1038,7 +1056,7 @@
 
     <div class="actions" v-if="c.o.group !== 'passive'">
       <template v-if="c.o.costs">
-        <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : ''))">{{ glyph(n) }}</button>
+        <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
       </template>
       <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll')">
         <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : c.o.strike ? 'Attack' : 'Roll' }} {{ signed(c.view.roll.bonus) }}
@@ -1078,13 +1096,13 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="src/character.js?v=b36921cd"></script>
-<script src="src/options.js?v=0f8a6718"></script>
+<script src="src/character.js?v=9f40d160"></script>
+<script src="src/options.js?v=509d54a2"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=cfb94ee7"></script>
 <script src="src/owlbear.js?v=e0f3b369"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=e4dcbeb9"></script>
+<script src="src/app.js?v=0601d27d"></script>
 </body>
 </html>
