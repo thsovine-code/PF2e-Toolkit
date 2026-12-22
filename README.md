@@ -124,6 +124,24 @@ The rules it applies:
 - **Frequency:** "once per round" comes back on your next turn, "once per minute / 10 minutes" when the encounter ends,
   "once per hour / day" at daily preparations.
 
+**Gear.** The Gear tab lists everything the character carries: in hand, worn, carried, and in each bag. It is what the
+import says, with your changes over it:
+
+- **Counts:** − and +, or type a number. An item at 0 stays in the list, faded, so + brings it back.
+- **Where it is:** the menu on each item moves it (worn, carried, or a bag). What's in hand follows the Hands panel, and
+  Draw and Stow here are the same buttons as there.
+- **Bulk:** ten light items make 1, arrows and bolts weigh by the ten, armor carried instead of worn is 1 more, and the
+  first 2 Bulk in a worn backpack don't count. Over 5 + Strength, a button puts Encumbered on you. Every 1,000 coins
+  weigh 1 Bulk (Settings → Gear turns that off). Hefty Hauler and a Lifting Belt count.
+- **Invested:** out of 10. Pathbuilder's JSON marks every item "Invested", so the tab starts with what can be invested and
+  is on you: correct it there. The numbers on your sheet don't change with it.
+- **Coins:** type them in. A PDF gives no coins, bags or worn items beyond what the item itself says.
+- **An item's name** opens its rules text, price and level. One the item list doesn't have says so, and you can set its Bulk.
+- **A change is marked** ("Import says 2"), and the open item has a button to go back. Changes are kept apart from the
+  import: importing the file again keeps them, and what you didn't touch follows the new file. Undo works on all of it.
+
+Not yet: using a consumable from here, drawing things that aren't weapons or shields, and adding items.
+
 **Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
 **Object** for anything else you take in hand (a potion, a scroll, a tool): Draw it and it fills a hand, as a weapon
 would, until you Stow or Drop it. Each item is as wide as what it says, side by side as they fit. Right-click (or long-press) an item to hide it from the list; **Show hidden** brings

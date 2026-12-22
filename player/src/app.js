@@ -2,6 +2,7 @@
  * shows every option with what the engine (options.js) says about it right now. The rules live in the shared modules and
  * in character.js / options.js; this file only wires them to the page and saves to the browser's storage. */
 (function () {
+  const G = window.BLGear;
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
   const RD = window.PF2ERemoteDice;
   /* Damage rolls out with Dice+ through the Owlbear companion: { roll id: { finish(answer), restart() } }. */
@@ -119,12 +120,12 @@
    * rather than the total, so the table sees the total that counts. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
    * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
-   * panels just above This turn. gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
+   * panels just above This turn. coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
   const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
-    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false,
+    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -209,6 +210,9 @@
       { key: 'gapMarks', label: 'Mark what I do by hand', hint: 'A card whose text deals damage, heals, or gives a condition or bonus the app doesn\'t work out yet says so: "By hand: conditions".' },
       { key: 'traits', label: 'Traits' },
       { key: 'showText', label: 'Rules text open on every card' }
+    ] },
+    { key: 'gear', icon: '⚖', label: 'Gear', options: [
+      { key: 'coinBulk', label: 'Coins count towards Bulk', hint: 'Every 1,000 coins, of any kind, weigh 1 Bulk.' }
     ] },
     { key: 'layout', icon: '◫', label: 'Layout', extra: ['panels'], options: [
       { key: 'log', label: 'Rolls column', hint: 'Targets and the log of your rolls.' }
@@ -315,6 +319,7 @@
         gmBase: saved.gmBase || {},
         gmPending: null,
         gmSilent: false,       // the last change got no answer: said once, tried again with the next
+        gearSearch: '',        // the Gear tab's own search
         healFor: '',           // who your next healing is for, picked in Allies or on a healing card: 'me', an ally's id, or ''
         healAmount: '',        // the HP typed in the picked ally's row
         give: null,            // the window that gives healing or an effect to allies: { kind, effect | amount, title, picked, entry }
@@ -557,6 +562,17 @@
       /** Several attacks made: the Third action tab stands out. */
       thirdHot() { return !!(this.tracker && this.tracker.turn.attacks >= 2); },
       /** The Hands panel's list, less what was hidden from it (right-click), which still shows while it is in hand. */
+      /* ---------- The Gear tab (gear.js) ---------- */
+      gearView() { return this.character && this.tracker ? G.view(this.character, this.tracker, { coinBulk: this.prefs.coinBulk, held: this.loadout ? this.loadout.held.map((h) => h.id) : [] }) : null; },
+      /** The tab's groups with the search on them: an empty group stays only while nothing is searched. */
+      gearGroups() {
+        if (!this.gearView) return [];
+        const q = this.gearSearch.trim().toLowerCase();
+        if (!q) return this.gearView.groups;
+        const fits = (i) => [i.name, i.category, i.kind].concat(i.traits || []).join(' ').toLowerCase().includes(q);
+        return this.gearView.groups.map((g) => Object.assign({}, g, { items: g.items.filter(fits) })).filter((g) => g.items.length);
+      },
+      isEncumbered() { return !!this.tracker && this.tracker.conditions.some((c) => c.key === 'encumbered'); },
       gearHidden() { return new Set((this.prefs.hiddenGear && this.prefs.hiddenGear[this.activeId]) || []); },
       shownGear() { return this.gearRows.filter((g) => !this.gearHidden.has(g.id) || g.held !== null); },
       hiddenGearCount() { return this.gearRows.length - this.shownGear.length; },
@@ -2432,6 +2448,44 @@
           return;
         }
         const tr = JSON.parse(JSON.stringify(this.tracker)); tr.states[key] = !tr.states[key]; this.setTracker(tr);
+      },
+
+      /* ---------- The Gear tab: every change goes in the layer over the import, with Undo ---------- */
+      bulkText: G.bulkText,
+      gearChange(tr) { if (tr !== this.tracker) this.setTracker(tr); },
+      setGearCount(i, n, ev) {
+        const typed = ev ? ev.target.value : n;
+        if (typed === '' || !Number.isFinite(Number(typed))) { if (ev) ev.target.value = i.n; return; }
+        this.gearChange(G.setCount(this.tracker, this.character, i.key, typed));
+        // the box keeps what was typed when that comes to the same count ("-3" at 0)
+        if (ev) { const now = G.itemsOf(this.character, this.tracker).find((x) => x.key === i.key); ev.target.value = now.n; }
+      },
+      moveGear(i, place) { this.gearChange(G.move(this.tracker, this.character, i.key, place)); },
+      investGear(i) {
+        const r = G.invest(this.tracker, this.character, i.key, !i.invested);
+        if (r.error) this.flash(r.error); else this.gearChange(r.tracker);
+      },
+      setGearBulk(i, v) { this.gearChange(G.setBulk(this.tracker, this.character, i.key, v === '' ? null : Number(v))); },
+      resetGear(i) { this.gearChange(G.reset(this.tracker, i.key)); this.flash(i.name + ' is as your import has it.'); },
+      setCoin(k, ev) {
+        if (ev.target.value !== '') this.gearChange(G.setCoin(this.tracker, this.character, k, ev.target.value));
+        ev.target.value = this.gearView.coins[k];
+      },
+      /** The Hands panel's row for a weapon or shield, whose buttons the tab shows too. */
+      gearRowFor(i) { return i.card ? this.gearRows.find((r) => r.id === i.card) || null : null; },
+      /** Where an item can go: a bag doesn't go in a bag. */
+      placesFor(i) { return this.gearView.places.filter((p) => !/^in:/.test(p.key) || !this.character.gear.bags.some((b) => b.id === i.key)); },
+      importTip(i) {
+        const at = (this.gearView.places.find((p) => p.key === i.imported.place) || { label: 'elsewhere' }).label;
+        return 'Your import has ' + i.imported.n + ', ' + (/^in:/.test(i.imported.place) ? 'in ' : '') + at.toLowerCase() + (i.imported.invested ? ', invested' : '') + '. Open the item to go back to that.';
+      },
+      gearFacts(i) {
+        return [i.kind && this.cap(i.kind === 'backpack' ? 'container' : i.category || i.kind), i.level ? 'level ' + i.level : '', i.rarity, i.price, i.usage, (i.traits || []).join(', ')].filter(Boolean).join(' \u00b7 ');
+      },
+      /** What the app doesn't do for this item, or ''. */
+      gearGap(i) {
+        if (['weapon', 'shield'].includes(i.kind) && !i.card) return 'Carried only: it isn\'t among your sheet\'s ' + (i.kind === 'shield' ? 'shields' : 'weapons') + ', so it has no numbers here.';
+        return i.kind === 'consumable' ? 'Using it isn\'t automatic yet: follow its text, and lower the count.' : '';
       },
 
       /* ---------- Hands ---------- */

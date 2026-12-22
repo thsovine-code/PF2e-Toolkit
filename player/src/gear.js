@@ -1,0 +1,142 @@
+/* Bone Ledger player: the gear a character carries. Works in Node (require) and in the browser (window.BLGear).
+ *
+ * The import gives what Pathbuilder says (character.js gearOf, on ch.gear). What the player changes in play is a layer over it, kept in
+ * the tracker, so Undo covers it and importing the file again never wipes it:
+ *   tracker.gear = { items: { key: { n?, place?, invested?, bulk?, was } }, coins?, coinsWere? }
+ * An item's entry holds only what differs from the import; was is what the import said ({ n, place, invested }) as it was first changed,
+ * to tell later whether a new import changed the same thing. A change put back to the import's own value goes away again.
+ * Every function that changes something returns a new tracker and leaves the one it was given alone. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BLGear = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const COINS = ['pp', 'gp', 'sp', 'cp'], COINS_PER_BULK = 1000, INVEST_MAX = 10;
+  const MOST = 9999, MOST_COINS = 9999999;
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const whole = (n, most) => Math.max(0, Math.min(most, Math.trunc(Number(n)) || 0));
+  const layerOf = (tracker) => (tracker && tracker.gear) || {};
+
+  /* ---------- The items as they are now ---------- */
+  /** The import's items with the player's changes on them: each also has imported ({ n, place, invested }) and changed. */
+  function itemsOf(ch, tracker) {
+    const gear = ch && ch.gear;
+    if (!gear) return [];
+    const mine = layerOf(tracker).items || {}, bags = new Set(gear.bags.map((b) => b.id));
+    const list = gear.items.map((i) => {
+      const m = mine[i.key] || {}, out = Object.assign({}, i, { imported: said(i) });
+      for (const k of ['n', 'place', 'invested', 'bulk']) if (m[k] !== undefined) out[k] = m[k];
+      out.changed = ['n', 'place', 'invested', 'bulk'].some((k) => m[k] !== undefined);
+      return out;
+    });
+    // A bag that is gone spills onto you, and so does one a newer import doesn't have. A bag is never inside a bag.
+    const there = (id) => bags.has(id) && !list.some((i) => i.key === id && !i.n);
+    for (const i of list) {
+      if (/^in:/.test(i.place) && (!there(i.place.slice(3)) || bags.has(i.key))) i.place = 'carried';
+      if (!i.investable || /^in:/.test(i.place) || !i.n) i.invested = false;
+    }
+    return list;
+  }
+  const said = (i) => ({ n: i.n, place: i.place, invested: !!i.invested });
+
+  /* ---------- Bulk ----------
+   * Counted in tenths: a light item is 1, and ten of them make 1 Bulk (what is left over is dropped). */
+  /** One item's Bulk where it is, in tenths. Armor you carry instead of wearing is 1 more (light armor is 1); a backpack off your back is light. */
+  function tenths(i) {
+    let b = Number(i.bulk) || 0;
+    if (i.kind === 'armor' && i.place !== 'worn' && b) b = b < 1 ? 1 : b + 1;
+    if (i.stowed !== undefined && i.place !== 'worn') b = i.stowed;
+    return (b * 10 * i.n) / (i.per || 1);
+  }
+  /** A number of tenths in words: "2", "L", "3 L", or "-" for nothing that counts. */
+  function bulkText(t) {
+    const n = Math.floor(t + 1e-6);
+    if (n < 1) return '\u2013';
+    return n < 10 ? (n === 1 ? 'L' : n + ' L') : Math.floor(n / 10) + (n % 10 ? ' + ' + (n % 10 === 1 ? 'L' : n % 10 + ' L') : '');
+  }
+  // What raises how much you can carry: feats, and items while they are invested.
+  const CARRY_FEATS = { 'Hefty Hauler': 2, 'Hardy Traveler': 1, 'Beast of Burden': 4 }, CARRY_ITEMS = { 'Lifting Belt': 1 };
+  /** { limit: over this you are encumbered, max: the most you can carry, from: what raised it }. */
+  function limits(ch, items) {
+    const str = Number(((ch.sheet && ch.sheet.abilityMods) || {}).str) || 0, from = [];
+    let more = 0;
+    for (const o of (ch.passives || []).concat(ch.options || [])) if (CARRY_FEATS[o.name]) { more += CARRY_FEATS[o.name]; from.push(o.name); }
+    for (const i of items) if (CARRY_ITEMS[i.name] && i.invested) { more += CARRY_ITEMS[i.name]; from.push(i.name); }
+    return { limit: 5 + str + more, max: 10 + str + more, from };
+  }
+
+  /**
+   * All the tab shows, or null for a character with no gear read (one saved before this, with no file to build it from):
+   * { items, groups: [{ key, label, items, bulk (tenths), holds?, free?, weightless?, over? }], bulk: { total, limit, max, from, coins, unknown: [names],
+   *   encumbered, tooMuch }, invested: { n, max }, coins: { pp, gp, sp, cp }, coinsKnown, places: [{ key, label }] }
+   * opts: { coinBulk: false leaves the coins' weight out, held: ids of what is in hand (tracker.held) }.
+   */
+  function view(ch, tracker, opts) {
+    if (!ch || !ch.gear) return null;
+    const o = opts || {}, items = itemsOf(ch, tracker), held = new Set(o.held || []), gone = new Set(items.filter((i) => !i.n).map((i) => i.key));
+    for (const i of items) { i.held = !!i.card && held.has(i.card) && i.n > 0; i.tenths = tenths(i); }
+    const sum = (list) => list.reduce((n, i) => n + i.tenths, 0);
+    const bags = ch.gear.bags.filter((b) => !gone.has(b.id)).map((b) => {
+      const own = items.find((i) => i.key === b.id), inside = items.filter((i) => i.place === 'in:' + b.id && !i.held), bulk = sum(inside), holds = own ? own.holds : b.holds;
+      return { key: 'in:' + b.id, label: b.name, items: inside, bulk, holds: holds || null, free: (own ? own.free : b.free) || 0, weightless: !!b.weightless, over: !!holds && Math.floor(bulk / 10 + 1e-6) > holds, bag: true, worn: !own || own.place === 'worn' };
+    });
+    const at = (key) => items.filter((i) => i.place === key && !i.held);
+    const groups = [{ key: 'held', label: 'In hand', items: items.filter((i) => i.held) }, { key: 'worn', label: 'Worn', items: at('worn') }, { key: 'carried', label: 'Carried', items: at('carried') }].map((g) => Object.assign(g, { bulk: sum(g.items) })).concat(bags);
+    const coins = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, ch.gear.coins, layerOf(tracker).coins);
+    // A backpack's first 2 Bulk are free on your back, and only one can be there.
+    let spare = 0, packs = 0;
+    for (const g of bags) {
+      if (g.weightless) { spare += g.bulk; continue; }
+      const pack = g.free && g.free < g.holds;
+      if (pack && (!g.worn || packs++)) continue;
+      spare += Math.min(g.bulk, g.free * 10);
+    }
+    const coinBulk = o.coinBulk === false ? 0 : Math.floor(COINS.reduce((n, k) => n + coins[k], 0) / COINS_PER_BULK);
+    const total = Math.floor((sum(items) - spare) / 10 + 1e-6) + coinBulk, lim = limits(ch, items);
+    return { items, groups, coins, coinsKnown: !!ch.gear.coins || !!layerOf(tracker).coins, from: ch.gear.from,
+      bulk: Object.assign(lim, { total, coins: coinBulk, unknown: items.filter((i) => i.n && !i.known && i.bulk === undefined).map((i) => i.name), encumbered: total > lim.limit, tooMuch: total > lim.max }),
+      invested: { n: items.filter((i) => i.invested).length, max: INVEST_MAX },
+      places: [{ key: 'worn', label: 'Worn' }, { key: 'carried', label: 'Carried' }].concat(bags.map((b) => ({ key: b.key, label: b.label }))) };
+  }
+
+  /* ---------- Changing it ---------- */
+  function change(tracker, ch, key, fields) {
+    const own = ch && ch.gear && ch.gear.items.find((i) => i.key === key);
+    if (!own) return tracker;
+    const tr = clone(tracker), gear = Object.assign({}, tr.gear), items = Object.assign({}, gear.items), was = said(own);
+    const m = Object.assign({ was }, items[key], fields);
+    for (const k of ['n', 'place', 'invested']) if (m[k] === was[k]) delete m[k];
+    if (m.bulk === null) delete m.bulk;
+    if (['n', 'place', 'invested', 'bulk'].some((k) => m[k] !== undefined)) items[key] = m; else delete items[key];
+    gear.items = items;
+    tr.gear = gear;
+    return tr;
+  }
+  const setCount = (tracker, ch, key, n) => change(tracker, ch, key, { n: whole(n, MOST) });
+  /** place: 'worn', 'carried' or 'in:' + a bag's id. Putting it in a bag ends its investing; that is known from the place. */
+  const move = (tracker, ch, key, place) => change(tracker, ch, key, { place });
+  /** Investing or not: { tracker } or { error }. */
+  function invest(tracker, ch, key, on) {
+    const v = view(ch, tracker), i = v && v.items.find((x) => x.key === key);
+    if (!i || !i.investable) return { error: 'That can\'t be invested.' };
+    if (on && /^in:/.test(i.place)) return { error: 'Take it out of the bag first: you invest what you wear.' };
+    if (on && !i.invested && v.invested.n >= INVEST_MAX) return { error: 'You have ' + INVEST_MAX + ' items invested, the most you can have.' };
+    return { tracker: change(tracker, ch, key, { invested: !!on }) };
+  }
+  /** The Bulk of an item the list doesn't have, typed in by the player (null: unknown again). */
+  const setBulk = (tracker, ch, key, bulk) => change(tracker, ch, key, { bulk: bulk === null || !Number.isFinite(Number(bulk)) ? null : Math.max(0, Number(bulk)) });
+  /** An item as the import has it. */
+  function reset(tracker, key) {
+    const tr = clone(tracker);
+    if (tr.gear && tr.gear.items) delete tr.gear.items[key];
+    return tr;
+  }
+  function setCoin(tracker, ch, coin, n) {
+    if (!COINS.includes(coin) || !ch || !ch.gear) return tracker;
+    const tr = clone(tracker), own = ch.gear.coins, gear = Object.assign({}, tr.gear), coins = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, own, gear.coins, { [coin]: whole(n, MOST_COINS) });
+    if (own && COINS.every((k) => coins[k] === own[k])) { delete gear.coins; delete gear.coinsWere; } else { gear.coins = coins; if (!gear.coinsWere) gear.coinsWere = own; }
+    tr.gear = gear;
+    return tr;
+  }
+
+  return { COINS, INVEST_MAX, itemsOf, view, limits, bulkText, setCount, move, invest, setBulk, reset, setCoin };
+});

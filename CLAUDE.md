@@ -257,6 +257,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `unsure`. statWith counts only what an item effect gives above it.
   - App: `fxReport`, `fxList`, `fxAdd` (the window: { search, form }), `fxOpen`, `putFx`, `statOffers`. The window shows `prefs.fxPins` until `fxAdd.all` or a
     search (`EF.browse`). `O.shieldMods` is what a raised shield gives AC (and Reflex with Reflexive Shield, `m.needs` in LIST).
+- Gear, part 1 (BUILD 18; tests in gear.test.js): `ch.gear` = { from, items, bags, coins } is the import's (character.js `gearOf`, `itemRecord`
+  with `GEAR_NAMES` for older names). `tracker.gear` = { items: { key: { n?, place?, invested?, bulk?, was } }, coins?, coinsWere? } is the player's
+  layer over it (`player/src/gear.js`, `BLGear`): only what differs, with `was` = what the import said when it was changed, for the
+  differences on a re-import. `G.view(ch, tracker, { coinBulk, held })` is all the tab shows. An item's `place` is 'worn', 'carried' or 'in:<bag id>'; `card` ties
+  a weapon or shield to its id in `tracker.held` ("in hand" is never stored here). A JSON's "Invested" is on every item: ignore it. Decided with the user:
+  their change wins over a new import, which they confirm; attacks use up bombs and ammunition, with a setting (on by default) that leaves mundane ammunition out.
+- The gear list alone from Foundry: `npm run import-reference -- <packs/pf2e> --only gear` (the whole pf2e folder: some texts come from other packs).
 - Sharing with the GM Aid: `shared/src/pc-sync.js` (`PF2EPcSync`: the messages and their checks; the GM Aid's
   `obr-bridge/pc-sync.js` must stay the same file) and `player/src/gm-sync.js` (`BLGmSync`, pure).
   - `GS.merge(base, theirs, tracker)` is a three-way merge against `gmBase[character id]` = `{ key, state }`, what the two

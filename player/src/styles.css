@@ -1266,3 +1266,45 @@ header.top { z-index: 30; }
 .roll-parts .off { opacity: .65; }
 .roll-parts .off b, .roll-parts .off .rp-l { text-decoration: line-through; }
 .dr-mods { flex: 1 0 100%; font-size: 11px; color: var(--bone-faint); }
+
+/* ---------- The Gear tab ---------- */
+.views .gear-tab .n.over { color: var(--garnet-text); }
+.gear-sums { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(110px, .8fr) minmax(280px, 2.2fr); gap: 8px; margin-bottom: 10px; }
+.gsum { padding: 8px 12px; background: var(--surface); border: 1px solid var(--surface-line); border-radius: var(--radius); font-size: 13px; color: var(--bone-dim); }
+.gsum b { font: 600 20px/1.2 var(--font-mono); color: var(--bone); }
+.gsum.over { border-color: var(--garnet); }
+.gsum.over b { color: var(--garnet-text); }
+.gsum .mini-btn { margin-top: 5px; }
+.glabel { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--bone-faint); margin-bottom: 2px; }
+.gcoins label { display: inline-flex; align-items: center; gap: 4px; margin: 2px 10px 2px 0; }
+.gear-page input[type=number] { padding: 2px 4px; border-radius: 5px; border: 1px solid var(--surface-line); background: var(--ink); color: var(--bone); font: 13px var(--font-mono); text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.gear-page input[type=number]::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.gcoins input[type=number] { width: 66px; }
+.gwarn, .quiet.gwarn { color: var(--amber); font-size: 12px; margin: 2px 0; }
+.gear-note { margin: 0 0 8px; }
+.gear-search { width: 100%; max-width: 360px; margin-bottom: 4px; }
+.gear-head { font-size: 16px; margin: 14px 0 4px; }
+.gear-head .quiet { margin-left: 6px; font-family: var(--font-body); font-weight: 400; }
+.gear-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--surface-line); border-radius: var(--radius); }
+.gear-list li { display: grid; grid-template-columns: minmax(150px, 1fr) 48px 96px minmax(220px, auto); align-items: center; gap: 4px 10px; padding: 5px 10px; }
+.gear-list li + li { border-top: 1px solid var(--surface-line); }
+.gear-list li.none .gi-main, .gear-list li.none .gi-bulk { opacity: .5; }
+.gi-main { min-width: 0; }
+.gi-name { padding: 0; border: 0; background: none; color: var(--bone); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.gi-name:hover { color: var(--gold); }
+.gi-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--verdigris-dim); border-radius: 8px; color: var(--verdigris); font-size: 11px; white-space: nowrap; }
+.gi-tag.warn { border-color: var(--amber-dim); color: var(--amber); }
+.gi-bulk { text-align: right; font: 12px var(--font-mono); color: var(--bone-dim); }
+.gi-count { display: flex; align-items: center; justify-content: center; gap: 3px; }
+.gi-count input[type=number] { width: 38px; text-align: center; }
+.gi-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.gi-btns select { max-width: 130px; padding: 1px 4px; border-radius: 5px; border: 1px solid var(--surface-line); background: var(--surface); color: var(--bone-dim); font-size: 11.5px; }
+.gi-more { grid-column: 1 / -1; padding: 2px 0 6px; font-size: 13px; color: var(--bone-dim); }
+.gi-more p { margin: 4px 0; }
+.gear-page { container: gear / inline-size; }
+@container gear (max-width: 640px) {
+  .gear-sums { grid-template-columns: 1fr 1fr; }
+  .gcoins { grid-column: 1 / -1; }
+  .gear-list li { grid-template-columns: minmax(0, 1fr) 44px 92px; }
+  .gi-btns { grid-column: 1 / -1; justify-content: flex-start; }
+}

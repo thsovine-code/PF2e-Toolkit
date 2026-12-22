@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-/* Usage: npm run import-reference [-- <folder>]
+/* Usage: npm run import-reference [-- <folder> [--only <list>]]
+ * --only gear: writes that list alone, and keeps the records of it the folder doesn't have.
  * Makes the reference data, data/reference/*.json (feats, features, heritages, gear, actions, hazards, conditions), from a
  * folder of Foundry pf2e .json files (sub-folders included), and traits and the glossary of standard monster abilities from
  * Foundry's en.json, in that folder or the one above. With no folder it reads assets/packs. Creatures and spells in the folder
@@ -10,7 +11,8 @@ const { normalizeReference, normalizeLanguage, REFERENCE_LISTS } = require('../s
 const { traitKey } = require('../src/reference');
 const { defaultFolder, readFolder } = require('./foundry-files');
 
-const from = process.argv[2] || defaultFolder;
+const args = process.argv.slice(2), at = args.indexOf('--only'), only = at >= 0 ? args.splice(at, 2)[1] : null;
+const from = args[0] || defaultFolder;
 const out = path.join(__dirname, '..', 'data', 'reference');
 const lists = Object.fromEntries(REFERENCE_LISTS.map((k) => [k, new Map()]));
 let total = 0, skipped = 0, failed = 0;
@@ -32,8 +34,14 @@ if (en) {
 }
 else { console.warn('There is no en.json: traits and the glossary of standard abilities are left as they were.'); delete lists.traits; delete lists.glossary; }
 if (!total) { console.error('Nothing to import was found in ' + from + '; data/reference is left as it was.'); process.exit(1); }
+if (only && !lists[only]) { console.error('There is no list called ' + only + '.'); process.exit(1); }
 fs.mkdirSync(out, { recursive: true });
 for (const [name, records] of Object.entries(lists)) {
+  if (only && name !== only) continue;
+  if (only) {
+    const have = new Set([...records.values()].map((r) => r.name)), file = path.join(out, name + '.json');
+    for (const r of fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : []) if (!have.has(r.name)) records.set('kept|' + r.name + '|' + r.source, r);
+  }
   // by name; where two books have the same one, the remastered one comes first and is what a lookup by name finds
   const list = [...records.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : (b.remaster ? 1 : 0) - (a.remaster ? 1 : 0) || (a.source || '').localeCompare(b.source || '')));
   const text = JSON.stringify(list);

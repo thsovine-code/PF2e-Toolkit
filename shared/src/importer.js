@@ -231,7 +231,10 @@ function hazardRecord(raw, sys, common) {
   }));
 }
 
+/* A price for several ("1 sp for 10" arrows) is a Bulk for as many: per. A container also has how much Bulk it holds, how much of
+ * that doesn't count against you, and its own Bulk when it is carried rather than worn. */
 function gearRecord(raw, sys, common) {
+  const b = sys.bulk || {}, per = Number(sys.price && sys.price.per) || 1, box = raw.type === 'backpack';
   const dmg = sys.damage && sys.damage.die ? sys.damage : null, melee = sys.meleeUsage;
   return compact(Object.assign(common, {
     kind: raw.type, level: (sys.level && sys.level.value) || null, price: priceText(sys.price), bulk: (sys.bulk && sys.bulk.value) || null,
@@ -240,6 +243,7 @@ function gearRecord(raw, sys, common) {
     // a combination weapon is two in one: the record is its ranged half, and this is its melee half
     melee: melee ? { damage: { formula: '1' + melee.damage.die, type: melee.damage.type || '' }, group: melee.group || '', traits: melee.traits || [] } : null,
     ac: sys.acBonus, dexCap: sys.dexCap, checkPenalty: sys.checkPenalty, speedPenalty: sys.speedPenalty,
+    per: per > 1 ? per : null, holds: (box && b.capacity) || null, free: (box && b.ignored) || null, stowed: box && b.heldOrStowed !== b.value ? b.heldOrStowed : null,
     hardness: sys.hardness || null, hp: (sys.hp && sys.hp.max) || null, text: referenceText(sys.description && sys.description.value)
   }));
 }

@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=61067c1c">
+<link rel="stylesheet" href="src/styles.css?v=fe07e972">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -381,11 +381,84 @@
           <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
           <button class="fav-tab" v-if="!favStripOn" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
           <button class="third-tab" :class="{ on: prefs.view === 'third', hot: thirdHot }" @click="prefs.view = 'third'" :title="'Good things to do with an action when your next attack would only hit on a high roll' + (thirdHot ? ': your next Strike takes ' + mapLine.split('next ')[1] : '')">3rd action</button>
+          <button class="gear-tab" v-if="gearView" :class="{ on: prefs.view === 'gear' }" @click="prefs.view = 'gear'" title="What you carry, wear and have invested, with its Bulk, and your coins">Gear <span class="n" :class="{ over: gearView.bulk.encumbered }">{{ gearView.bulk.total }}/{{ gearView.bulk.limit }}</span></button>
           <button v-for="g in groups" :key="g.key" v-show="tabShown(g)" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
             {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
           </button>
         </nav>
-        <div class="filters">
+        <!-- The Gear tab: the import with your changes over it (gear.js) -->
+        <section class="gear-page" v-if="prefs.view === 'gear' && gearView" aria-label="Gear">
+          <div class="gear-sums">
+            <div class="gsum" :class="{ over: gearView.bulk.encumbered }">
+              <span class="glabel">Bulk</span>
+              <b>{{ gearView.bulk.total }}</b> of {{ gearView.bulk.limit }}
+              <span class="quiet" :title="'Over ' + gearView.bulk.limit + ' (5 + Strength) you are encumbered; ' + gearView.bulk.max + ' is the most you can carry.' + (gearView.bulk.from.length ? ' With ' + gearView.bulk.from.join(', ') + '.' : '')">most {{ gearView.bulk.max }}</span>
+              <div class="quiet" v-if="gearView.bulk.coins">{{ gearView.bulk.coins }} of it coins</div>
+              <div class="gwarn" v-if="gearView.bulk.tooMuch">More than you can carry</div>
+              <button class="mini-btn primary" v-if="gearView.bulk.encumbered && !isEncumbered" @click="quickCond('encumbered')">Put on Encumbered</button>
+              <button class="mini-btn" v-else-if="!gearView.bulk.encumbered && isEncumbered" @click="quickCond('encumbered', true)">Take off Encumbered</button>
+            </div>
+            <div class="gsum">
+              <span class="glabel">Invested</span>
+              <b>{{ gearView.invested.n }}</b> of {{ gearView.invested.max }}
+              <div class="gwarn" v-if="gearView.invested.n > gearView.invested.max">Too many: stop investing some</div>
+            </div>
+            <div class="gsum gcoins">
+              <span class="glabel">Coins</span>
+              <label v-for="k in ['pp', 'gp', 'sp', 'cp']" :key="k"><input type="number" min="0" step="1" inputmode="numeric" :value="gearView.coins[k]" @change="setCoin(k, $event)" :aria-label="k"> {{ k }}</label>
+              <div class="quiet" v-if="!gearView.coinsKnown">A PDF doesn't give coins: type yours in.</div>
+            </div>
+          </div>
+          <p class="quiet gear-note" v-if="gearView.bulk.unknown.length">Bulk not known, so not counted: {{ gearView.bulk.unknown.join(', ') }}. Set it on the item.</p>
+          <p class="quiet gear-note" v-if="gearView.from === 'pdf'">A PDF doesn't say which bag things are in: move them with the menu on each item.</p>
+          <input type="search" class="gear-search" v-model="gearSearch" placeholder="Search your gear" aria-label="Search your gear">
+          <template v-for="g in gearGroups" :key="g.key">
+            <h2 class="gear-head">{{ g.label }}
+              <span class="quiet" v-if="g.weightless">{{ bulkText(g.bulk) }} Bulk inside, none of it counts</span>
+              <span class="quiet" v-else-if="g.holds" :class="{ gwarn: g.over }">{{ bulkText(g.bulk) }} of {{ g.holds }} Bulk<template v-if="g.free">, the first {{ g.free }} {{ g.free < g.holds && !g.worn ? 'count: it isn\'t worn' : 'don\'t count' }}</template></span>
+              <span class="quiet" v-else-if="g.items.length">{{ bulkText(g.bulk) }} Bulk</span>
+            </h2>
+            <p class="quiet" v-if="!g.items.length">{{ g.key === 'held' ? 'Nothing from this list.' : 'Empty.' }}</p>
+            <ul class="gear-list" v-else>
+              <li v-for="i in g.items" :key="i.key" :class="{ none: !i.n }">
+                <div class="gi-main">
+                  <button type="button" class="gi-name" @click="toggle('gear:' + i.key)" :aria-expanded="!!open['gear:' + i.key]">{{ i.name }}</button>
+                  <span class="gi-tag" v-if="i.invested">Invested</span>
+                  <span class="gi-tag warn" v-if="!i.known" title="The rules data has no item by this name: no rules text here, and its Bulk isn't known">Not in the item list</span>
+                  <span class="gi-tag warn" v-if="i.changed" :title="importTip(i)">{{ i.n !== i.imported.n ? 'Import says ' + i.imported.n : 'Changed' }}</span>
+                </div>
+                <span class="gi-bulk" title="Bulk (L is light: ten make 1)">{{ bulkText(i.tenths) }}</span>
+                <span class="gi-count">
+                  <button class="mini-btn" @click="setGearCount(i, i.n - 1)" :disabled="!i.n" :aria-label="'One less ' + i.name">&minus;</button>
+                  <input type="number" min="0" step="1" inputmode="numeric" :value="i.n" @change="setGearCount(i, $event.target.value, $event)" :aria-label="'How many ' + i.name">
+                  <button class="mini-btn" @click="setGearCount(i, i.n + 1)" :aria-label="'One more ' + i.name">+</button>
+                </span>
+                <span class="gi-btns">
+                  <template v-for="r in [gearRowFor(i)]">
+                    <button class="mini-btn" v-if="r && r.held !== null" @click="changeHands('stow', r)">{{ r.buckler ? 'Unstrap' : 'Stow' }} {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button class="mini-btn" v-else-if="r && i.n && !/^in:/.test(i.place)" @click="changeHands('draw', r, r.hold)">{{ r.dropped ? 'Pick up' : r.buckler ? 'Strap on' : 'Draw' }} {{ prefs.freeHands ? '' : '◆' }}</button>
+                  </template>
+                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
+                  <select v-if="!i.held" :value="i.place" @change="moveGear(i, $event.target.value)" :aria-label="'Where ' + i.name + ' is'">
+                    <option v-for="p in placesFor(i)" :key="p.key" :value="p.key">{{ p.label }}</option>
+                  </select>
+                </span>
+                <div class="gi-more" v-if="open['gear:' + i.key]">
+                  <p class="quiet">{{ gearFacts(i) }}</p>
+                  <p class="gwarn" v-if="gearGap(i)">{{ gearGap(i) }}</p>
+                  <label v-if="!i.known">Bulk <select :value="i.bulk === undefined ? '' : i.bulk" @change="setGearBulk(i, $event.target.value)">
+                    <option value="">not known</option><option :value="0">none</option><option :value="0.1">light</option><option v-for="n in 8" :key="n" :value="n">{{ n }}</option>
+                  </select></label>
+                  <p v-for="(p, x) in paragraphs(i.text)" :key="x" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
+                  <button class="mini-btn" v-if="i.changed" @click="resetGear(i)">Back to what the import says</button>
+                </div>
+              </li>
+            </ul>
+          </template>
+          <p class="quiet empty-search" v-if="!gearGroups.length">Nothing matches.</p>
+        </section>
+        <p class="quiet empty-search" v-else-if="prefs.view === 'gear'">Import {{ character.name }}'s Pathbuilder file again to see their gear here.</p>
+        <div class="filters" v-if="prefs.view !== 'gear'">
           <input type="search" v-model="search" placeholder="Search names, traits, sources">
           <div class="kinds" role="group" aria-label="Show">
             <button v-for="k in kinds" :key="k.key" :class="{ on: kindFilter === k.key }" :aria-pressed="kindFilter === k.key" :title="k.tip" @click="kindFilter = k.key">{{ k.label }}</button>
@@ -427,7 +500,7 @@
           </div>
         </section>
         <p class="quiet empty-search" v-if="!sections.length && prefs.view === 'fav' && !favCount">No favorites yet. Right-click (or long-press) a card and pick <b>Pin to favorites</b>.</p>
-        <p class="quiet empty-search" v-else-if="!sections.length">Nothing matches.</p>
+        <p class="quiet empty-search" v-else-if="!sections.length && prefs.view !== 'gear'">Nothing matches.</p>
         <p class="unmatched-bar" v-if="character.unmatched.length" title="Feats and features the rules data doesn't have: they get no card of their own"><b>Not in the rules data:</b> {{ character.unmatched.map(u => u.name).join(', ') }}</p>
       </main>
       <div class="vsplit" v-if="prefs.log" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the targets and rolls column" title="Drag to resize. Double-click for the default."
@@ -1315,8 +1388,9 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=37354784"></script>
-<script src="src/character.js?v=82ec1b4e"></script>
+<script src="src/character.js?v=7ad1ff2e"></script>
 <script src="src/options.js?v=b7128e67"></script>
+<script src="src/gear.js?v=7b72517c"></script>
 <script src="src/abilities.js?v=dcf33e1a"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1325,6 +1399,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=af24b463"></script>
+<script src="src/app.js?v=4c39e976"></script>
 </body>
 </html>

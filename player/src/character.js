@@ -108,6 +108,105 @@
     return { weaponGroup: rec && rec.kind === 'weapon' && rec.group ? rec.group : unarmed ? 'brawling' : null, potency: pot, grievous: /\bgrievous\b/i.test(runes) };
   }
 
+  /* ---------- Gear: what the character carries, as the file gives it ----------
+   * What the player changes in the app (counts, bags, coins, investing) is a layer of its own over this: gear.js. */
+  // Older names Pathbuilder still uses, and shorter ones, for the names the gear list has.
+  const GEAR_NAMES = { 'healer\'s tools': 'healer\'s toolkit', 'basic prosthesis': 'prosthesis', 'goggles of night': 'obsidian goggles', silversheen: 'silver salve',
+    'potion of expeditious retreat': 'potion of emergency escape', 'potion of flying': 'potion of flying (standard)' };
+  /** An item's gear record by the name on the sheet, or null. Only a name with a potency rune loses words off the front ("+1 Raiment Studded
+   * Leather"), so "Whistle Ball" never becomes some other ball. */
+  function itemRecord(gear, name) {
+    if (!gear || !gear.size) return null;
+    const n = String(name || '').trim(), k = key(n);
+    const found = Ref.find(gear, n) || Ref.find(gear, GEAR_NAMES[k] || '')
+      || Ref.find(gear, k.replace(/^(.+) \((\d+\w\w)-rank spell\)$/, '$1 ($2-rank)')) || Ref.find(gear, k.replace(/^(.+) - (\w+) \((\w+)\)$/, '$1 ($3, $2)'));
+    if (found) return found;
+    const bare = n.replace(/\s*\([^)]*\)/g, ''), armour = (x) => { const r = gearRecord(gear, x); return r && r.kind === 'armor' ? r : null; };
+    return /^\+\d/.test(n) ? armour(n) || armour(bare + ' Armor') || gearRecord(gear, n) : Ref.find(gear, bare + ' Armor');
+  }
+  const WORN = /^(?:worn|tattooed|implanted)/;
+  /** What the gear tab needs of an item's record; {} for one the list doesn't have (its Bulk is unknown). */
+  function itemFacts(rec) {
+    if (!rec) return {};
+    const out = { known: true };
+    for (const k of ['kind', 'level', 'price', 'bulk', 'per', 'holds', 'free', 'stowed', 'usage', 'category', 'rarity', 'text']) if (rec[k] !== undefined) out[k] = rec[k];
+    out.traits = (rec.traits || []).map(key);
+    return out;
+  }
+  /**
+   * { from: 'json' | 'pdf', items, bags, coins } from a build and its cards. items: [{ key, name, n, place, card?, investable?, invested?, ...itemFacts }]
+   * where place is 'worn', 'carried' or 'in:' + a bag's id. bags: [{ id, name, item? }]: the ones the file names; one that is an item too has
+   * that item's key as its id. card: the Strike's or shield's id in tracker.held. coins: { pp, gp, sp, cp }, null from a PDF, which prints none.
+   * A JSON marks every item "Invested", torches too, so that says nothing: what can be invested and is on you counts as invested.
+   */
+  function gearOf(build, sheet, options, gear, fromPdf) {
+    const items = [], taken = new Set();
+    const add = (name, n, place, rec, extra) => {
+      const same = items.find((i) => i.name === name && i.place === place);
+      if (same) { same.n += n; return same; }
+      let k = 'g:' + slug(name), i = 2;
+      while (taken.has(k)) k = 'g:' + slug(name) + ':' + i++;
+      taken.add(k);
+      const it = Object.assign({ key: k, name, n, place }, itemFacts(rec), extra);
+      if ((it.traits || []).includes('invested') || (it.kind === 'armor' && /^\+\d/.test(name))) { it.investable = true; it.invested = place === 'worn' || (place === 'carried' && it.kind !== 'armor'); }
+      items.push(it);
+      return it;
+    };
+    const count = (n) => Math.max(1, Math.trunc(Number(n)) || 1);
+    const onYou = (rec) => (rec && WORN.test(rec.usage || '') ? 'worn' : 'carried');
+    const strikeCard = (...names) => { const o = options.find((x) => x.group === 'strike' && x.strike && x.strike.hands && x.strike.hands.hold > 0 && names.some((n) => key(CB.shortWeaponName(n)) === key(x.name))); return o ? { card: o.id } : {}; };
+    const isShield = (a) => a.prof === 'shield' || /shield|buckler/i.test(a.name || '');
+    const unarmed = (name, rec) => !rec && UNARMED.test(name || '');
+    // armour, shields and weapons first, as the sheet's own numbers go by them
+    const arm = (build.armor || []).filter(Boolean), shields = arm.filter(isShield);
+    if (!fromPdf) {
+      // Pathbuilder adds an "Unarmored" stand-in with the same runes: it isn't a second suit.
+      for (const a of arm) if (!isShield(a) && !/\bunarmou?red$/i.test(a.display || a.name || '')) add(a.display || a.name, count(a.qty), a.worn === false ? 'carried' : 'worn', itemRecord(gear, a.name) || itemRecord(gear, a.name + ' Armor'));
+      shields.forEach((a, i) => add(a.display || a.name, count(a.qty), 'carried', gearRecord(gear, a.name), { card: 'shield:' + i }));
+      for (const w of build.weapons || []) {
+        if (!w || !w.name) continue;
+        const rec = gearRecord(gear, w.name);
+        if (!unarmed(w.name, rec)) add(String(w.display || w.name).replace(/\s*\(x\d+\)$/i, ''), count(w.qty), 'carried', rec, strikeCard(w.display || w.name, w.name));
+      }
+    } else {
+      const seen = new Set();
+      for (const st of sheet.strikes || []) {
+        const name = String(st.name || '').replace(/\s+-\s+(?:melee|ranged)$/i, ''), rec = gearRecord(gear, name);
+        if (seen.has(key(name)) || unarmed(name, rec) || (st.traits || []).map(key).includes('unarmed')) continue;
+        seen.add(key(name));
+        add(name, 1, 'carried', rec, strikeCard(st.name));
+      }
+    }
+    const bags = [], where = {};
+    if (!fromPdf) {
+      const list = (Array.isArray(build.equipment) ? build.equipment : []).filter((e) => Array.isArray(e) && e[0]);
+      const boxes = build.equipmentContainers && typeof build.equipmentContainers === 'object' ? build.equipmentContainers : {};
+      const inBox = (e) => e.slice(2).find((x) => boxes[x]);
+      for (const e of list.filter((x) => !inBox(x))) add(String(e[0]), count(e[1]), onYou(itemRecord(gear, e[0])), itemRecord(gear, e[0]));
+      // A bag that is an item as well is that item; an empty one that isn't says nothing.
+      for (const [id, b] of Object.entries(boxes)) {
+        const name = String((b && b.containerName) || 'Bag'), item = items.find((i) => i.holds && key(i.name) === key(name) && !bags.some((x) => x.id === i.key));
+        if (!item && !list.some((e) => inBox(e) === id)) continue;
+        const bag = item ? { id: item.key, name: item.name, item: true } : Object.assign({ id: 'c:' + id, name }, b && b.bagOfHolding ? { weightless: true } : itemFacts(Ref.find(gear, name)).holds ? { holds: Ref.find(gear, name).holds, free: Ref.find(gear, name).free } : null);
+        where[id] = bag.id;
+        bags.push(bag);
+      }
+      for (const e of list.filter(inBox)) add(String(e[0]), count(e[1]), 'in:' + where[inBox(e)], itemRecord(gear, e[0]));
+    } else {
+      let worn = false, sh = 0;
+      for (const n of build.items || []) {
+        const m = /\s*\((\d+)\)$/.exec(n), name = n.replace(/\s*\((?:\d+|[^()]*\bHardness\b[^()]*)\)$/i, '').trim(), rec = itemRecord(gear, name);
+        if (/shield|buckler/i.test(name) && (!rec || rec.kind === 'shield')) { add(name, m ? count(m[1]) : 1, 'carried', rec, sh < shields.length ? { card: 'shield:' + sh++ } : {}); continue; }
+        const armour = rec && rec.kind === 'armor';
+        add(name, m ? count(m[1]) : 1, armour ? (worn ? 'carried' : 'worn') : onYou(rec), rec);
+        if (armour) worn = true;
+      }
+    }
+    for (const i of items) if (i.holds && !bags.some((b) => b.id === i.key)) bags.push({ id: i.key, name: i.name, item: true });
+    const money = build.money;
+    return { from: fromPdf ? 'pdf' : 'json', items, bags, coins: !fromPdf && money ? { pp: Number(money.pp) || 0, gp: Number(money.gp) || 0, sp: Number(money.sp) || 0, cp: Number(money.cp) || 0 } : null };
+  }
+
   /** The class DC from a JSON build (10 + level + proficiency + key ability), or null. */
   function classDcOf(build, level) {
     const rank = Number((build.proficiencies || {}).classDC);
@@ -288,6 +387,7 @@
     return {
       name: conv.name, level: conv.level, class: cls ? cls[1] : '', ancestry: '', heritage: '', background: '', keyability: '',
       feats: note('Additional Feats').map((n) => [n, null, 'PDF feat']),
+      items: note('Items'),
       specials: note('Additional Specials').filter((n) => !/\bABP\b/.test(n)),       // automatic bonus progression steps are numbers, not features
       armor: note('Items').filter((n) => /shield|buckler/i.test(n)).map((n) => ({ name: n.replace(/^\+\d+\s+/, '').replace(/\s*\((?:\d+|[^()]*\bHardness\b[^()]*)\)$/i, ''), prof: 'shield' }))
     };
@@ -586,7 +686,7 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: gearOf(build, sheet, options, gear, !!own), built: BUILD
     };
   }
   /* ---------- What an ability rolls (abilities.json) ----------
@@ -641,7 +741,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 17;
+  const BUILD = 18;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
