@@ -123,6 +123,14 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .clock-ask span { flex: 1 1 200px; }
 .clock-log { list-style: none; margin: 8px 0 0; padding: 0; gap: 4px 14px; font-size: 12.5px; color: var(--bone-dim); max-height: 96px; overflow-y: auto; }
 .clock-log b { font-weight: 600; color: var(--bone); }
+.clock-open, .clock-share { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 8px; font-size: 13px; }
+.clock-share { flex-wrap: nowrap; color: var(--bone-dim); cursor: pointer; }
+.blocks { display: inline-flex; gap: 3px; }
+.blocks i { width: 16px; height: 16px; border: 1px dashed var(--gold); border-radius: 3px; }
+.clock-open .extra.muted { opacity: .6; }
+.took { align-self: center; font-size: 12px; }
+.extra.waits:not(.on) { opacity: .65; }
+.patient-add { width: 84px; padding: 2px 8px; border: 1px dashed var(--surface-line); border-radius: 12px; background: transparent; color: var(--bone); font: inherit; font-size: 11.5px; }
 .g-heal .card { border-top-color: var(--verdigris); }
 .g-heal .card-line { border-left-color: var(--verdigris); }
 .round { font-family: var(--font-display); color: var(--bone-dim); }

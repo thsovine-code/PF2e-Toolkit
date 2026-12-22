@@ -755,7 +755,7 @@
     for (const [name, info] of Object.entries(core)) {
       if (name.charAt(0) === '_') continue;
       const rec = findIn(actions, name);
-      if (!rec) continue;
+      if (!rec || (info.needs === 'focus' && !options.some((o) => o.spell && o.spell.type === 'focus'))) continue;
       add(option('core:' + slug(name), rec, { source: 'Basic action', core: true, group: info.group, skill: info.skill || null, alt: info.alt || null, choice: info.choice || null, trainedOnly: !!info.trained }));
     }
     // Spellstrike is spent once used: recharging it is an action of its own, so it gets a card. The archetype's (Spellstriker) takes
@@ -888,7 +888,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 26;
+  const BUILD = 27;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

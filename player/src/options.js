@@ -796,20 +796,36 @@
   function adjustSpell(tracker, use, by) {
     const tr = JSON.parse(JSON.stringify(tracker));
     tr.spells = SU.spend(tr.spells, use, by);
+    if (use.kind === 'focus') countFocus(tr, by, use.used);
     return tr;
   }
+  /** tracker.focusSpent: Focus Points spent since the last Refocus, which some feats go by. was: how many were spent
+   * before, for a tracker saved without the count. */
+  function countFocus(tr, by, was) { tr.focusSpent = Math.max(0, (Number.isInteger(tr.focusSpent) ? tr.focusSpent : was || 0) + by); }
   /** A pool's size changed by hand (when Pathbuilder gave no count and the app guessed). */
   function resizePool(tracker, use, by) {
     const tr = JSON.parse(JSON.stringify(tracker));
     tr.spells = SU.resize(tr.spells, use, by);
     return tr;
   }
-  /** Refocus (10 minutes): one Focus Point back. Returns { tracker } or { error }. */
+  /** How many Focus Points a Refocus gives back: { n, from }. 1, unless a feat says the pool refills, or that enough
+   * points spent since the last Refocus (spent) give more back. */
+  function refocusGain(ch, spent) {
+    let out = { n: 1, from: null };
+    for (const o of ch.options.concat(ch.passives || [])) for (const s of String(o.text || '').split(/(?<=[.!?])\s+|\n+/)) {
+      if (/\bwhen(?:ever)? you Refocus\b.*\b(?:refill your focus pool|regain all your Focus Points)\b/i.test(s)) return { n: Infinity, from: o.name };
+      const more = /\brecover (\d+) Focus Points when you Refocus\b/i.exec(s), need = /\bspent at least (\d+) Focus Points\b/i.exec(s);
+      if (more && Number(more[1]) > out.n && (!need || spent >= Number(need[1]))) out = { n: Number(more[1]), from: o.name };
+    }
+    return out;
+  }
+  /** Refocus (10 minutes): Focus Points back. Returns { tracker, n, from (the feat that gives more than one) } or { error }. */
   function refocus(tracker, ch) {
     const pool = spellUse(ch, tracker.spells).tracked.map((en) => (en.pools || []).find((p) => p.kind === 'focus')).find(Boolean);
     if (!pool) return { error: 'No Focus Points to get back.' };
     if (!pool.used) return { error: 'Your Focus Points are full.' };
-    return { tracker: adjustSpell(tracker, pool, -1) };
+    const gain = refocusGain(ch, Number.isInteger(tracker.focusSpent) ? tracker.focusSpent : pool.used), n = Math.min(gain.n, pool.used);
+    return { tracker: Object.assign(adjustSpell(tracker, pool, -n), { focusSpent: 0 }), n, from: gain.from };
   }
 
   /* ---------- Skill action outcomes ----------
@@ -839,7 +855,7 @@
   const HEAL_TIERS = [{ rank: 'T', dc: 15, add: 0 }, { rank: 'E', dc: 20, add: 10 }, { rank: 'M', dc: 30, add: 30 }, { rank: 'L', dc: 40, add: 50 }];
   const MEDIC_ADD = { 20: 5, 30: 10, 40: 15 };
   const HEALING_CHECKS = {
-    'treat wounds': { wounded: true, immune: 'The patient can\'t be treated with Treat Wounds again for 1 hour. Treated for a full hour instead, it regains double.' },
+    'treat wounds': { wounded: true, immune: 'The patient can\'t be treated with Treat Wounds again for 1 hour.', more: ' Treated for a full hour instead, it regains double.' },
     'battle medicine': { wounded: false, immune: 'The patient is immune to your Battle Medicine for 1 day.' }
   };
   const RANK_ORDER = ['U', 'T', 'E', 'M', 'L'];
@@ -871,7 +887,8 @@
       t.avg = Number.isFinite(bonus) ? Math.round(healAverage(bonus, t) * 10) / 10 : null;
       if (t.avg !== null && t.avg > best.avg) best = t;
     }
-    return { name: o.name, wounded: info.wounded, immune: info.immune, tiers, best: best.dc };
+    const quick = info.wounded && has1(ch, 'continual recovery');
+    return { name: o.name, wounded: info.wounded, immune: (quick ? 'With Continual Recovery, the patient can be treated again after 10 minutes.' : info.immune) + (info.more || ''), tiers, best: best.dc };
   }
   /** The tier for a DC picked on the card, else the one that heals the most on average. */
   function healTier(hc, dc) { return hc.tiers.find((t) => t.dc === Number(dc)) || hc.tiers.find((t) => t.dc === hc.best) || hc.tiers[0]; }
@@ -2049,6 +2066,7 @@
     const left = pool.total - turn.actionsUsed;
     let unlockedBy = null;
 
+    if (o.id === 'core:refocus') { const p = focusPool(ctx.character, ctx.spells); if (p && !p.used) reasons.push('Your Focus Points are full.'); }
     if (o.cost === null && !(ctx.exploring && !(o.item && o.item.time))) checks.push(o.item && o.item.time ? 'Takes ' + o.item.time + '.' : o.trainedOnly || o.group === 'exploration' ? 'Takes longer than a turn.' : 'No action cost given.');
     if (pool.cantAct) reasons.push('You can\'t act.');
     else if (typeof o.cost === 'number' && o.cost > left) reasons.push(left <= 0 ? 'No actions left.' : 'Needs ' + o.cost + ' actions; ' + left + ' left.');
@@ -2212,12 +2230,14 @@
     if (slots && ch && o.spell && !o.spell.cantrip) {
       const info = spellUse(ch, tr.spells).byOption[o.id];
       const next = info && spendSpell(tr.spells, info, more.castRank);
+      if (next && info.kind === 'focus') countFocus(tr, 1, (focusPool(ch, tr.spells) || {}).used);
       if (next) tr.spells = next;
     }
     // the spell a Spellstrike carries is cast with it (more.spell: { id, rank })
     const carried = ch && more.spell && (ch.options || []).find((x) => x.id === more.spell.id);
     if (slots && carried && !carried.spell.cantrip) {
       const info = spellUse(ch, tr.spells).byOption[carried.id], next = info && spendSpell(tr.spells, info, more.spell.rank);
+      if (next && info.kind === 'focus') countFocus(tr, 1, (focusPool(ch, tr.spells) || {}).used);
       if (next) tr.spells = next;
     }
     // what was cast, for what follows it this turn (Arcane Cascade's damage type, Sustaining Steel)
@@ -2630,7 +2650,7 @@
     const tr = Object.assign(JSON.parse(JSON.stringify(tracker)), { mode: 'encounter', turn: freshTurn(), round: 1 });
     if (tracker.turn && tracker.turn.ammo) tr.turn.ammo = tracker.turn.ammo;
     delete tr.endAsk;
-    return tr;
+    return closeTime(tr);
   }
   /** What ending the encounter would take off you, by name. */
   function encounterEnds(tracker, ch) {
@@ -2649,7 +2669,7 @@
     if (at.live && !tracker.liveSeen) {
       const tr = Object.assign({}, tracker, { liveSeen: true }, at.auto ? { mode: 'encounter' } : null);
       delete tr.endAsk;
-      return tr;
+      return closeTime(tr);
     }
     if (at.over && tracker.liveSeen) {
       const tr = Object.assign({}, tracker, { liveSeen: false });
@@ -2715,6 +2735,85 @@
     if (o.uses) { const r = usesBack(tr, ch); tr = r.tracker; back = r.back; }
     return { tracker: tr, ended, back };
   }
+
+  /* ---------- Activities on the clock ----------
+   * An activity takes its minutes from time you already added and left open (the last entries of clock.log with no
+   * "what": 30 minutes are three blocks to fill), then adds what is still missing. Its entry carries act: true. Two can
+   * share the same time (share), never three: Refocusing while tending wounds. Only 10 minutes up to an hour are counted: shorter ones
+   * don't move the clock, and an hour or more is the player's to add. */
+  const ACTIVITY_MINUTES = { 'treat wounds': 10, refocus: 10, repair: 10, 'identify magic': 10, 'identify alchemy': 10, 'affix a talisman': 10, impersonate: 10 };
+  const FASTER = { repair: 'quick repair', 'identify magic': 'quick identification', 'identify alchemy': 'alchemical assessment' };
+  /** The minutes a card takes on the clock, or 0: a known activity's, a spell's or an item's own time, or what its text says. */
+  function activityTime(o, ch) {
+    if (!o || o.cost !== null || o.strike || o.pet || o.group === 'passive') return 0;
+    const k = C.key(o.name), said = (t) => { const m = /^(\d+) minutes?$/i.exec(String(t || '').trim()); return m ? Number(m[1]) : 0; };
+    let min = 0;
+    if (o.spell) min = said(o.spell.time);
+    else if (o.item) min = said(o.item.time);
+    else if (ACTIVITY_MINUTES[k]) min = FASTER[k] && has1(ch, FASTER[k]) ? 0 : ACTIVITY_MINUTES[k];
+    else for (const s of String(o.text || '').split(/(?<=[.!?])\s+|\n+/)) {
+      const m = /^(?:Effect )?(?:You (?:can )?)?spend (\d+) minutes\b/i.exec(s);
+      if (m && !/daily preparations/i.test(s)) { min = Number(m[1]); break; }
+    }
+    return min >= 10 && min < 60 ? min : 0;
+  }
+  /** Where the open time starts in the clock's list. */
+  function openFrom(log) { let i = log.length; while (i && !log[i - 1].what) i--; return i; }
+  const minutesIn = (list) => list.reduce((n, x) => n + x.min, 0);
+  /** Minutes added and not filled by an activity yet. */
+  function openTime(tracker) { const log = clockOf(tracker).log; return minutesIn(log.slice(openFrom(log))); }
+  /** The last activity, which another can share its time with: { what, min } or null. */
+  function shareable(tracker) { const log = clockOf(tracker).log, x = log[openFrom(log) - 1]; return x && x.act ? x : null; }
+  /** Open time is over (a fight starts, or the player says so), and nothing shares time with what came before. */
+  function closeTime(tracker) {
+    if (!tracker.clock || !(tracker.clock.log || []).length) return tracker;
+    return Object.assign({}, tracker, { clock: Object.assign({}, tracker.clock, { log: tracker.clock.log.map((x) => ({ min: x.min, what: x.what || 'Exploring' })) }) });
+  }
+  /** How an activity of min minutes fits: { add: minutes the clock moves, start: clock.at when it began, shared: what it
+   * shares its time with, or null }. */
+  function fitTime(tracker, min, share) {
+    const c = clockOf(tracker), i = openFrom(c.log), with1 = share ? shareable(tracker) : null;
+    if (with1) return { add: Math.max(0, min - with1.min), start: c.at - minutesIn(c.log.slice(i - 1)), shared: with1.what };
+    const open = minutesIn(c.log.slice(i));
+    return { add: Math.max(0, min - open), start: c.at - open, shared: null };
+  }
+  /** An activity done: its time on the clock. opts: { share } and addTime's. Returns { tracker, add, start, shared, ended, back }. */
+  function spendActivity(tracker, ch, name, min, opts) {
+    const o = opts || {}, fit = fitTime(tracker, min, o.share), log = clockOf(tracker).log, i = openFrom(log), open = minutesIn(log.slice(i));
+    const r = fit.add ? addTime(tracker, ch, fit.add, Object.assign({}, o, { what: name })) : { tracker, ended: [], back: [] };
+    const mine = fit.shared ? log.slice(0, i - 1).concat({ min: Math.max(min, log[i - 1].min), what: (fit.shared + ' + ' + name).slice(0, 80) }, log.slice(i))
+      : log.slice(0, i).concat({ min, what: name, act: true }, open > min ? { min: open - min, what: '' } : []);
+    const tr = Object.assign({}, r.tracker, { clock: Object.assign({}, clockOf(r.tracker), { log: mine.slice(-CLOCK_LOG) }) });
+    return Object.assign({ tracker: tr, ended: r.ended, back: r.back }, fit);
+  }
+
+  /* ---------- Who was treated ----------
+   * tracker.treated: { 'treat wounds:<patient>': { what, name, until: clock.at, or 'day' } }. A patient is 'me' or a name
+   * in small letters, so it is the same one with or without the Owlbear link. tracker.party: names typed in. */
+  const patientKey = (name) => String(name || '').trim().toLowerCase();
+  /** How many patients one check can treat (Ward Medic). */
+  function patientsMax(o, ch) {
+    if (C.key(o.name) !== 'treat wounds' || !has1(ch, 'ward medic')) return 1;
+    return { M: 4, L: 8 }[C.skillRank(ch, 'medicine')] || 2;
+  }
+  /** Patients treated, from clock.at start on. who: [{ key, name }]. Treat Wounds: again after an hour from its start (10
+   * minutes with Continual Recovery). Battle Medicine: a day, until daily preparations here (an hour on you with Godless Healing). */
+  function treat(tracker, o, ch, who, start) {
+    const k = C.key(o.name), treated = Object.assign({}, tracker.treated);
+    for (const p of who) {
+      const min = k === 'treat wounds' ? (has1(ch, 'continual recovery') ? 10 : 60) : p.key === 'me' && has1(ch, 'godless healing') ? 60 : null;
+      treated[k + ':' + p.key] = { what: o.name, name: p.name, until: min ? start + min : 'day' };
+    }
+    return Object.assign({}, tracker, { treated });
+  }
+  /** Who can't be treated yet: [{ id, key, what, name, left: minutes, or 'day' }]. */
+  function treatedNow(tracker) {
+    const at = clockOf(tracker).at;
+    return Object.entries((tracker && tracker.treated) || {}).map(([id, t]) => ({ id, key: id.slice(id.indexOf(':') + 1), what: t.what, name: t.name, left: t.until === 'day' ? 'day' : t.until - at }))
+      .filter((t) => t.left === 'day' || t.left > 0);
+  }
+  function untreat(tracker, id) { const treated = Object.assign({}, tracker.treated); delete treated[id]; return Object.assign({}, tracker, { treated }); }
+
   /** The clock back to nothing. What was used keeps its time. */
   function clearClock(tracker) { return Object.assign({}, tracker, { clock: { total: 0, at: clockOf(tracker).at, log: [] } }); }
 
@@ -2738,7 +2837,7 @@
   function newDay(tracker) {
     const tr = clearClock(endEncounter(tracker, { options: [] }));
     for (const c of (tr.conditions || []).filter((x) => x.until)) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
-    return Object.assign(tr, { uses: {}, usedAt: {}, spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
+    return Object.assign(tr, { uses: {}, usedAt: {}, treated: {}, focusSpent: 0, spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
   }
 
   /** The filter beside the search: basic actions everyone has, what comes from gear (Strikes, items), and the rest (class
@@ -2935,6 +3034,7 @@
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, clearClock,
+    activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

@@ -1,5 +1,5 @@
 {
-  "_about": "The actions every character has. Rules text, cost and traits come from shared/data/reference/actions.json; this list only says which actions, where they sit, which skill rolls them and whether that skill must be trained. group: offense, defense, move, reaction, skill, utility, exploration. skill \"trained\": a picker of every skill the character is trained in (Aid); alt: more skills for the picker (Escape).",
+  "_about": "The actions every character has. Rules text, cost and traits come from shared/data/reference/actions.json; this list only says which actions, where they sit, which skill rolls them and whether that skill must be trained. group: offense, defense, move, reaction, skill, utility, exploration. skill \"trained\": a picker of every skill the character is trained in (Aid); alt: more skills for the picker (Escape). needs \"focus\": only with a focus spell.",
   "Stride": { "group": "move" },
   "Step": { "group": "move" },
   "Stand": { "group": "move" },
@@ -63,6 +63,8 @@
   "Make an Impression": { "group": "exploration", "skill": "diplomacy" },
   "Gather Information": { "group": "exploration", "skill": "diplomacy" },
   "Impersonate": { "group": "exploration", "skill": "deception" },
+  "Refocus": { "group": "exploration", "needs": "focus" },
+  "Affix a Talisman": { "group": "exploration" },
   "Treat Wounds": { "group": "exploration", "skill": "medicine", "trained": true },
   "Treat Poison": { "group": "skill", "skill": "medicine", "trained": true },
   "Treat Disease": { "group": "exploration", "skill": "medicine", "trained": true },

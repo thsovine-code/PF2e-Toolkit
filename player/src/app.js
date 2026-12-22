@@ -138,7 +138,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -229,6 +229,8 @@
       { key: 'autoDurations', label: 'Durations run down with the exploration clock', hint: 'Effects and conditions lose the time you add. Off: the time added has a button for it in the rolls.' },
       { key: 'autoClockEnd', label: 'End effects of 10 minutes or more without asking', hint: 'Off: when added time would end one, you can end it or keep it.', needs: 'autoDurations' },
       { key: 'autoUses', label: 'Uses come back with the exploration clock', hint: 'What you can do once every 10 minutes or once an hour. Off: a button in the rolls.' },
+      { key: 'autoActivityTime', label: 'Activities take their time', hint: 'While exploring, Treat Wounds, Refocus, Repair and the like move the clock 10 minutes, or fill time you added. Off: a button in the rolls.' },
+      { key: 'autoTreated', label: 'Remember who was treated', hint: 'And when they can be again: Treat Wounds and Battle Medicine. Off: a button in the rolls.' },
       { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC, saves, skills and Speed follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
       { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
@@ -327,7 +329,9 @@
         skillPick: {},         // { option id: the skill picked on its card (Aid, Escape) }
         spellMode: {},         // { Harm or Heal's option id: 'heal' | 'harm', picked on its card }
         clockWhat: '',         // what the time added to the exploration clock was for
-        clockAsk: null,        // { min, what, names }: it would end effects of 10 minutes or more, waiting for the answer
+        clockAsk: null,        // { min, what, names }: it would end effects of 10 minutes or more, waiting for the answer (go)
+        clockShare: false,     // the next activity shares the last one's time
+        patients: [],          // who your next Treat Wounds or Battle Medicine is for: 'me' and names in small letters
         healPick: {},          // { healing check's option id: the DC picked on its card (Treat Wounds, Battle Medicine) }
         activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
         targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
@@ -425,6 +429,13 @@
       /** What watches the table for an encounter starting or ending (O.modeStep). */
       modeKey() { return [this.activeId, this.liveEncounter, this.encounterOver, !!(this.tracker && this.tracker.liveSeen)].join(':'); },
       clock() { return O.clockOf(this.tracker); },
+      openTime() { return O.openTime(this.tracker); },
+      /** The clock's list, without the open time at its end, which has a row of its own. */
+      clockRows() { const l = this.clock.log; let i = l.length; while (i && !l[i - 1].what) i--; return l.slice(0, i); },
+      shareable() { return O.shareable(this.tracker); },
+      /** What can fill open time: the cards that take minutes and can be used now. */
+      fillers() { return this.exploring && this.openTime ? this.cardsNow.filter((c) => c.view.status !== 'blocked' && O.activityTime(c.o, this.character)) : []; },
+      waiting() { return this.tracker ? O.treatedNow(this.tracker) : []; },
       /** An encounter left without ending it: what ending it clears, or null when there is nothing to ask. */
       endAsk() { return this.tracker && this.tracker.endAsk ? O.encounterEnds(this.tracker, this.character) : null; },
       planPending() { return !!(this.planOn && this.tracker && this.plan.some((p) => !p.done)); },
@@ -1084,7 +1095,7 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.runeEdit = null; this.clockAsk = null; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.runeEdit = null; this.clockAsk = null; this.clockShare = false; this.patients = []; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
       'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
@@ -2070,11 +2081,15 @@
        * The d20s are rolled first (by Dice+ in Owlbear when it is on), then the card is used with them. */
       use(card, actions, opts) {
         const o = card.o;
+        if (o.id === 'core:refocus') { this.refocus(opts); return; }
         // A second Command, or one after a mature companion acted on its own: against the rules, so asked first.
         const cmd = O.commandOf(o, this.character), cs = cmd && O.petStatus(this.character, this.tracker.turn, cmd);
         if (cs && (cs.commands || cs.matureUsed) && !confirm(cs.matureUsed
           ? cs.name + ' already used its one action on its own this round, so it can\'t be commanded. Command it anyway?'
           : cs.name + ' has already been commanded this turn, and a minion acts once per turn. Command it again anyway?')) return;
+        // Its minutes would end a long effect: asked before anything is rolled or spent.
+        const min = this.prefs.autoActivityTime && !(opts && opts.timed) ? this.timeOf(o) : 0;
+        if (min && this.askTime(O.fitTime(this.tracker, min, this.clockShare).add, o.name, (keep) => this.act(card, actions, Object.assign({}, opts, { timed: { keep } })))) return;
         // A Strike activity rolls its Strikes, as the turn really stands, with the weapons picked on the card.
         const av = O.activityStrikes(o, this.character, this.tracker, this.activityPick[o.id]);
         if (av && av.strikes.length) {
@@ -2087,6 +2102,7 @@
         this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
       },
       useNow(card, view, actions, opts, pre) {
+        const timed = this.timeOf(card.o), who = this.healNow(card.o) ? this.patientRows(card.o).filter((p) => p.on).map((p) => ({ key: p.key, name: p.name })) : [];
         const o = card.o, useId = o.item || o.strike ? Date.now() + Math.random() : null;
         let roll = null;
         if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
@@ -2112,6 +2128,10 @@
           if (roll.degree) tr = this.resolve(roll, act, roll.degree, tr);
         }
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
+        const took = this.takeTime(tr, o.name, timed, opts && opts.timed && opts.timed.keep);
+        tr = took.tr;
+        if (who.length && this.prefs.autoTreated) tr = O.treat(tr, o, this.character, who, took.start);
+        if (roll) Object.assign(roll, took.entry, who.length ? { treat: { id: o.id, who, start: took.start, due: !this.prefs.autoTreated }, healMany: who.length > 1 } : null);
         this.setTracker(tr);
         if (roll && o.strike) this.noteShots(before, [o], [roll], useId);
         if (roll && roll.cardId && roll.degree) this.cardResult(roll, roll.degree);
@@ -2120,6 +2140,8 @@
         const spent = !s ? '' : !this.prefs.autoSlots && s.left > 0 ? ' · mark what it spends in the Spells panel' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : ' · cast for the day';
         if (!roll) {
           const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent, planKey: (opts && opts.planKey) || null });
+          Object.assign(e, took.entry);
+          if (timed) e.sub = spent.replace(/^ · /, '') || undefined;
           // A save spell: what each of the target's results does, and its damage to roll once for every target.
           // Harm and Heal: healing one creature has no save, only the healing to roll; in an area the one roll does both.
           const vital = O.vitalCast(o, this.character, { mode: this.vitalMode(o, opts), actions, castRank });
@@ -2318,11 +2340,14 @@
       /** A pip in the Spells panel: a full one spends it, a spent one gives it back. */
       tapPool(p, i) { this.setTracker(O.adjustSpell(this.tracker, p.use, i < p.max - p.used ? 1 : -1)); },
       resizePool(p, by) { this.setTracker(O.resizePool(this.tracker, p.use, by)); },
-      refocus() {
+      refocus(opts) {
+        const min = this.exploring ? 10 : 0;
         const res = O.refocus(this.tracker, this.character);
         if (res.error) { this.flash(res.error); return; }
-        this.setTracker(res.tracker);
-        this.addLog({ title: 'Refocus', sub: '10 minutes · 1 Focus Point back' });
+        if (min && this.prefs.autoActivityTime && !(opts && opts.timed) && this.askTime(O.fitTime(this.tracker, min, this.clockShare).add, 'Refocus', (keep) => this.refocus({ timed: { keep } }))) return;
+        const took = this.takeTime(res.tracker, 'Refocus', min, opts && opts.timed && opts.timed.keep);
+        this.setTracker(took.tr);
+        this.addLog(Object.assign({ title: 'Refocus', sub: (min ? '' : '10 minutes · ') + res.n + ' Focus Point' + (res.n === 1 ? '' : 's') + ' back' + (res.from ? ' (' + res.from + ')' : '') }, took.entry));
       },
       rollOnly(card) {
         const view = card.view.roll;
@@ -2497,17 +2522,95 @@
         if (was !== this.exploring) this.flash(this.exploring ? 'The encounter is over: Exploration.' : 'An encounter started.');
       },
       timeText(min) { return O.timeText(min); },
-      /** Minutes on the exploration clock. keep: the answer when it would end an effect of 10 minutes or more (true: it stays);
-       * undefined asks first. */
-      addTime(min, what, keep) {
-        const does = { durations: this.prefs.autoDurations, uses: this.prefs.autoUses }, names = O.timeEnds(this.tracker, min).long;
+      /** Asks before added minutes end an effect of 10 minutes or more; go(keep) does it once answered (keep: it stays).
+       * True when it is asking. */
+      askTime(min, what, go) {
+        const names = min ? O.timeEnds(this.tracker, min).long : [];
         this.clockAsk = null;
-        if (does.durations && !this.prefs.autoClockEnd && keep === undefined && names.length) { this.clockAsk = { min, what, names }; return; }
-        const r = O.addTime(this.tracker, this.character, min, Object.assign({ what, keep: !!keep }, does));
+        if (!this.prefs.autoDurations || this.prefs.autoClockEnd || !names.length) return false;
+        this.clockAsk = { min, what, names, go };
+        this.$nextTick(() => { const el = document.querySelector('.clock-ask'); if (el) el.scrollIntoView({ block: 'center' }); });
+        return true;
+      },
+      answerTime(keep) { const go = this.clockAsk.go; this.clockAsk = null; go(keep); },
+      timeSwitches(keep) { return { durations: this.prefs.autoDurations, uses: this.prefs.autoUses, keep: !!keep }; },
+      /** What of added time is still to do by hand, for its line in the rolls. */
+      timeByHand(min) { return min ? { min, durations: !this.prefs.autoDurations, uses: !this.prefs.autoUses } : null; },
+      /** Minutes on the exploration clock. With no words for them they are open: the next activities fill them. */
+      addTime(min, what, keep) {
+        if (keep === undefined && this.askTime(min, what, (k) => this.addTime(min, what, k))) return;
+        const r = O.addTime(this.tracker, this.character, min, Object.assign({ what }, this.timeSwitches(keep)));
         this.setTracker(r.tracker);
         this.clockWhat = '';
-        this.addLog({ title: (what || 'Exploring') + ': ' + O.timeText(min), sub: this.timeSub(r) || undefined, clock: { min, durations: !does.durations, uses: !does.uses } });
+        this.addLog({ title: (what || 'Exploring') + ': ' + O.timeText(min), sub: this.timeSub(r) || undefined, clock: this.timeByHand(min) });
       },
+      /** The minutes a card moves the clock by, here and now: none in an encounter. */
+      timeOf(o) { return this.exploring ? O.activityTime(o, this.character) : 0; },
+      timeLine(o) {
+        const min = this.timeOf(o);
+        if (!min) return '';
+        const f = O.fitTime(this.tracker, min, this.clockShare);
+        return !this.prefs.autoActivityTime ? 'takes ' + min + ' min' : f.shared ? 'in the same time as ' + f.shared : f.add === min ? 'takes ' + min + ' min' : f.add ? 'fills your open time, and ' + f.add + ' min more' : 'fills ' + min + ' of your ' + O.timeText(O.openTime(this.tracker));
+      },
+      /** An activity's time, put on the tracker given. Returns { tr, start (clock.at when it began), entry: what its line in the
+       * rolls says of it }. */
+      takeTime(tr, name, min, keep) {
+        const start = O.clockOf(tr).at;
+        if (!min) return { tr, start, entry: {} };
+        if (!this.prefs.autoActivityTime) return { tr, start, entry: { timeDue: { min, what: name } } };
+        const r = O.spendActivity(tr, this.character, name, min, Object.assign({ share: this.clockShare }, this.timeSwitches(keep)));
+        this.clockShare = false;
+        const note = r.shared ? 'In the same time as ' + r.shared + '.' : r.add < min ? 'Filled ' + O.timeText(min - r.add) + ' of your open time' + (r.add ? ', and ' + r.add + ' min more' : '') + '.' : 'Took ' + O.timeText(min) + '.';
+        return { tr: r.tracker, start: r.start, entry: { took: [note, this.timeSub(r)].filter(Boolean).join(' '), clock: this.timeByHand(r.add) } };
+      },
+      /** An activity's time added by hand from its line in the rolls, while the app doesn't. */
+      addDue(e, keep) {
+        const d = e.timeDue, fit = O.fitTime(this.tracker, d.min, this.clockShare);
+        if (keep === undefined && this.askTime(fit.add, d.what, (k) => this.addDue(e, k))) return;
+        const r = O.spendActivity(this.tracker, this.character, d.what, d.min, Object.assign({ share: this.clockShare }, this.timeSwitches(keep)));
+        this.clockShare = false;
+        this.setTracker(r.tracker);
+        Object.assign(e, { timeDue: null, took: ['Time added.', this.timeSub(r)].filter(Boolean).join(' '), clock: this.timeByHand(r.add) });
+      },
+      leaveOpen() { this.setTracker(O.closeTime(this.tracker)); },
+
+      /* ---------- Who is treated ---------- */
+      /** The patients a healing check can be for: you, your allies in the room, and names typed in; with how long until each
+       * can be treated again. */
+      patientRows(o) {
+        const rows = [{ key: 'me', name: 'You' }], waits = O.treatedNow(this.tracker).filter((t) => t.what === o.name);
+        const put = (name, more) => { const key = O.patientKey(name); if (key && !rows.some((r) => r.key === key)) rows.push(Object.assign({ key, name }, more)); };
+        for (const a of this.allies) put(a.name, { ally: a.id });
+        for (const n of this.tracker.party || []) put(n, { typed: true });
+        for (const r of rows) { const w = waits.find((t) => t.key === r.key); r.left = w ? w.left : 0; r.on = this.patients.includes(r.key); }
+        return rows;
+      },
+      patientsMax(o) { return O.patientsMax(o, this.character); },
+      waitText(left) { return left === 'day' ? 'again tomorrow' : 'again in ' + O.timeText(left); },
+      setPatients(keys) {
+        this.patients = keys;
+        const a = keys.length === 1 && this.allies.find((x) => O.patientKey(x.name) === keys[0]);
+        this.healFor = keys.length !== 1 ? '' : keys[0] === 'me' ? 'me' : a ? a.id : '';
+      },
+      pickPatient(o, key) {
+        const max = this.patientsMax(o), on = this.patients;
+        this.setPatients(on.includes(key) ? on.filter((x) => x !== key) : max === 1 ? [key] : on.concat(key).slice(-max));
+      },
+      addPatient(o, ev) {
+        const name = ev.target.value.trim().slice(0, 40), key = O.patientKey(name);
+        ev.target.value = '';
+        if (!key) return;
+        if (!this.patientRows(o).some((r) => r.key === key)) this.setTracker(Object.assign({}, this.tracker, { party: (this.tracker.party || []).concat(name) }));
+        if (!this.patients.includes(key)) this.pickPatient(o, key);
+      },
+      dropPatient(p) {
+        if (!p.typed) return;
+        this.setPatients(this.patients.filter((x) => x !== p.key));
+        this.setTracker(Object.assign({}, this.tracker, { party: this.tracker.party.filter((n) => O.patientKey(n) !== p.key) }));
+      },
+      untreat(id) { this.setTracker(O.untreat(this.tracker, id)); },
+      /** Notes the treated by hand from the log, while the app doesn't. */
+      markTreated(e) { this.setTracker(O.treat(this.tracker, this.optionOf(e.treat.id), this.character, e.treat.who, e.treat.start)); e.treat = Object.assign({}, e.treat, { due: false }); },
       timeSub(r) { return [(r.ended || []).length ? r.ended.join(', ') + ' ended.' : '', (r.back || []).length ? r.back.join(', ') + (r.back.length === 1 ? ' is' : ' are') + ' back.' : ''].filter(Boolean).join(' '); },
       /** What added time does, by hand from its line in the rolls ('durations' or 'uses'), while the app doesn't. */
       clockByHand(e, what) {
@@ -2585,7 +2688,7 @@
         const o = this.optionOf(e.cardId);
         if (!o || !degree) return;
         const act = O.skillAction(o);
-        if (!act) e.outcome = { label: DEGREE_LABEL[degree], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), text: O.resultLine(O.textOf(o), degree) || (degree === 'criticalSuccess' && O.resultLine(O.textOf(o), 'success')) || (/ail/.test(degree) ? 'No effect.' : 'It works: see the card.'), applied: [] };
+        if (!act && !e.heal) e.outcome = { label: DEGREE_LABEL[degree], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), text: O.resultLine(O.textOf(o), degree) || (degree === 'criticalSuccess' && O.resultLine(O.textOf(o), 'success')) || (/ail/.test(degree) ? 'No effect.' : 'It works: see the card.'), applied: [] };
         this.addPuts(e, o, degree);
         if (o.fx) this.addFx(e, o, undefined, degree);
         if (e.rollOnly) return;
@@ -3377,18 +3480,22 @@
       openGive(what) {
         if (!this.allies.length) { this.flash('No allies to help: they need tokens linked in the GM Aid, and the GM to allow it.'); return; }
         const mine = what.kind === 'effect' && (this.tracker.effects || []).some((e) => e.id === what.effect.id);
-        this.give = Object.assign({ picked: what.many ? ['me'].concat(this.allies.map((a) => a.id)) : [], mine }, what);
+        const t = what.entry && what.entry.treat, names = t && t.who.map((p) => p.key);
+        this.give = Object.assign({ picked: what.many ? ['me'].concat(this.allies.filter((a) => !names || names.includes(O.patientKey(a.name))).map((a) => a.id)).filter((x) => x !== 'me' || !names || names.includes('me')) : [], mine }, what);
         if (mine || (what.kind === 'heal' && (what.entry.healedMe || !what.entry.canHealMe))) this.give.picked = this.give.picked.filter((x) => x !== 'me');
       },
       toggleGive(id) { const p = this.give.picked; this.give.picked = p.includes(id) ? p.filter((x) => x !== id) : p.concat(id); },
       /** Picks who your healing is for (again: nobody). */
-      pickHeal(id) { this.healFor = this.healFor === id ? '' : id; this.healAmount = ''; },
+      pickHeal(id) { this.healFor = this.healFor === id ? '' : id; this.healAmount = '';
+        const a = this.allies.find((x) => x.id === this.healFor);
+        this.patients = this.healFor === 'me' ? ['me'] : a ? [O.patientKey(a.name)] : [];
+      },
       /** Whether a card heals someone you can pick here (an area's spell asks once it is rolled), so it shows who. */
       healsOne(o, step) {
         if (!this.allies.length) return false;
         if (O.vitalKind(o)) return this.vitalMode(o, step) === 'heal';
         const h = O.healSpell(o, this.character) || O.abilityHeal(o);
-        return h ? !h.many && !h.only : !!this.healNow(o);
+        return !!h && !h.many && !h.only;      // Treat Wounds and Battle Medicine have their own list of patients
       },
       /** Healing sent to the one picked: n HP, from a log entry (null: typed in by hand). */
       healPicked(n, e) {

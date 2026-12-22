@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=fbff04b8">
+<link rel="stylesheet" href="src/styles.css?v=d3ef3893">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -461,13 +461,24 @@
           </div>
           <div class="clock-ask" v-if="clockAsk" role="alert">
             <span>{{ timeText(clockAsk.min) }} more would end <b>{{ clockAsk.names.join(', ') }}</b>.</span>
-            <button type="button" class="btn small gold" @click="addTime(clockAsk.min, clockAsk.what, false)">End {{ clockAsk.names.length === 1 ? 'it' : 'them' }}</button>
-            <button type="button" class="btn small" @click="addTime(clockAsk.min, clockAsk.what, true)" title="The time is added, and it stays with the time it had left">Keep {{ clockAsk.names.length === 1 ? 'it' : 'them' }}</button>
-            <button type="button" class="btn small ghost" @click="clockAsk = null">Don't add time</button>
+            <button type="button" class="btn small gold" @click="answerTime(false)">End {{ clockAsk.names.length === 1 ? 'it' : 'them' }}</button>
+            <button type="button" class="btn small" @click="answerTime(true)" title="The time is added, and it stays with the time it had left">Keep {{ clockAsk.names.length === 1 ? 'it' : 'them' }}</button>
+            <button type="button" class="btn small ghost" @click="clockAsk = null">Cancel</button>
           </div>
-          <ul class="clock-log" v-if="clock.log.length">
-            <li v-for="(x, i) in clock.log" :key="i"><b>{{ timeText(x.min) }}</b> {{ x.what || 'Exploring' }}</li>
+          <!-- time added and not used yet: activities fill it, 10 minutes each -->
+          <div class="clock-open" v-if="openTime">
+            <span class="blocks" aria-hidden="true"><i v-for="n in Math.min(12, Math.ceil(openTime / 10))" :key="n"></i></span>
+            <span><b>{{ timeText(openTime) }}</b> to fill:</span>
+            <button type="button" class="extra" v-for="c in fillers" :key="c.o.id" :class="{ muted: healNow(c.o) && !patients.length }" @click="act(c)" :title="timeLine(c.o)">{{ c.o.name }}<template v-if="healNow(c.o)"> ({{ patientRows(c.o).filter((p) => p.on).map((p) => p.name).join(', ') || 'nobody picked' }})</template>{{ c.view.roll ? ' ' + signed(c.view.roll.bonus) : '' }}</button>
+            <button type="button" class="mini-btn" @click="leaveOpen" title="It was spent exploring: the next activity takes time of its own">Nothing else</button>
+          </div>
+          <label class="clock-share" v-if="shareable && prefs.autoActivityTime"><input type="checkbox" v-model="clockShare"> Do the next activity in the same {{ timeText(shareable.min) }} as {{ shareable.what }}</label>
+          <ul class="clock-log" v-if="clockRows.length || clock.total">
+            <li v-for="(x, i) in clockRows" :key="i"><b>{{ timeText(x.min) }}</b> {{ x.what || 'Exploring' }}</li>
             <li class="clock-clear"><button type="button" class="mini-btn" @click="clearClock" title="The total and this list back to nothing. Effects keep their time.">Start over</button></li>
+          </ul>
+          <ul class="clock-log treated" v-if="waiting.length" aria-label="Treated">
+            <li v-for="t in waiting" :key="t.id"><b>{{ t.name }}</b> {{ t.what }} {{ waitText(t.left) }} <button type="button" class="mini-btn" @click="untreat(t.id)" :title="'They can be treated now: take this off'" :aria-label="'Take ' + t.name + ' off the treated'">&times;</button></li>
           </ul>
         </section>
 
@@ -745,6 +756,9 @@
               <button class="mini-btn" v-if="!e.outcome || e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, true) : spellAttackDamage(e, true)">{{ e.outcome ? 'Double damage' : 'Crit' }}</button>
             </div>
             <rider-rows :e="e"></rider-rows>
+            <div class="ls" v-if="e.took">{{ e.took }}</div>
+            <div class="ls" v-if="e.treat">Treated: {{ e.treat.who.map((p) => p.name).join(', ') }} <button class="mini-btn" v-if="e.treat.due" @click="markTreated(e)">Remember when</button></div>
+            <div class="lb" v-if="e.timeDue"><button class="mini-btn" @click="addDue(e)">Add its {{ timeText(e.timeDue.min) }}</button></div>
             <div class="lb" v-if="e.clock && (e.clock.durations || e.clock.uses)">
               <button class="mini-btn" v-if="e.clock.durations" @click="clockByHand(e, 'durations')">Run durations down {{ timeText(e.clock.min) }}</button>
               <button class="mini-btn" v-if="e.clock.uses" @click="clockByHand(e, 'uses')">Bring back what's ready</button>
@@ -1186,7 +1200,7 @@
             </div>
             <p class="quiet" v-if="en.pools.some(p => p.guess)">Pathbuilder gave no slot count: set it with &minus; and +.</p>
           </div>
-          <button class="btn small ghost" v-if="spellPanels.some(en => en.pools.some(p => p.kind === 'focus'))" @click="refocus" title="10 minutes: one Focus Point back">Refocus</button>
+          <button class="btn small ghost" v-if="spellPanels.some(en => en.pools.some(p => p.kind === 'focus'))" @click="refocus()" title="10 minutes: a Focus Point back, or more with a feat that says so">Refocus</button>
         </section>
       </teleport>
       <teleport defer :to="barOn ? '#foot-states' : '#side-states'" v-if="(barOn || sideOn) && states.length">
@@ -1374,6 +1388,7 @@
         <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll') + whyRoll(c)">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
         <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">{{ planning ? 'Plan' : c.o.spell ? 'Cast' : 'Use' }}</button>
         <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">Use ({{ c.o.item.time }})</button>
+        <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
       </span>
     </div>
     <div class="extras fx-offers cl-rem" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
@@ -1520,6 +1535,11 @@
       </select>
       <span class="quiet">heals {{ healFormula(healNow(c.o).tier, false) }}, critical {{ healFormula(healNow(c.o).tier, true) }}</span>
     </label>
+    <!-- who is treated, and how long until each can be again -->
+    <div class="extras heal-for" v-if="healNow(c.o)" role="group" aria-label="Who you treat"><span class="quiet">Treating{{ patientsMax(c.o) > 1 ? ' (up to ' + patientsMax(c.o) + ')' : '' }}</span>
+      <button v-for="p in patientRows(c.o)" :key="p.key" class="extra" :class="{ on: p.on, waits: p.left }" :aria-pressed="p.on" @click.stop="pickPatient(c.o, p.key)" v-hold="(e) => { e.preventDefault(); e.stopPropagation(); dropPatient(p); }" :title="p.typed ? 'Right-click or long-press takes this name off the list' : null">{{ p.name }}<template v-if="p.left"> &middot; {{ waitText(p.left) }}</template></button>
+      <input type="text" class="patient-add" maxlength="40" placeholder="+ name" aria-label="Add a patient" @keydown.enter="addPatient(c.o, $event)" @change="addPatient(c.o, $event)">
+    </div>
     <!-- a card that heals: who it is for (the same pick as clicking them in Allies) -->
     <div class="extras heal-for" v-if="healsOne(c.o, step)" role="group" aria-label="Who it heals"><span class="quiet">Heals</span>
       <button v-for="a in [{ id: 'me', name: 'You' }].concat(allies)" :key="a.id" class="extra" :class="{ on: healFor === a.id }" :aria-pressed="healFor === a.id" @click.stop="pickHeal(a.id)">{{ a.name }}</button>
@@ -1545,11 +1565,13 @@
         <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Use' }}
       </button>
       <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">Use ({{ c.o.item.time }})</button>
+      <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
       <button v-if="c.view.roll && assuranceFor(c.o) && !planning" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act(undefined, { fixed: assuranceFor(c.o) })" :title="'Assurance: a result of ' + assuranceFor(c.o) + ' instead of rolling, with no other bonuses or penalties'">Assurance {{ assuranceFor(c.o) }}</button>
       <button v-if="c.view.roll" class="btn small ghost dice-btn" @click="rollOnly(c)" title="Roll only: roll it without spending anything" aria-label="Roll only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20.2 7.2v9.6L12 21.5l-8.2-4.7V7.2z"/><path d="M12 7.6 16.4 15H7.6z"/><path d="M3.8 7.2 12 7.6l8.2-.4M3.8 7.2 7.6 15M20.2 7.2 16.4 15M3.8 16.8 7.6 15M20.2 16.8 16.4 15M7.6 15 12 21.5 16.4 15"/></svg></button>
       <span class="btn-pair" v-if="c.o.strike" role="group" aria-label="Roll damage">
         <button class="btn small ghost" @click="rollStrikeDamage(c.o, false, svOf(c.o, c.view).damage)" title="Roll its damage">Damage</button><button class="btn small ghost" @click="rollStrikeDamage(c.o, true, svOf(c.o, c.view).damage)" title="Roll its damage for a critical hit (doubled)">Crit</button>
       </span>
+      <span class="quiet took" v-if="timeOf(c.o)">{{ timeLine(c.o) }}</span>
     </div>
 
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
@@ -1579,9 +1601,9 @@
 <script src="../shared/src/effects.js?v=d85f0329"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
-<script src="src/character.js?v=d2906f08"></script>
+<script src="src/character.js?v=a9a9a144"></script>
 <script src="src/gear.js?v=83b8031e"></script>
-<script src="src/options.js?v=6ab8c5a2"></script>
+<script src="src/options.js?v=67621cff"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1590,6 +1612,6 @@
 <script src="src/gm-sync.js?v=00562294"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=10425cea"></script>
+<script src="src/app.js?v=7b97f4ef"></script>
 </body>
 </html>
