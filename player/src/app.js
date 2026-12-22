@@ -291,6 +291,7 @@
         // (its log entry; null while the dice are out), n (raised to land it again), landed }; the damage slot has total.
         hl: null,
         catalog: null,                        // the catalogue window: { search, kind, level, common, shown, n: { name: count }, open: name, ready, error }
+        gearDiff: null,                       // after importing a file again: { id, name, rows (G.differences), picks, before: the tracker, full: the character }
         gearBook: saved.gearBook || {},       // what is kept of each item added from the catalogue (C.bookEntry), by name
         gearDrag: null,                       // an item being dragged in the Gear tab: { key, over }
         dragKey: null,         // the This turn step being dragged
@@ -1013,7 +1014,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
+        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.gearDiff = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -1214,7 +1215,11 @@
           if (label === 'the demo') ch.demo = true;
           else this.keepStorage();
           const old = this.trackers[ch.id];
-          const tr = old || this.newTracker(ch);
+          let tr = old || this.newTracker(ch);
+          // Where the gear here and the new file differ: yours is kept, and a window lets the player take the file's.
+          const full = old && old.gear && C.withGear(ch, old.gear.added, this.gearBook), rows = full ? G.differences(full, old, was) : [];
+          if (full && full.gear) tr = G.settle(old, full, rows);
+          this.gearDiff = rows.length ? { id: ch.id, name: ch.name, rows, picks: {}, before: old, full } : null;
           this.characters = Object.assign({}, this.characters, { [ch.id]: ch });
           if (this.unbuilt[ch.id]) { const u = Object.assign({}, this.unbuilt); delete u[ch.id]; this.unbuilt = u; }
           this.trackers = Object.assign({}, this.trackers, { [ch.id]: tr });
@@ -2618,6 +2623,17 @@
         this.gearChange(O.setGearCount(this.tracker, this.character, i.key, typed));
         // the box keeps what was typed when that comes to the same count ("-3" at 0)
         if (ev) { const now = G.itemsOf(this.character, this.tracker).find((x) => x.key === i.key); ev.target.value = now.n; }
+      },
+      /* ---------- Your gear and a file imported again ---------- */
+      diffPick(r) { return this.gearDiff.picks[r.id] || 'mine'; },
+      /** Closing the window keeps yours, which is already so; Done puts in what was picked (one Undo takes it back). */
+      settleGear(all) {
+        const d = this.gearDiff, picks = all ? Object.fromEntries(d.rows.map((r) => [r.id, all])) : d.picks, n = d.rows.filter((r) => (picks[r.id] || 'mine') !== 'mine').length;
+        this.gearDiff = null;
+        if (!n || this.activeId !== d.id) return;
+        const s = G.settle(d.before, d.full, d.rows, picks);
+        this.setTracker(Object.assign({}, this.tracker, { gear: s.gear, held: s.held, dropped: s.dropped, turn: Object.assign({}, this.tracker.turn, { ammo: (s.turn || {}).ammo }) }));
+        this.flash('Gear settled: ' + n + ' as the file has ' + (n === 1 ? 'it' : 'them') + '. Undo goes back to yours.');
       },
       /* ---------- The catalogue ---------- */
       async openCatalog() {

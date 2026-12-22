@@ -1300,6 +1300,13 @@ header.top { z-index: 30; }
 @media (hover: none) { .gi-grip, .gear-hint { display: none; } }
 .gear-list li + li { border-top: 1px solid var(--surface-line); }
 .gear-list li.none .gi-main, .gear-list li.none .gi-bulk { opacity: .5; }
+.diff-box { width: min(640px, 94vw); max-height: 88vh; }
+.diff-list { overflow-y: auto; min-height: 0; }
+.diff-list h4 { margin: 8px 0 2px; }
+.diff-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--surface-line); }
+.diff-row .quiet { font-size: 12px; }
+.diff-picks { display: flex; flex-wrap: wrap; gap: 4px; }
+.diff-end { display: flex; justify-content: flex-end; gap: 8px; }
 .gear-tools { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .gear-tools .gear-search { margin: 0; }
 .cat-box { width: min(700px, 94vw); height: 88vh; }

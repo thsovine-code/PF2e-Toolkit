@@ -138,8 +138,10 @@ import says, with your changes over it:
   is on you: correct it there. The numbers on your sheet don't change with it.
 - **Coins:** type them in. A PDF gives no coins, bags or worn items beyond what the item itself says.
 - **An item's name** opens its rules text, price and level. One the item list doesn't have says so, and you can set its Bulk.
-- **A change is marked** ("Import says 2"), and the open item has a button to go back. Changes are kept apart from the
-  import: importing the file again keeps them, and what you didn't touch follows the new file. Undo works on all of it.
+- **A change is marked** ("Import says 2"), and the open item has a button to go back. Undo works on all of it.
+- **Importing the file again** keeps your changes, and what you didn't touch follows the new file. A window lists where the two
+  differ, the ones the file changed too first: pick **Yours** or **File** for each, or the file's for all. Something you
+  added that the file has now can also be **Both**, added up. Coins are in the list as well.
 
 - **Add items** opens the whole item list: search by name, kind or trait, and narrow it by kind, level or common only. A name
   opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a

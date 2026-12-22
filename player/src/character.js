@@ -523,7 +523,7 @@
    * it needs of each: its record, what was written by hand for it, and its traits' texts. */
   /** { build, rec, hand, traits } for an item by its name; rec is null when the list has none by it. */
   function bookEntry(name, libs) {
-    const L = libsOf(libs), rec = L.gear ? L.gear.get(key(name)) || Ref.find(L.gear, name) || null : null, traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
+    const L = libsOf(libs), rec = L.gear ? L.gear.get(key(name)) || itemRecord(L.gear, name) : null, traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
     for (const t of rec && tl ? (rec.traits || []).map(key) : []) { const r = traitText(tl, t); if (r) traits[t] = r; }
     const hand = rec && libs.abilities && libs.abilities[rec.name];
     return Object.assign({ build: BUILD, rec }, hand ? { hand } : null, { traits });

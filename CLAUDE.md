@@ -288,6 +288,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     **Save or rebuild from `baseCharacter`** (or `characters`), never from `character`, or added items end up in the import.
   - `gearBook` ({ name: C.bookEntry }, saved with the store, outside Undo) holds their records, so the page opens without loading gear.json. `fillBook` gets the missing ones and an older BUILD's.
   - gear.js: `add`, `buy`, `remove`, `sameAs`, `priceOf`, `costOf`, `pay`, `browse`. App: `catalog` (the window), `catalogRows`, `addGear(row, paid)`, `removeGear`.
+- Gear, part 6: importing again (tests in gear-reimport.test.js). `G.differences(ch with its added items, tracker, the character before)` = rows of kind 'item', 'both' (added here, in the file now), 'gone'
+  or 'coins'; `G.settle(tracker, ch, rows, picks)` applies 'mine' (the default), 'file' or 'sum' and measures what is kept against the new file (`was`). addCharacter settles with yours at once and
+  opens `gearDiff`; `settleGear` puts in the picks as one Undo step. A rebuild (`rebuildOld`, a class pick) asks nothing.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.

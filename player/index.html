@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=c2ac5bff">
+<link rel="stylesheet" href="src/styles.css?v=d4515a52">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -199,6 +199,30 @@
   </div>
 
   <!-- Add an effect: the common ones, by kind, with their ranks or grades; or your own -->
+  <!-- After importing a file again: where its gear and yours differ -->
+  <div class="restore-veil" v-if="gearDiff">
+    <div class="restore-box diff-box" role="dialog" aria-modal="true" aria-labelledby="diff-title">
+      <h3 id="diff-title">{{ gearDiff.name }}'s gear and the new file</h3>
+      <p class="quiet">Your changes are kept unless you pick the file's.</p>
+      <div class="diff-list">
+        <template v-for="part in [true, false]" :key="part">
+          <h4 v-if="gearDiff.rows.some((r) => r.fileChanged === part)">{{ part ? 'The file has changed too' : 'Only changed here' }}</h4>
+          <div class="diff-row" v-for="r in gearDiff.rows.filter((x) => x.fileChanged === part)" :key="r.id">
+            <div><b>{{ r.name }}</b><div class="quiet" v-if="r.kind === 'both'">You added it here, and the file has it now.</div></div>
+            <div class="diff-picks" role="group" :aria-label="r.name">
+              <button class="mini-btn" :class="{ primary: diffPick(r) === 'mine' }" :aria-pressed="diffPick(r) === 'mine'" @click="gearDiff.picks[r.id] = 'mine'"><b>Yours</b> {{ r.mine }}</button>
+              <button class="mini-btn" :class="{ primary: diffPick(r) === 'file' }" :aria-pressed="diffPick(r) === 'file'" @click="gearDiff.picks[r.id] = 'file'"><b>File</b> {{ r.file }}</button>
+              <button class="mini-btn" v-if="r.kind === 'both'" :class="{ primary: diffPick(r) === 'sum' }" :aria-pressed="diffPick(r) === 'sum'" @click="gearDiff.picks[r.id] = 'sum'" title="They are different ones: add them up"><b>Both</b> {{ r.sum }}</button>
+            </div>
+          </div>
+        </template>
+      </div>
+      <div class="diff-end">
+        <button class="btn small" @click="settleGear('file')">Use the file's for all</button>
+        <button class="btn small primary" @click="settleGear()">Done</button>
+      </div>
+    </div>
+  </div>
   <!-- The catalogue: every item in the rules data, to add to the Gear tab or buy -->
   <div class="restore-veil" v-if="catalog && gearView" @click.self="catalog = null">
     <div class="restore-box cat-box" role="dialog" aria-modal="true" aria-labelledby="cat-title">
@@ -1451,8 +1475,8 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/character.js?v=210462b3"></script>
-<script src="src/gear.js?v=f9fae0fe"></script>
+<script src="src/character.js?v=a1112fff"></script>
+<script src="src/gear.js?v=1419e795"></script>
 <script src="src/options.js?v=605e96f9"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1462,6 +1486,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=9f74bc0b"></script>
+<script src="src/app.js?v=fb4ad9c6"></script>
 </body>
 </html>
