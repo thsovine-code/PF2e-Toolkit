@@ -56,7 +56,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   the formulas out (`SP.fillIn`) into `o.ability` = { damage, save, against } | { heal, to? } and `o.rider` (BUILD 13).
   options.js: `spellEntries` and `saveResults` take `o.ability` as they take `o.spell`; `saveDc` (null when the file doesn't tell);
   `abilityHeal` (as healSpell); `riders(ch, vitalCast)`. App: `putSave`, `abilityRoll`, `e.riders` drawn by the `rider-rows` component (each
-  rider is its own entry for `heal-btns`). Next parts: Spellstrike, Necromancer, Magus and Bard, then the table's other classes.
+  rider is its own entry for `heal-btns`). Next parts: Necromancer, Magus and Bard, then the table's other classes.
+- Ability framework, part 3: Spellstrike (options.js). `carriesSpell(o)` = { ranged, slots, hurts } or null: one Strike with one spell.
+  `strikeActivity` then has `spell`, and `activityStrikes` returns `spells` / `spell` (`carriedSpells`; the pick is `activityPick[id].spell` and
+  `.spellRank`). An attack spell's entries join the Strike's damage; a save spell is an entry of its own (`castInStrike`, `e.withStrike`
+  = the Strike's id; `spellDisrupted`, `strikeDamageOf`, `sendSave` sends both as one). `use(..., { spell: O.spellOf(av) })` spends its slot.
+  `states.spellstrikeSpent` (never "charged", so an old tracker needs nothing; statesFor's `off: true` draws the switch inverted):
+  `spendsSpellstrike`, `rechargesSpellstrike`. character.js adds `action:recharge-spellstrike`, not with Spellstriker. BUILD 14.
+  A JSON magus's Arcane Cascade is only a passive so far (the feature is found, not its action).
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps
   `@item.rank`, since saveResults reads it at the lowest rank: show it through `O.textOf(o, castRank)`.
 - Foundry's source for the data is `..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e` (29 classes). `pf2e-master`

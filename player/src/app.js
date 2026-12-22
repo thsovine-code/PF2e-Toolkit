@@ -530,8 +530,8 @@
         checks.forEach((c) => { rows.push(Object.assign({ kind: 'check' }, c)); if (c.slot.damage) rows.push(this.hlDamageRow(c.slot.damage, true)); });
         // a healing spell just cast: its healing to roll, then (a set amount, or a save spell's area) who gets it
         const c = h.cast ? entry(h.cast) : null;
-        if (c && !h.damage) rows.push({ kind: 'cast', key: 'c' + c.id, entry: c, amount: this.healAmountOf(c),
-          text: c.outcome && c.outcome.heal ? (/^\d+$/.test(c.outcome.heal.formula) ? 'Heal ' : 'Roll healing ') + c.outcome.heal.formula : 'Roll it' });
+        if (c && !h.damage && !this.spellDisrupted(c)) rows.push({ kind: 'cast', key: 'c' + c.id, entry: c, amount: this.healAmountOf(c), heal: !c.withStrike,
+          text: c.outcome && c.outcome.heal ? (/^\d+$/.test(c.outcome.heal.formula) ? 'Heal ' : 'Roll healing ') + c.outcome.heal.formula : c.withStrike ? 'Roll its damage' : 'Roll it' });
         if (h.damage) rows.push(this.hlDamageRow(h.damage, false));
         return { key: h.key, checks, rows, turn: h.turn || null };
       },
@@ -1655,7 +1655,7 @@
           const speed = this.moveSpeed(o), av = this.actView(c), a = O.skillAction(o);
           if (speed) bits.push(speed);
           if (o.ability) { const b = this.saveBadge(o); if (b) bits.push(b.text); bits.push(this.abilityRoll(o)); }
-          if (av && av.strikes.length) bits.push(this.signed(av.strikes[0].bonus) + (av.strikes.length > 1 ? ' ×' + av.strikes.length : '') + ' ' + this.damageLine(av.strikes[0].damage));
+          if (av && av.strikes.length) bits.push(this.signed(av.strikes[0].bonus) + (av.strikes.length > 1 ? ' ×' + av.strikes.length : '') + ' ' + this.damageLine(av.strikes[0].damage) + (av.spell ? ' with ' + av.spell.o.name : ''));
           else if (v.roll) bits.push(this.signed(v.roll.bonus) + (v.roll.skill ? ' ' + this.cap(v.roll.skill) : ''));
           if (a) bits.push(a.vs === 'recall' ? 'vs the GM\'s DC' : 'vs ' + O.versusText(a).replace(/^the target's /, '').replace(/ DC$/, ''));
         }
@@ -1718,25 +1718,55 @@
         if (v.activity.eachWeapon) ws[i] = id; else ws.fill(id);
         this.activityPick = Object.assign({}, this.activityPick, { [c.o.id]: Object.assign({}, this.activityPick[c.o.id], { weapons: ws }) });
       },
+      /** The spell picked for a Spellstrike, and the slot to cast it in. */
+      setActSpell(c, id, rank) { this.activityPick = Object.assign({}, this.activityPick, { [c.o.id]: Object.assign({}, this.activityPick[c.o.id], { spell: id, spellRank: Number(rank) || undefined }) }); },
+      /** "Shocking Grasp · rank 1, 2/3" in its list. */
+      carriedText(s) { return s.o.name + (s.cantrip ? ' · cantrip' : s.kind === 'focus' ? ' · focus' : ' · rank ' + s.rank) + (s.left !== null && s.left <= 0 ? ' (none left)' : ''); },
       setActTargets(o, n) {
         this.activityPick = Object.assign({}, this.activityPick, { [o.id]: Object.assign({}, this.activityPick[o.id], { targets: Math.max(1, Math.min(12, parseInt(n, 10) || 1)) }) });
       },
-      damageLine(damage) { return (damage || []).map((d) => d.formula + ' ' + (d.precision ? 'precision' : d.type)).join(' + '); },
+      damageLine(damage) { return (damage || []).map((d) => d.formula + ' ' + (d.precision ? 'precision' : (d.persistent && d.type !== 'bleed' ? 'persistent ' : '') + d.type)).join(' + '); },
       /** An activity made: its actions and attacks spent, then each Strike rolled in the log with its own damage, and
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
         const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
-        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon) });
+        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av) });
+        const sp = av.spell;
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         const counts = av.mapAdd;
-        this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
+        this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + this.carriedCost(sp) + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
         av.strikes.forEach((s, k) => {
           const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
+          if (sp) e.carried = { id: sp.o.id, attack: sp.attack, rank: sp.cantrip ? undefined : sp.rank };
           Object.assign(e, { damage: s.damage, damageWhy: O.modLine(s.damageMods), attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
           if (e.degree) this.attackResult(e, s.weapon, e.degree);
           tr = O.afterStrike(tr, ch, s.weapon, this.loadoutNow, e.degree ? ['success', 'criticalSuccess'].includes(e.degree) : null);
+          // A spell with a save: the target rolls it whatever the Strike does, so it has an entry of its own, tied to the Strike's.
+          if (sp && !sp.attack) this.castInStrike(e, sp, o);
         });
         this.setTracker(tr);
+      },
+      /** " · Shocking Grasp, rank 1 slot": what a Spellstrike cast. */
+      carriedCost(sp) { return !sp ? '' : ' · ' + sp.o.name + ', ' + (sp.cantrip ? 'a cantrip' : sp.left !== null && sp.left <= 0 ? 'nothing left to spend' : sp.kind === 'focus' ? '1 Focus Point' : sp.kind === 'slots' ? 'rank ' + sp.rank + ' slot' : 'cast for the day'); },
+      /** A save spell in a Spellstrike: its log entry, with the target's save and its damage to roll. */
+      castInStrike(strike, sp, by) {
+        const rank = sp.cantrip ? undefined : sp.rank, only = sp.o.spell.area ? (O.hasFeat(this.character, 'Expansive Spellstrike') ? ' · its area must include the target' : ' · only the Strike\'s target, not its area') : '';
+        const save = O.saveResults(this.withDcNow(sp.o), rank);
+        if (!save) return;
+        const e = this.addLog({ title: by.name + ': ' + sp.o.name, sub: 'cast in the Strike' + only, withStrike: strike.id, planKey: strike.planKey });
+        this.putSave(e, sp.o, rank, save, true);
+        if (this.hlOn && this.hl && e.rollable) this.hl.cast = e.id;
+      },
+      /** The Strike a save spell went with critically failed, so the spell did nothing. */
+      spellDisrupted(e) { const s = e.withStrike && this.log.find((x) => x.id === e.withStrike); return !!(s && s.outcome && s.outcome.cls === 'critical-failure'); },
+      /** The Strike's damage a save spell's goes with, rolled and not sent yet: its log entry, or null. */
+      strikeDamageOf(e) { return (e.withStrike && this.log.find((x) => x.damage === true && x.src === e.withStrike && !x.sentTo && !x.appliedTo)) || null; },
+      strikeShare(e) { const d = this.strikeDamageOf(e); return d ? d.total : 0; },
+      /** A save spell's damage to the GM Aid. A Spellstrike's goes with its Strike's, in one: they count once against a resistance or weakness. */
+      sendSave(e) {
+        const t = this.targets.find((x) => x.id === e.targetRoll.id), n = this.saveRowFor(e).after.total, d = this.strikeDamageOf(e);
+        this.sendDamage(t, n + (d ? d.total : 0), e, this.savePartsFor(e).concat(d ? d.parts : []));
+        if (d && e.sentTo) Object.assign(d, { sentTo: e.sentTo, sendNote: 'sent with the spell\'s damage' });
       },
 
       /** opts.fixed: a result taken instead of rolling (Assurance). opts.planKey: the This turn step it does.
@@ -1806,7 +1836,7 @@
           }
           if (this.hlOn && (e.outcome && e.outcome.heal || e.alsoHeals)) this.hl = { key: ++hlSeq, checks: [], damage: null, cast: e.id };
           const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(o), castRank);
-          if (save) this.putSave(e, o, castRank, save, vital);
+          if (save) this.putSave(e, o, castRank, save, !!(vital && vital.both));
           // An effect the card gives: a button on its log entry puts it on you.
           const fx = O.cardEffect(o, this.character, castRank);
           if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
@@ -1814,9 +1844,9 @@
         } else if (spent) roll.sub += spent;
       },
       /** A save spell's save and damage on its log entry (an ability's too): what each result does, and the damage to roll once for every target. */
-      putSave(e, o, castRank, save, vital) {
-        // (Harm and Heal in an area: the one roll heals as well, so a damage bonus stays out of it)
-        const { damage, damageWhy } = vital && vital.both ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
+      putSave(e, o, castRank, save, plain) {
+        // plain, with no damage bonus: Harm and Heal in an area (the one roll heals as well), a Spellstrike's spell (the Strike has it)
+        const { damage, damageWhy } = plain ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
         Object.assign(e, { spellId: o.id, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
         // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
         if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
@@ -1899,7 +1929,7 @@
         const out = O.attackOutcome(o, degree, this.characterNow);
         const act = e.activityId && this.optionOf(e.activityId);
         e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), hit: out.hit, crit: out.crit, spec: out.spec || null,
-          activity: act ? O.activityOutcome(act, degree, this.character) : [] };
+          activity: (act ? O.activityOutcome(act, degree, this.character) : []).concat(e.carried ? O.carriedLine(this.optionOf(e.carried.id), e.carried.attack, degree, e.carried.rank) || [] : []) };
       },
       /** Assurance's result for a card's skill, or null. */
       assuranceFor(o) {
@@ -2844,7 +2874,7 @@
         const dd = crit && this.critDice(ok);
         const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: 0 }, crit, traits: o.traits, rng, dice: Dice, doubleDice: dd });
         return this.rollWith(o.name + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), run, undefined, { ok, src }).then((out) => {
-          const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
+          const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'), out.persistent.map((p) => 'then ' + p.formula + ' persistent ' + p.type));
           if (src) src.dealt = out.total;
           this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (why ? ' (' + why + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
         });

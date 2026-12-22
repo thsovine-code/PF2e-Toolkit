@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=c34469c7">
+<link rel="stylesheet" href="src/styles.css?v=a466a3f9">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -499,7 +499,8 @@
             </div>
             <rider-rows :e="e"></rider-rows>
             <!-- a save spell: what each of the target's results does; its damage rolled once, read off for each target -->
-            <div class="saves" v-if="e.save">
+            <div class="quiet" v-if="e.save && spellDisrupted(e)">The Strike critically failed, so the spell is disrupted: no save, no damage.</div>
+            <div class="saves" v-else-if="e.save">
               <div class="quiet">The target's {{ e.save.basic ? 'basic ' : '' }}{{ cap(e.save.statistic) }} save<span v-if="e.save.dc"> against DC {{ e.save.dc }}</span>:</div>
               <!-- The GM rolls a live creature's save (unless Settings lets you): click the result they tell you. -->
               <div v-for="r in e.save.results" :key="r.degree" class="save-row" :class="[r.degree, { theirs: e.targetRoll && e.targetRoll.degree === r.degree, pickable: gmRollsSave(e) }]"
@@ -515,7 +516,7 @@
                 <template v-else>{{ e.targetRoll.name }} rolled {{ e.targetRoll.total }} (d20 {{ e.targetRoll.natural }} {{ signed(e.targetRoll.bonus) }}): <b>{{ saveRowFor(e).label }}</b></template>
                 <button class="mini-btn" v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && !e.appliedTo && targets.find(t => t.id === e.targetRoll.id && !t.live)" @click="hurtTarget(targets.find(t => t.id === e.targetRoll.id), saveRowFor(e).after.total, 'damage', e)">Apply {{ saveRowFor(e).after.total }} to {{ e.targetRoll.name }}</button>
                 <template v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && targets.find(t => t.id === e.targetRoll.id && t.live && t.damage && (!t.dead || e.sentTo))">
-                  <button class="mini-btn primary" v-if="!e.sentTo" @click="sendDamage(targets.find(t => t.id === e.targetRoll.id), saveRowFor(e).after.total, e, savePartsFor(e))">Send {{ saveRowFor(e).after.total }} to {{ e.targetRoll.name }}</button>
+                  <button class="mini-btn primary" v-if="!e.sentTo" @click="sendSave(e)">Send {{ saveRowFor(e).after.total + strikeShare(e) }} to {{ e.targetRoll.name }}{{ strikeShare(e) ? ' (Strike ' + strikeShare(e) + ' + spell ' + saveRowFor(e).after.total + ')' : '' }}</button>
                   <span class="quiet" v-else>{{ e.sentTo }}: {{ e.sendNote }}</span>
                 </template>
                 <button class="mini" v-if="e.targetRoll.told && !e.sentTo" @click="e.targetRoll = null" title="Pick another result">&times;</button>
@@ -663,11 +664,11 @@
                 </div>
               </div>
               <!-- a healing spell just cast: its healing to roll, and who gets it -->
-              <div class="hl-check heal" v-else-if="s.kind === 'cast'">
+              <div class="hl-check" :class="{ heal: s.heal }" v-else-if="s.kind === 'cast'">
                 <div class="hl-label">{{ s.entry.title }}</div>
                 <div class="hl-res" v-if="s.amount"><b>{{ s.amount }} HP healed</b></div>
                 <heal-btns v-if="s.amount" :e="s.entry" :n="s.amount" :many="!!(s.entry.healMany || s.entry.alsoHeals)"></heal-btns>
-                <div class="hl-dmg-btns heal" v-else><button type="button" class="lit" @click="hlCast(s.entry)">{{ s.text }}</button></div>
+                <div class="hl-dmg-btns" :class="{ heal: s.heal }" v-else><button type="button" class="lit" @click="hlCast(s.entry)">{{ s.text }}</button></div>
                 <rider-rows v-if="s.amount" :e="s.entry"></rider-rows>
               </div>
               <!-- damage: once sent (or applied) it folds to one thin line -->
@@ -924,7 +925,7 @@
       <teleport defer :to="barOn ? '#foot-states' : '#side-states'" v-if="(barOn || sideOn) && states.length">
         <section class="panel states-panel">
           <h4>States</h4>
-          <button v-for="s in states" :key="s.key" class="state" :class="{ on: tracker.states[s.key] }" :title="s.tip" @click="toggleState(s.key)">
+          <button v-for="s in states" :key="s.key" class="state" :class="{ on: !!tracker.states[s.key] !== !!s.off }" :aria-pressed="!!tracker.states[s.key] !== !!s.off" :title="s.tip" @click="toggleState(s.key)">
             <span class="dot"></span>{{ s.label }}
           </button>
         </section>
@@ -1192,6 +1193,18 @@
         <span class="act-bonus" :title="s.mods.filter(m => m.applied).map(m => m.label + ' ' + signed(m.value)).join(', ')">{{ signed(s.bonus) }}</span>
         <span class="act-dmg">{{ damageLine(s.damage) }}</span>
       </div>
+      <!-- a Spellstrike: the spell it carries -->
+      <div class="act-row act-spell" v-if="actView(c).spells && actView(c).spells.length">
+        <select class="act-pick" :value="actView(c).spell.o.id" @change="setActSpell(c, $event.target.value)" :aria-label="'Spell for ' + c.o.name">
+          <option v-for="s in actView(c).spells" :key="s.o.id" :value="s.o.id">{{ carriedText(s) }}</option>
+        </select>
+        <select class="rank-pick" v-if="actView(c).spell.ranks.length" :value="actView(c).spell.rank" @change="setActSpell(c, actView(c).spell.o.id, $event.target.value)" title="Cast it in a higher slot">
+          <option v-for="r in actView(c).spell.ranks" :key="r" :value="r">R{{ r }}</option>
+        </select>
+        <span class="save-badge" v-if="saveBadge(actView(c).spell.o)" :class="'sv-' + saveBadge(actView(c).spell.o).stat" :title="saveBadge(actView(c).spell.o).tip">{{ saveBadge(actView(c).spell.o).text }}</span>
+        <span class="act-dmg" v-if="!actView(c).spell.attack">{{ damageLine(actView(c).spell.entries) }}</span>
+        <span class="act-left" v-if="actView(c).spell.left !== null" :class="{ out: actView(c).spell.left <= 0 }">{{ actView(c).spell.left > 0 ? actView(c).spell.left + ' left' : 'nothing left to cast it with' }}</span>
+      </div>
       <label class="act-targets" v-if="actView(c).activity.each">Enemies in reach <input type="number" min="1" max="12" :value="(activityPick[c.o.id] || {}).targets || 1" @change="setActTargets(c.o, $event.target.value)"></label>
       <p class="act-note" v-if="actView(c).activity.rollTwice">Fortune: roll twice and use the higher.</p>
       <p class="act-note" v-if="actView(c).activity.mapAdd === 2 && actView(c).activity.count === 1">{{ actView(c).lowered ? 'Counts as one attack for the multiple attack penalty (' + actView(c).lowered + ').' : 'Counts as two attacks for the multiple attack penalty.' }}</p>
@@ -1265,9 +1278,9 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=42972317"></script>
-<script src="src/character.js?v=b84be63c"></script>
-<script src="src/options.js?v=69ea9e74"></script>
-<script src="src/abilities.js?v=b2b4f531"></script>
+<script src="src/character.js?v=3bb6474c"></script>
+<script src="src/options.js?v=d09b1a80"></script>
+<script src="src/abilities.js?v=7b1d83d6"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1275,6 +1288,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=8d5bd144"></script>
+<script src="src/app.js?v=18abe2b9"></script>
 </body>
 </html>

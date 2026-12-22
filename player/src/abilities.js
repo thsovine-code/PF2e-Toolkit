@@ -57,7 +57,7 @@
     const name = C.key(o.name);
     if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
     // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
-    if (kind === 'spell') return false;
+    if (kind === 'spell') return !!O.carriesSpell(o);
     if (o.strike) return kind !== 'healing';
     if (kind === 'damage') {
       if (o.ability && o.ability.damage) return true;

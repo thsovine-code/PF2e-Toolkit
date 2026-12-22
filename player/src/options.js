@@ -380,6 +380,15 @@
     { re: /\byou(?:'re| are) raging\b/i, unlocks: true, check: (x) => (x.states.rage ? null : 'You need to be raging.') },
     { re: /\baren'?t (?:fatigued or )?raging\b|\bnot (?:already )?raging\b/i,
       check: (x) => (x.states.rage ? 'You are already raging.' : has(x.conditions, 'fatigued') && /fatigued/i.test(x.req) ? 'You are fatigued.' : null) },
+    // Spellstrike: spent by using one (states.spellstrikeSpent). What else the sentence asks for ("and you're wielding...") is the
+    // player's to check, unless another rule knows it.
+    { re: /\bSpellstrike is charged\b/i,
+      check: (x) => {
+        if (x.states.spellstrikeSpent) return 'Your Spellstrike is spent: recharge it first.';
+        const rest = x.req.replace(/(?:,? and |, )?your Spellstrike is charged(?:,? and |, )?/i, '').replace(/^\.$/, '').trim();
+        return rest && !REQUIREMENT_RULES.some((r) => r.re.test(rest)) ? { check: x.req } : null;
+      } },
+    { re: /\bSpellstrike isn'?t charged\b/i, unlocks: true, check: (x) => (x.states.spellstrikeSpent ? null : 'Your Spellstrike is charged already.') },
     // Aid: an action on your turn to prepare (the Prepare to Aid card), then the reaction when the ally acts.
     { re: /\bprepared to help\b/i, unlocks: true, check: (x) => (x.states.aidReady ? null : 'Prepare to Aid first: an action on your turn.') },
     { re: /\byou(?:'re| are) prone\b/i, unlocks: true, check: (x) => (has(x.conditions, 'prone') ? null : 'You aren\'t prone.') },
@@ -1371,6 +1380,8 @@
     if (sh) out.push({ key: 'shieldRaised', label: 'Shield raised', tip: 'A shield in hand (or a buckler with that hand free of weapons): its bonus to AC until your next turn.' });
     if (names.has('panache') || /panache/i.test(text)) out.push({ key: 'panache', label: 'Panache', tip: 'Finishers need it; using one ends it.' });
     if (names.has('rage') || /raging/i.test(text)) out.push({ key: 'rage', label: 'Raging', tip: 'Rage lasts a minute or until you are knocked out.' });
+    // kept as spent, so a charged one needs nothing saved: off shows the switch as on
+    if (names.has('spellstrike')) out.push({ key: 'spellstrikeSpent', off: true, label: 'Spellstrike charged', tip: 'Using Spellstrike spends it; recharging it (1 action), or a conflux spell, brings it back. Click to change it by hand.' });
     return out;
   }
 
@@ -1404,8 +1415,12 @@
    */
   function strikeActivity(o, ch) {
     if (!o || o.pet || o.strike || o.spell || o.skill || o.cost === 'reaction' || isAttack(o)) return null;
-    const text = o.text || '', m = MAKES_STRIKES.exec(text);
+    const text = o.text || '', carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
     if (!m) return null;
+    // Spellstrike: one Strike with a spell in it. A melee one, unless the hybrid study or the feat says otherwise.
+    if (carries) return { count: 1, each: false, mapAdd: 2, samePenalty: false, secondPenalty: 0, melee: !carries.ranged, ranged: carries.ranged, unarmed: false, twoHanded: false, eachWeapon: false, extraDice: 0,
+      rollTwice: false, finisher: false, spell: carries,
+      hit: C.key(o.name) === 'spellstrike' ? [] : sentencesOf(text).filter((s) => /\bif (?:it|the attack|your attack) hits\b/i.test(s)), crit: [] };
     const req = o.requirements || '', both = text + ' ' + req, level = (ch && ch.level) || 1;
     const each = /\bStrikes? against each\b/i.test(text);
     const twoHanded = /\btwo-handed (?:melee )?weapon\b/i.test(both);
@@ -1427,6 +1442,60 @@
       crit: says.filter((s) => CRIT_ONLY.test(s))
     };
   }
+  /* ---------- Spellstrike ----------
+   * One Strike that carries a spell: the spell is cast into it, so its slot goes whatever the Strike does. A spell with a spell attack
+   * uses the Strike's result and its damage is rolled with the Strike's; with a save, the target rolls it, unless the Strike critically
+   * fails. Then the Spellstrike is spent (states.spellstrikeSpent) until it is recharged. */
+  /** What an activity's Spellstrike can carry: { ranged, slots (no cantrip or focus spell), hurts (a spell that deals damage) }, or null when it
+   * isn't one Strike with one spell (Split Spellstrike, Spell Swipe, Double Spellstrike: by hand). */
+  function carriesSpell(o) {
+    if (!o || o.spell || o.strike || o.pet || typeof o.cost !== 'number') return null;
+    const text = o.text || '', base = C.key(o.name) === 'spellstrike';
+    if (!base && (!/\bMake a (?:\w+ )?Spellstrike\b/i.test(text) || /\broll separate Strikes\b|\btwo melee Strikes\b/i.test(text))) return null;
+    return { ranged: !base && /\bSpellstrike with a ranged\b/i.test(text), slots: !base && /\b(?:isn['’]t|can['’]t be) a cantrip or focus spell\b/i.test(text), hurts: !base && /\bspell that can deal damage\b/i.test(text) };
+  }
+  /** Using it spends your Spellstrike: Spellstrike and every activity that makes one, and Spell Crash. */
+  const spendsSpellstrike = (o) => !!carriesSpell(o) || (!!o && !o.spell && typeof o.cost === 'number' && /\bSpellstrike is no longer charged\b|\bMake a Spellstrike\b|\bYou (?:use )?Spellstrike,/.test(o.text || ''));
+  /** Using it recharges your Spellstrike: the Recharge card, a conflux spell (a magus's focus spell), and the feats that say so. With the archetype's
+   * (Spellstriker), only a minute's work does. */
+  function rechargesSpellstrike(o, ch) {
+    if (!o || o.cost === null || C.key(o.name) === 'spellstrike' || has1(ch, 'spellstriker') || !has1(ch, 'spellstrike')) return false;
+    if (o.spell) return o.traits.includes('focus') && o.traits.includes('magus') && typeof o.cost === 'number';
+    return /\brecharge your Spellstrike\b/i.test(o.text || '');
+  }
+  /** Whether a weapon can make the character's Spellstrikes from range: Starlit Span any, Volatile Spark a firearm. */
+  const rangedSpellstrike = (ch, w) => has1(ch, 'starlit span') || (has1(ch, 'volatile spark') && w.strike.weaponGroup === 'firearm');
+  /**
+   * The spells a Spellstrike can carry, cantrips first (they cost nothing), then focus spells and slots by rank: [{ o, attack, rank, ranks (the slots
+   * it can be cast with, a spontaneous caster's), left, max, kind }]. A spell with a spell attack or a save that takes 1 or 2 actions, and makes no Strike itself.
+   * at: the slot rank picked for the spell with id atId.
+   */
+  function carriedSpells(o, ch, spells, atId, at) {
+    const c = carriesSpell(o);
+    if (!c || !ch) return [];
+    const use = spellUse(ch, spells), out = [];
+    for (const s of ch.options || []) {
+      if (!s.spell || s.strike || s.pet) continue;
+      const attack = isSpellAttack(s), cantrip = !!s.spell.cantrip;
+      if (!(attack || (s.spell.save && s.spell.save.statistic)) || MAKES_STRIKES.test(s.text || '')) continue;
+      if (!((typeof s.cost === 'number' && s.cost <= 2) || (s.costs || []).some((n) => n <= 2))) continue;
+      if ((c.slots && (cantrip || s.traits.includes('focus'))) || (c.hurts && !spellEntries(s).length)) continue;
+      const info = cantrip ? null : use.byOption[s.id], left = info && spellLeft(info, s.id === atId ? at : undefined);
+      out.push({ o: s, attack, cantrip, kind: cantrip ? 'cantrip' : left ? left.kind : 'free', rank: left ? left.rank : Number(s.spell.castRank) || Number(s.spell.rank) || 1,
+        ranks: info && info.kind === 'slots' && info.pools.length > 1 ? info.pools.map((p) => p.rank) : [], left: left ? left.left : null, max: left ? left.max : null });
+    }
+    const order = (x) => (x.cantrip ? 0 : x.o.traits.includes('focus') ? 1 : 1 + x.rank);
+    return out.sort((a, b) => order(a) - order(b) || a.o.name.localeCompare(b.o.name));
+  }
+  /** What a spell in a Spellstrike does with the Strike's result: its own line for it, or that it misses or is disrupted. '' when there is
+   * nothing to add. attack: it uses the Strike's result. */
+  function carriedLine(s, attack, degree, rank) {
+    if (!s || !degree) return '';
+    if (!attack) return degree === 'criticalFailure' ? s.name + ' is disrupted: it has no effect.' : '';
+    const own = resultLine(textOf(s, rank), degree);
+    return own ? s.name + ': ' + own : degree === 'failure' || degree === 'criticalFailure' ? s.name + ' misses too.' : '';
+  }
+
   /** The character's Strikes an activity can use: [{ o, inHand }], the ones in hand first. */
   function activityWeapons(o, ch, held) {
     const a = strikeActivity(o, ch);
@@ -1436,7 +1505,7 @@
     for (const w of ch.options || []) {
       if (!w.strike || w.strike.thrall || w.strike.pet) continue;      // a thrall's or a companion's Strike is commanded, not one of yours
       const melee = w.strike.attackType !== 'ranged';
-      if ((a.melee && !melee) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed'))) continue;
+      if ((a.melee && !melee && !(a.spell && rangedSpellstrike(ch, w))) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed'))) continue;
       const hands = w.strike.hands || {};
       const h = lo.weapons.find((x) => x.id === w.id);
       const inHand = !(hands.hold > 0) || !!h;
@@ -1491,6 +1560,14 @@
       if (a.extraDice && damage[0]) damage[0].formula = damage[0].formula.replace(/^(\d+)(?=d)/, (x) => Number(x) + a.extraDice);
       strikes.push({ i, weapon: w.o, inHand: w.inHand, bonus, mods, damage, damageMods: view.mods || [], agile: w.o.strike.agile });
     }
+    // A Spellstrike's spell: one with a spell attack is rolled with the Strike (and doubled by its critical hit).
+    let spells = null, spell = null;
+    if (a.spell) {
+      spells = carriedSpells(o, ch, tracker.spells, p.spell, p.spellRank);
+      spell = spells.find((s) => s.o.id === p.spell) || spells.find((s) => s.left === null || s.left > 0) || spells[0] || null;
+      if (spell) spell.entries = spellEntries(spell.o, spell.cantrip ? undefined : spell.rank);
+      if (spell && spell.attack && strikes[0]) strikes[0].damage.push(...spell.entries.map((d) => Object.assign({}, d, { label: spell.o.name })));
+    }
     // How many attacks it counts as. A feat can lower it: Furious Focus makes a two-handed Vicious Swing count as one.
     let mapAdd = a.each ? n : a.mapAdd, lowered = null;
     if (mapAdd > 1 && !a.each) {
@@ -1501,7 +1578,7 @@
         mapAdd = 1; lowered = p.name;
       }
     }
-    return { activity: a, weapons, strikes, mapAdd, lowered };
+    return Object.assign({ activity: a, weapons, strikes, mapAdd, lowered }, a.spell ? { spells, spell } : null);
   }
   const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   /** What the activity adds to a Strike's result: its failure effect, or what it does on a hit or a critical hit. */
@@ -1620,6 +1697,11 @@
       if (!h) reasons.push((ctx.dropped || []).includes(o.id) ? 'On the ground: pick it up first.' : 'Not in hand: draw it first.');
       else if (h.hands + lo.free < o.strike.hands.strike) reasons.push('Needs both hands: free your other hand.');
     }
+    if (name === 'spellstrike' || (carriesSpell(o) && !/Spellstrike is charged/i.test(o.requirements || ''))) {
+      if (states.spellstrikeSpent) reasons.push('Your Spellstrike is spent: recharge it first.');
+      if (!carriedSpells(o, ctx.character, ctx.spells).length) reasons.push('No spell it can carry: it needs a spell attack or a save, and 1 or 2 actions to cast.');
+    }
+    if (name === 'recharge spellstrike') { if (states.spellstrikeSpent) unlockedBy = 'Your Spellstrike is spent.'; else reasons.push('Your Spellstrike is charged already.'); }
     if (name === 'raise a shield' && states.shieldRaised) reasons.push('Your shield is already raised.');
     // A Strike activity needs a weapon it can use in hand (two melee weapons for Twin Takedown).
     const actBlock = activityBlock(o, ctx.character, ctx.held || defaultLoadout(ctx.character));
@@ -1701,6 +1783,14 @@
       const next = info && spendSpell(tr.spells, info, more.castRank);
       if (next) tr.spells = next;
     }
+    // the spell a Spellstrike carries is cast with it (more.spell: { id, rank })
+    const carried = ch && more.spell && (ch.options || []).find((x) => x.id === more.spell.id);
+    if (carried && !carried.spell.cantrip) {
+      const info = spellUse(ch, tr.spells).byOption[carried.id], next = info && spendSpell(tr.spells, info, more.spell.rank);
+      if (next) tr.spells = next;
+    }
+    if (spendsSpellstrike(o)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: true });
+    else if (ch && rechargesSpellstrike(o, ch)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: false });
     const turn = tr.turn;
     const n = o.costs && o.costs.includes(actions) ? actions : o.cost;
     if (typeof n === 'number') turn.actionsUsed += n;
@@ -1731,6 +1821,9 @@
     }
     return tr;
   }
+
+  /** The spell a Spellstrike's view (activityStrikes) casts, as use() takes it, or undefined. */
+  const spellOf = (av) => (av && av.spell && av.strikes.length ? { id: av.spell.o.id, rank: av.spell.rank } : undefined);
 
   /** What assess needs, from a tracker. castRank: { option id: slot rank } and skillPick: { option id: skill } picked on
    * the cards. */
@@ -1820,7 +1913,7 @@
       if (o.strike) { view.lo = loadout(ch, heldOf(sim, ch)); view.sv = strikeView(o, ch, sim, view.lo); }
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
-      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined });
+      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) });
       if (o.strike) sim = afterStrike(sim, ch, o, loadout(ch, heldOf(sim, ch)), null);
       return { entry, o, view };
     }
@@ -1955,7 +2048,7 @@
     tr.turn = freshTurn();
     tr.extras = supportOff(tr.extras);
     tr.round = 1;
-    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false });
+    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false, spellstrikeSpent: false });
     tr.uses = resetUses(tr.uses, character, 'encounter');
     return tr;
   }
@@ -2162,7 +2255,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

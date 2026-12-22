@@ -48,10 +48,10 @@
     return out;
   }
 
-  /** "You gain the Rage action" / "You gain the Shield Block general feat": the names a feature or feat hands out. */
+  /** "You gain the Rage action" / "You gain the magus's Spellstrike activity": the names a feature or feat hands out. */
   function granted(text) {
     const out = [];
-    const re = /\b[Yy]ou gain the ([A-Z][\w'’-]*(?: (?:[A-Z][\w'’-]*|a|an|the|of|to|in|for))*) (?:action|reaction|free action|activity|(?:general |skill |class )?feat)\b/g;
+    const re = /\b[Yy]ou gain the (?:[a-z]+['’]s )?([A-Z][\w'’-]*(?: (?:[A-Z][\w'’-]*|a|an|the|of|to|in|for))*) (?:action|reaction|free action|activity|(?:general |skill |class )?feat)\b/g;
     let m;
     while ((m = re.exec(String(text || ''))) !== null) out.push(m[1]);
     return out;
@@ -430,7 +430,7 @@
     // A PDF's own actions, reactions and passives: the reference lists' record when they have it (traits, and rules
     // text in paragraphs the engine can read), else the PDF's. Items' activations (potions, wands) stay, as an Item.
     for (const ab of own || []) {
-      if (!ab || !ab.name) continue;
+      if (!ab || !ab.name || key(ab.name) === 'spellstrike frequency') continue;     // Spellstrike's own text, printed twice
       const item = PB.isGearAbility(ab);
       const feat = item ? null : findIn(feats, ab.name);
       const rec = feat || (item ? null : findIn(features, ab.name) || findIn(actions, ab.name));
@@ -523,6 +523,13 @@
       if (!rec) continue;
       add(option('core:' + slug(name), rec, { source: 'Basic action', core: true, group: info.group, skill: info.skill || null, alt: info.alt || null, choice: info.choice || null, trainedOnly: !!info.trained }));
     }
+    // Spellstrike is spent once used: recharging it is an action of its own, so it gets a card. The archetype's (Spellstriker) takes
+    // a minute, so it has none: the switch in States, or the encounter's end, brings it back.
+    if (seen.has('spellstrike') && !seen.has('spellstriker')) {
+      add({ id: 'action:recharge-spellstrike', name: 'Recharge Spellstrike', cost: 1, traits: ['concentrate', 'magus'], trigger: null, requirements: null, frequency: null,
+        text: 'You recharge your Spellstrike, so you can use it again.\n\nCasting a conflux spell that takes at least 1 action recharges it too.',
+        level: 1, source: 'Class feature (Spellstrike)', group: null, skill: null, trainedOnly: false });
+    }
     // Aid is a reaction that needs an action on your turn first ("you must first prepare to help"): that action gets a
     // card of its own, so it can be planned and spent, and it opens the Aid reaction (options.js, aidReady).
     if (seen.has('aid')) {
@@ -607,7 +614,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 13;
+  const BUILD = 14;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

@@ -29,7 +29,8 @@ test('gaps: what the app does already is no gap', () => {
 });
 
 test('gaps: a Spellstrike\'s spell', () => {
-  assert.deepEqual(kinds(A.gaps(rec('actions', 'Spellstrike'), someone)), ['spell']);
+  assert.deepEqual(kinds(A.gaps(rec('actions', 'Spellstrike'), someone)), []);
+  assert.deepEqual(kinds(A.gaps(rec('actions', 'Double Spellstrike'), someone)), ['spell']);
 });
 
 test('does: asking for a condition, or not getting one, is not giving it', () => {

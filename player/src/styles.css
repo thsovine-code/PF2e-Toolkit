@@ -269,6 +269,10 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .skill-pick .quiet { font-size: 11.5px; }
 .act-bonus { color: var(--gold); font-weight: 600; }
 .act-dmg { color: var(--bone-dim); }
+.act-spell { padding-top: 4px; border-top: 1px dashed var(--surface-line); }
+.act-spell .act-pick { max-width: 210px; }
+.act-left { font-size: 11.5px; color: var(--bone-faint); }
+.act-left.out { color: var(--amber); }
 .act-targets { display: flex; align-items: center; gap: 6px; color: var(--bone-dim); }
 .act-targets input { width: 52px; }
 .act-note { margin: 0; font-size: 11.5px; color: var(--bone-faint); }

@@ -302,6 +302,22 @@ each does is read from its rules text, so ones the demos don't have work too.
   shows the activity's own lines: Brutish Shove's failure effect, Felling Strike's "If the attack is a critical hit…".
 - **The planner:** an activity planned in This turn shows its Strikes as they'd be at that point in the turn.
 
+**Spellstrike.** The card has a second list under the weapon, for the spell it carries: your spells with a spell attack or a
+save that take 1 or 2 actions, cantrips first.
+- **A spell with a spell attack** uses the Strike's result. Its damage is rolled with the weapon's, and a critical hit doubles
+  both.
+- **A spell with a save** gets a log entry of its own: the target saves whether or not the Strike hits. A critical miss with
+  the Strike disrupts the spell. When you roll the Strike's damage first, the spell's Send button sends both as one total, by
+  type, so a resistance or weakness counts once.
+- **The slot** is spent as you use it, hit or miss. A spontaneous caster picks the slot beside the spell. A spell with none left
+  is marked, but the app doesn't stop you.
+- **Charged or spent:** using it spends it, and its card says so until you recharge. The **Recharge Spellstrike** card (1 action), a
+  conflux spell, and feats like Magus's Analysis or Running Recharge bring it back. So do End encounter and New day. **Spellstrike
+  charged** in States changes it by hand. The Spellstriker archetype has only the switch, since its recharge takes a minute.
+- Feats that make one Spellstrike (Devastating, Lunging, Meteoric) have the same lists; what they add stays in their
+  text. The ones with two Strikes or two spells (Spell Swipe, Split Spellstrike, Double Spellstrike) spend it, and the rest is by hand.
+- Starlit Span adds ranged weapons, Volatile Spark firearms.
+
 **Multiple attack penalty.** The count at the top ("2 attacks made") is what you've really done this turn.
 - Clicking a spent action pip gives back the last thing that cost an action (free actions and reactions used after it
   stay), and its attack if it was one. A 2-action activity is given back once both its pips are.
