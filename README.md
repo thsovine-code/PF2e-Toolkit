@@ -157,6 +157,14 @@ import says, with your changes over it:
   invested, or come from your level (above). Until you change something, every number is the one in your file. A PDF doesn't give
   proficiencies, so another category of armor asks for yours. The app leaves some things to you, and says so there: bulwark on a
   Reflex save against damage, and ponderous armor on initiative. It can't work out a change from armor the item list doesn't have.
+- **Runes:** open a weapon, a suit of armor or handwraps and press **Change runes**. Pick potency, striking or resilient, and any
+  property runes that fit; the box shows the new attack, damage, AC or saves before you save. **Save for free**, or **Pay**: an
+  upgrade costs the difference between the two runes, and one you take off gives nothing back. Of several of an item, one gets the runes
+  and becomes an item of its own. With Automatic Bonus Progression only property runes are offered, as many as you like; without it the
+  box warns when there are more than the potency rune has room for, but doesn't stop you.
+- **What property runes do:** the ones that add damage to every hit (Flaming, Frost, Wounding...) are in the damage. Anything else, such as
+  a critical hit's extra or damage only against some creatures, is yours to apply: the box shows the rune's text.
+- **Handwraps** put their runes on your unarmed attacks while you wear them and they are invested.
 - **A shield you add** can be drawn and raised, with its AC, Hardness and HP on the item. A heavy one slows you while you hold it.
 - **The GM Aid keeps the AC and saves from your file.** Your AC shows a ≠ when the two differ; the saves don't, so tell your GM.
 - **To keep the numbers in your file,** turn off "My gear changes my numbers" in Settings, Automation. The tab then says what would change.

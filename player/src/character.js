@@ -105,7 +105,24 @@
     const unarmed = (traits || []).includes('unarmed') || (!rec && UNARMED.test(st.name || ''));
     const pot = own && Number(own.pot) > 0 ? Number(own.pot) : Number((/^\+(\d)\b/.exec(String(st.name || '')) || [])[1]) || 0;
     const runes = [String(st.name || ''), own ? String(own.display || '') + ' ' + (own.runes || []).join(' ') : ''].join(' ');
-    return { weaponGroup: rec && rec.kind === 'weapon' && rec.group ? rec.group : unarmed ? 'brawling' : null, potency: pot, grievous: /\bgrievous\b/i.test(runes) };
+    return Object.assign({ weaponGroup: rec && rec.kind === 'weapon' && rec.group ? rec.group : unarmed ? 'brawling' : null, potency: pot, grievous: /\bgrievous\b/i.test(runes) },
+      unarmed ? { unarmed: true, runes: RC.readRunes(st.name, runeNames(gear), null, false, givenRunes(own)).runes } : null);
+  }
+  /** The property runes in the item list, by name. */
+  const NAMES = new WeakMap();
+  function runeNames(gear) {
+    if (!gear || !gear.size) return [];
+    if (!NAMES.has(gear)) NAMES.set(gear, [...new Set([...gear.values()].filter((r) => /^etched/.test(r.usage || '') && !/^mythic |potency|^(?:striking|resilient)\b/i.test(r.name)).map((r) => r.name))]);
+    return NAMES.get(gear);
+  }
+  /** A JSON's own word on a weapon's or armor's runes: "greaterStriking", "resilient". */
+  const givenRunes = (w) => { const n = (t) => (!t ? 0 : /^major/i.test(t) ? 3 : /^greater/i.test(t) ? 2 : 1); return w && (w.pot !== undefined || w.runes) ? { potency: w.pot, striking: n(w.str), resilient: n(w.res), property: Array.isArray(w.runes) ? w.runes : [] } : null; };
+  const isWraps = (rec) => !!rec && rec.kind === 'weapon' && /\bhandwraps\b/i.test(rec.name);
+  /** An item's runes and its name without them (recalc.js readRunes), for a weapon or armor; {} for anything else. */
+  function runesFor(name, rec, gear, given, isStrike) {
+    const armor = !!RC.armorFacts(rec, name);
+    if (!armor && !(rec && rec.kind === 'weapon' && !U.isBomb(rec)) && !(isStrike && !rec && !/\bbomb\b/i.test(name))) return {};
+    return RC.readRunes(name, runeNames(gear), rec, armor, given);
   }
 
   /* ---------- Gear: what the character carries, as the file gives it ----------
@@ -135,14 +152,15 @@
     return out;
   }
   /**
-   * { from: 'json' | 'pdf', items, bags, coins } from a build and its cards. items: [{ key, name, n, place, card?, investable?, invested?, ...itemFacts }]
+   * { from: 'json' | 'pdf', items, bags, coins } from a build and its cards. items: [{ key, name, n, place, card?, investable?, invested?, armor?, runes?, plain?, strikes?, wraps?, ...itemFacts }]
+   * runes and plain: recalc.js readRunes. strikes: its Strike cards' ids, both halves of a combination weapon. wraps: handwraps, whose runes go on unarmed attacks.
    * where place is 'worn', 'carried' or 'in:' + a bag's id. bags: [{ id, name, item? }]: the ones the file names; one that is an item too has
    * that item's key as its id. card: the Strike's or shield's id in tracker.held. coins: { pp, gp, sp, cp }, null from a PDF, which prints none.
    * A JSON marks every item "Invested", torches too, so that says nothing: what can be invested and is on you counts as invested.
    */
   function gearOf(build, sheet, options, gear, fromPdf) {
     const items = [], taken = new Set();
-    const add = (name, n, place, rec, extra) => {
+    const add = (name, n, place, rec, extra, raw) => {
       const same = items.find((i) => i.name === name && i.place === place);
       if (same) { same.n += n; return same; }
       let k = 'g:' + slug(name), i = 2;
@@ -150,25 +168,28 @@
       taken.add(k);
       const it = Object.assign({ key: k, name, n, place }, itemFacts(rec, name), extra), suit = RC.armorFacts(rec, name);
       if (suit) it.armor = suit;
+      Object.assign(it, runesFor(name, rec, gear, givenRunes(raw), !!it.card));
+      if (isWraps(rec)) it.wraps = true;
       if ((it.traits || []).includes('invested') || (it.kind === 'armor' && /^\+\d/.test(name))) { it.investable = true; it.invested = place === 'worn' || (place === 'carried' && it.kind !== 'armor'); }
       items.push(it);
       return it;
     };
     const count = (n) => Math.max(1, Math.trunc(Number(n)) || 1);
     const onYou = (rec) => (rec && WORN.test(rec.usage || '') ? 'worn' : 'carried');
-    const strikeCard = (...names) => { const o = options.find((x) => x.group === 'strike' && x.strike && x.strike.hands && x.strike.hands.hold > 0 && names.some((n) => key(CB.shortWeaponName(n)) === key(x.name))); return o ? { card: o.id } : {}; };
+    const strikeCard = (...names) => { const o = options.find((x) => x.group === 'strike' && x.strike && x.strike.hands && x.strike.hands.hold > 0 && names.some((n) => key(CB.shortWeaponName(n)) === key(x.name))); return o ? { card: o.id, strikes: options.filter((x) => x.strike && !x.strike.unarmed && (x === o || key(halfOff(x.name)) === key(halfOff(o.name)))).map((x) => x.id) } : {}; };
+    const halfOff = (n) => String(n).replace(/\s+-\s+(?:melee|ranged)$/i, '');       // a combination weapon has a Strike for each half
     const isShield = (a) => a.prof === 'shield' || /shield|buckler/i.test(a.name || '');
     const unarmed = (name, rec) => !rec && UNARMED.test(name || '');
     // armour, shields and weapons first, as the sheet's own numbers go by them
     const arm = (build.armor || []).filter(Boolean), shields = arm.filter(isShield);
     if (!fromPdf) {
       // Pathbuilder adds an "Unarmored" stand-in with the same runes: it isn't a second suit.
-      for (const a of arm) if (!isShield(a) && !/\bunarmou?red$/i.test(a.display || a.name || '')) add(a.display || a.name, count(a.qty), a.worn === false ? 'carried' : 'worn', itemRecord(gear, a.name) || itemRecord(gear, a.name + ' Armor'));
+      for (const a of arm) if (!isShield(a) && !/\bunarmou?red$/i.test(a.display || a.name || '')) add(a.display || a.name, count(a.qty), a.worn === false ? 'carried' : 'worn', itemRecord(gear, a.name) || itemRecord(gear, a.name + ' Armor'), null, a);
       shields.forEach((a, i) => add(a.display || a.name, count(a.qty), 'carried', gearRecord(gear, a.name), { card: 'shield:' + i }));
       for (const w of build.weapons || []) {
         if (!w || !w.name) continue;
         const rec = gearRecord(gear, w.name);
-        if (!unarmed(w.name, rec)) add(String(w.display || w.name).replace(/\s*\(x\d+\)$/i, ''), count(w.qty), 'carried', rec, strikeCard(w.display || w.name, w.name));
+        if (!unarmed(w.name, rec)) add(String(w.display || w.name).replace(/\s*\(x\d+\)$/i, ''), count(w.qty), 'carried', rec, strikeCard(w.display || w.name, w.name), w);
       }
     } else {
       const seen = new Set();
@@ -204,6 +225,9 @@
         if (armour) worn = true;
       }
     }
+    // Pathbuilder puts the handwraps' runes on the Fist, whatever the item is called
+    const pair = items.find((i) => i.wraps && i.runes && i.place === 'worn'), fist = pair && options.find((o) => o.strike && o.strike.unarmed && RC.anyRunes(o.strike.runes));
+    if (fist) pair.runes = JSON.parse(JSON.stringify(fist.strike.runes));
     for (const i of items) if (i.holds && !bags.some((b) => b.id === i.key)) bags.push({ id: i.key, name: i.name, item: true });
     const money = build.money;
     return { from: fromPdf ? 'pdf' : 'json', items, bags, coins: !fromPdf && money ? { pp: Number(money.pp) || 0, gp: Number(money.gp) || 0, sp: Number(money.sp) || 0, cp: Number(money.cp) || 0 } : null };
@@ -522,12 +546,12 @@
   /* ---------- Items added from the catalogue ----------
    * They are the player's, in the tracker (gear.js, added), and the lists are too big to load each time the page opens. So the page keeps what
    * it needs of each: its record, what was written by hand for it, and its traits' texts. */
-  /** { build, rec, hand, traits } for an item by its name; rec is null when the list has none by it. */
+  /** { build, rec, hand, traits, runes, plain } for an item by its name; rec is null when the list has none by it. */
   function bookEntry(name, libs) {
     const L = libsOf(libs), rec = L.gear ? L.gear.get(key(name)) || itemRecord(L.gear, name) : null, traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
     for (const t of rec && tl ? (rec.traits || []).map(key) : []) { const r = traitText(tl, t); if (r) traits[t] = r; }
     const hand = rec && libs.abilities && libs.abilities[rec.name];
-    return Object.assign({ build: BUILD, rec }, hand ? { hand } : null, { traits });
+    return Object.assign({ build: BUILD, rec }, runesFor(name, rec, L.gear), hand ? { hand } : null, { traits });
   }
   /** The character with those items among its gear (none of each: the counts are the tracker's) and their cards among its own. An item whose
    * book entry isn't there yet is only its name. The character it was given is left alone.
@@ -541,6 +565,8 @@
       const e = (book || {})[a.name] || {}, rec = e.rec || null, i = Object.assign({ key: a.key, name: a.name, n: 0, place: a.place, added: true }, itemFacts(rec, a.name));
       const suit = RC.armorFacts(rec, a.name);
       if (suit) i.armor = suit;
+      if (e.runes) Object.assign(i, { runes: e.runes, plain: e.plain });
+      if (isWraps(rec)) i.wraps = true;
       if ((i.traits || []).includes('invested') || (suit && suit.potency)) { i.investable = true; i.invested = false; }
       items.push(i);
       if (i.holds) bags.push({ id: i.key, name: i.name, item: true });
@@ -575,26 +601,24 @@
     const itemBonuses = Object.keys(strikes).length ? Object.assign({}, ch.itemBonuses, { strikes: Object.assign({}, (ch.itemBonuses || {}).strikes, strikes) }) : ch.itemBonuses;
     return Object.assign({}, ch, shields.length ? { shields: (ch.shields || []).concat(shields) } : null, { itemBonuses, options: ch.options.concat(cards), traitInfo, gear: Object.assign({}, ch.gear, { items: ch.gear.items.concat(items), bags: ch.gear.bags.concat(bags) }) });
   }
-  const STRIKING = { '': 1, greater: 2, major: 3 };
   /** The Strike cards for a weapon from the item list: one, or two for a combination weapon (its melee half has modeOf: the card of the
    * weapon that is held). Their id is the one the item has in your hands anyway (gear.js idOf), so it stays there when its card comes or goes.
    * strike.how says where the numbers come from: { prof, attack: parts, flat: parts, dice, abp }. bonus is null while the proficiency isn't known. */
   function weaponStrikes(i, rec, ch, layer) {
     const worn = /^worn/.test(rec.usage || ''), sheet = ch.sheet || {}, m = ch.maths || {};
     if (worn || !rec.damage) return [];                   // handwraps and the like change your fists: no weapon of their own
-    // "+1 Striking Flail", kept from a file that doesn't have it any more: its runes are in the name
-    const pot = /^\+(\d)\b/.exec(i.name), str = /\bstriking\b(?:\s*\((greater|major)\))?/i.exec(i.name);
-    const runes = !rec.runes && pot ? { potency: Number(pot[1]), striking: str ? STRIKING[String(str[1] || '').toLowerCase()] : 0 } : rec.runes;
+    // the player's; else those in its name ("+1 Striking Flail", kept from a file that doesn't have it any more), or a listed magic weapon's own
+    const mine = ((layer.items || {})[i.key] || {}).runes, runes = mine || i.runes || rec.runes || {}, name = mine ? RC.runedName(mine, i.plain || i.name) : i.name;
     const who = { level: ch.level, mods: sheet.abilityMods || {}, special: m.special, thief: m.thief, abp: RC.abp(ch, { gear: layer }).on };
-    const halves = [Object.assign({}, rec, { runes })];
-    if (rec.melee) halves.push(Object.assign({}, rec, { runes, range: null, ammo: null }, rec.melee, { attackType: 'melee' }));
+    const halves = [rec];
+    if (rec.melee) halves.push(Object.assign({}, rec, { range: null, ammo: null }, rec.melee, { attackType: 'melee' }));
     const out = [];
     for (const [n, half] of halves.entries()) {
-      const prof = RC.proficiency(m, half, layer.prof), num = RC.weaponStrike(who, half, prof.rank || 0, (m.status || {})[rec.category]);
-      const traits = Array.from(new Set(['attack'].concat((half.traits || []).map(key)))), ranged = RC.weaponWay(half).ranged, id = i.key + (n ? ':melee' : '');
-      out.push({ id: 'gear:' + id, name: i.name + (n ? ' (melee)' : ''), cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: ranged ? 'Ranged Strike' : 'Melee Strike', group: 'strike', skill: null, trainedOnly: false,
+      const prof = RC.proficiency(m, half, layer.prof), num = RC.weaponStrike(who, half, prof.rank || 0, (m.status || {})[rec.category], runes);
+      const traits = RC.deadlier(Array.from(new Set(['attack'].concat((half.traits || []).map(key)))), num.dice), ranged = RC.weaponWay(half).ranged, id = i.key + (n ? ':melee' : '');
+      out.push({ id: 'gear:' + id, name: name + (n ? ' (melee)' : ''), cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: ranged ? 'Ranged Strike' : 'Melee Strike', group: 'strike', skill: null, trainedOnly: false,
         strike: Object.assign({ id, bonus: prof.rank === null ? null : num.bonus, damage: num.damage, attackType: ranged ? 'ranged' : 'melee', agile: traits.includes('agile'), hands: handsOf(rec, traits, rec.name), weaponGroup: half.group || null, potency: num.potency,
-          grievous: ((runes || {}).property || []).includes('grievous'), added: true, how: { prof, attack: num.attack, flat: num.flat, dice: num.dice, abp: who.abp } }, ranged && half.ammo ? { ammo: half.ammo } : null, half.range ? { range: half.range } : null, n ? { modeOf: out[0].id } : null) });
+          grievous: (runes.property || []).some((p) => RC.runeFamily(p) === 'grievous'), added: true, how: { prof, attack: num.attack, flat: num.flat, dice: num.dice, abp: who.abp } }, ranged && half.ammo ? { ammo: half.ammo } : null, half.range ? { range: half.range } : null, n ? { modeOf: out[0].id } : null) });
     }
     return out;
   }
@@ -864,7 +888,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 24;
+  const BUILD = 25;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

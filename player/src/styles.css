@@ -1340,6 +1340,10 @@ header.top { z-index: 30; }
 .gi-more { grid-column: 1 / -1; padding: 2px 0 6px; font-size: 13px; color: var(--bone-dim); }
 .gi-more p { margin: 4px 0; }
 .gi-num { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--surface-line); }
+.rune-box .rune-one { margin: 5px 0; }
+.rune-box select { max-width: 100%; }
+.rune-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rune-btns button:disabled { opacity: .45; cursor: default; }
 .gi-num label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 14px 2px 0; }
 .gear-page { container: gear / inline-size; }
 @container gear (max-width: 640px) {

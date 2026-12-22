@@ -311,6 +311,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - A rank is the file's; from a PDF the same category's is what its AC leaves over, another category's is asked (`wear.ask`, `tracker.gear.prof.cats`). `wear.cant`: the file's armor isn't in the item list.
   - Check penalties are modifiers (`RC.armorCheck` in rollFor), never with the attack trait, and never given back: the import's skill numbers don't have them. `G.wear` puts one suit on and the others off.
   - An added shield is in `ch.shields` (id 'gear:' + key, `speedPenalty`: options.js `shieldSpeed`). `prefs.gearTold`: which characters have had the one-time notice.
+- Gear recalculation, part 4: runes (BUILD 25; tests in runes.test.js). A weapon or armor item has `i.runes` ({ potency, striking | resilient, property: [names] }) and `i.plain` (its name without them), from `RC.readRunes` (the file's own list, the
+  name, or a listed magic item's), also in `gearBook` for added ones. The player's are `tracker.gear.items[key].runes`; itemsOf then gives `fileRunes`, `fileName`, `fileArmor` and the new name. Compare runes with `RC.sameRunes`, names with `RC.runeKey`.
+  - `RC.reforge(ch, items, layer, auto)` runs before dress (app `dressed`): the file's Strikes moved by the difference (`restrike`, `strike.runed`), `ch.runed` for the tab. `i.strikes` = the Strike cards of an item. Handwraps are `i.wraps`; unarmed Strikes have
+    `strike.unarmed` and the file's `strike.runes` (Pathbuilder keeps the handwraps' runes on the Fist).
+  - `G.setRunes(tracker, ch, key, runes, cost)` splits one off a stack (an added item, `freeKey`: 'a:bola:2'), `G.runesCost`, `RC.runeFits`. App: `runeEdit` (the picker), `runeView`, `etchRunes`. `gear.js` needs recalc.js.
+  - A file whose rune changed gives the item another key, so a change on it is lost at a re-import: part 6 matches by the base name.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.

@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=e8d0a844">
+<link rel="stylesheet" href="src/styles.css?v=7e7ee4fe">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -522,7 +522,7 @@
                     <button class="mini-btn" v-if="r && r.held !== null" @click="changeHands('stow', r)" :title="stowTip(r)">{{ r.buckler ? 'Unstrap' : 'Stow' }} {{ handCost(r) }}</button>
                     <button class="mini-btn" v-else-if="r && i.n && (r.dropped || i.card || i.place !== 'worn')" @click="changeHands('draw', r, r.hold)" :title="drawTip(r)">{{ r.dropped ? 'Pick up' : r.buckler ? 'Strap on' : 'Draw' }} {{ handCost(r, r.dropped) }}</button>
                   </template>
-                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="i.armor ? 'Armor protects you either way; its runes work while it is invested' : 'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
+                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="i.wraps ? 'Its runes go on your unarmed attacks while it is invested' : i.armor ? 'Armor protects you either way; its runes work while it is invested' : 'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
                   <select :value="i.place" @change="moveGear(i, $event.target.value)" :aria-label="i.out ? 'Where ' + i.name + ' goes back to' : 'Where ' + i.name + ' is'" :title="i.out ? 'Where it goes when you put it away' + (i.n > 1 ? ', and where the other ' + (i.n - 1) + ' are' : '') : 'Where it is'">
                     <option v-for="p in placesFor(i)" :key="p.key" :value="p.key">{{ p.label }}</option>
                   </select>
@@ -536,6 +536,36 @@
                     <label v-for="p in profPicks(i)" :key="p.key">{{ p.label }} <select :value="p.value" @change="setProf(p.what, $event.target.value)">
                       <option value="">{{ p.none }}</option><option v-for="r in rankChoices()" :key="r.v" :value="r.v">{{ r.l }}</option></select></label>
                     <p class="quiet" v-if="character.maths && character.maths.hint && i.prof.by === 'file'">{{ character.maths.hint }}</p>
+                  </div>
+                  <div class="gi-num" v-if="(!i.added || i.wraps) && runeLines(character, i).length">
+                    <p v-for="(l, x) in runeLines(character, i)" :key="'r' + x"><b>{{ l.name }}. </b>{{ l.attack }} {{ l.damage }}</p>
+                  </div>
+                  <div class="gi-num" v-if="canRune(i) && !(runeView && runeView.i.key === i.key)">
+                    <p><b>Runes:</b> {{ runeWords(i) }} <button class="mini-btn" @click="openRunes(i)">Change runes</button></p>
+                  </div>
+                  <div class="gi-num rune-box" v-if="runeView && runeView.i.key === i.key">
+                    <p class="gwarn" v-if="runeEdit.error">{{ runeEdit.error }}</p>
+                    <p class="quiet" v-else-if="!runeEdit.ready">Loading the runes...</p>
+                    <template v-else>
+                    <p class="quiet" v-if="runeView.on">Your level gives potency, {{ runeView.two }} and the like (Automatic Bonus Progression), so only property runes are here.</p>
+                    <template v-else>
+                      <label>Potency <select v-model.number="runeEdit.potency"><option :value="0">none</option><option v-for="n in 3" :key="n" :value="n">+{{ n }}</option></select></label>
+                      <label>{{ cap(runeView.two) }} <select v-model.number="runeEdit.second"><option :value="0">none</option><option :value="1">{{ runeView.two }}</option><option :value="2">greater</option><option :value="3">major</option></select></label>
+                    </template>
+                    <p class="rune-one" v-for="p in runeView.picked" :key="p.name"><button class="mini-btn" @click="dropRune(p.name)" :aria-label="'Take off ' + p.name">&times;</button> <b>{{ p.name }}</b> <span class="quiet">{{ p.text }}</span></p>
+                    <label>Property <select @change="addRune($event)" aria-label="Add a property rune"><option value="">Add a property rune...</option><option v-for="r in runeView.choices" :key="r.name" :value="r.name">{{ r.label }}</option></select></label>
+                    <p class="gwarn" v-for="n in runeView.notes" :key="n">{{ n }}</p>
+                    <template v-if="runeView.changed">
+                      <p><b>{{ runeView.name }}</b></p>
+                      <p v-for="(l, x) in runeView.lines" :key="'v' + x"><b v-if="l.name">{{ l.name }}. </b>{{ l.attack }} {{ l.damage }}</p>
+                    </template>
+                    <p class="rune-btns">
+                      <button class="btn small" :disabled="!runeView.changed" @click="etchRunes(false)">{{ runeView.changed && runeView.cost === 0 ? 'Save' : 'Save for free' }}</button>
+                      <button class="btn small primary" v-if="runeView.changed && runeView.cost !== 0" :disabled="!!runeView.short" @click="etchRunes(true)" :title="runeView.short">{{ runeView.cost === null ? 'No price' : 'Pay ' + moneyText(runeView.cost) }}</button>
+                      <button class="btn small ghost" @click="runeEdit = null">Cancel</button>
+                      <span class="quiet" v-if="runeView.changed && runeView.cost && runeView.short">{{ runeView.short }}</span>
+                    </p>
+                    </template>
                   </div>
                   <label v-if="!i.known">Bulk <select :value="i.bulk === undefined ? '' : i.bulk" @change="setGearBulk(i, $event.target.value)">
                     <option value="">not known</option><option :value="0">none</option><option :value="0.1">light</option><option v-for="n in 8" :key="n" :value="n">{{ n }}</option>
@@ -1156,7 +1186,7 @@
 <!-- A check's bonus taken apart (roll-parts). One that didn't count is struck through, with why. -->
 <template id="roll-parts">
   <ul class="roll-parts" aria-label="What went into it">
-    <li><b>{{ signed(e.base) }}</b> {{ /^gear:/.test(e.strikeId || '') ? 'worked out from your gear' : 'on your sheet' }}</li>
+    <li><b>{{ signed(e.base) }}</b> {{ baseSays(e) }}</li>
     <li v-for="(m, i) in e.mods" :key="i" :class="{ off: !m.applied, 'fx-up': m.applied && m.value > 0, 'fx-down': m.applied && m.value < 0 }"><b>{{ signed(m.value) }}</b> <span class="rp-l">{{ m.label }}</span> <span class="quiet">{{ [m.type, m.from, m.why].filter(Boolean).join(', ') }}</span></li>
     <li v-if="e.against" class="quiet">{{ e.against }}</li>
   </ul>
@@ -1477,8 +1507,8 @@
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
       <p v-for="(p, i) in paragraphs(textOf(c.o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
     </div>
-    <div class="text" v-if="isOpen(c.o.id) && c.o.strike && c.o.strike.how"><p v-for="(l, x) in strikeLines(c.o)" :key="x">{{ l }}</p></div>
-    <button class="more" v-if="c.o.strike && c.o.strike.how" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Where the numbers come from' }}</button>
+    <div class="text" v-if="isOpen(c.o.id) && c.o.strike && (c.o.strike.how || c.o.strike.runed)"><p v-for="(l, x) in strikeLines(c.o)" :key="x">{{ l }}</p></div>
+    <button class="more" v-if="c.o.strike && (c.o.strike.how || c.o.strike.runed)" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Where the numbers come from' }}</button>
     <button class="more" v-if="c.o.text" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Rules text' }}</button>
   </article>
 </template>
@@ -1500,9 +1530,9 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/recalc.js?v=e4af875a"></script>
-<script src="src/character.js?v=7eab0e94"></script>
-<script src="src/gear.js?v=c3454bb1"></script>
+<script src="src/recalc.js?v=ec24750c"></script>
+<script src="src/character.js?v=177f9fb0"></script>
+<script src="src/gear.js?v=cf55ed5a"></script>
 <script src="src/options.js?v=04419e41"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1512,6 +1542,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=80408d84"></script>
+<script src="src/app.js?v=49410031"></script>
 </body>
 </html>

@@ -66,7 +66,8 @@
   /* The Third action view: what to do with an action once your next Strike would take a big penalty (O.thirdAction). */
   /* The move actions with a distance (moveSpeed): 0 ft while you can't move. */
   /** A character as its gear dresses it (recalc.js). */
-  const dressed = (ch, layer, auto) => RC.dress(ch, G.itemsOf(ch, { gear: layer }), layer, auto);
+  const dressed = (ch, layer, auto) => { const items = G.itemsOf(ch, { gear: layer }); return RC.dress(RC.reforge(ch, items, layer, auto), items, layer, auto); };
+  const NO_RUNES = { potency: 0, striking: 0, resilient: 0, property: [] };
   const MOVE_NAMES = new Set(['step', 'crawl', 'stride', 'tumble through', 'balance', 'sneak', 'leap', 'high jump', 'long jump', 'climb', 'swim', 'fly', 'maneuver in flight', 'burrow']);
   /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
@@ -354,6 +355,7 @@
         diceShowChoices: DICE_SHOW,
         diceDown: '',          // why Dice+ is off for now (it didn't answer), or ''
         diceDownTimer: null,
+        runeEdit: null,        // the rune picker: { key, potency, second, property, ready, error }
         diceMiss: null         // { text, at }: the last roll that was meant for Dice+ but made here, and why
       };
     },
@@ -365,10 +367,11 @@
         const base = this.baseCharacter, own = base && base.gear && this.trackers[this.activeId] && this.trackers[this.activeId].gear, added = (own && own.added) || [];
         if (!own || (!added.length && !own.items)) return base;
         // what an added weapon's Strike goes by: your proficiencies, runes or level, whether any is left, and the switch
-        // (and what the armor you wear changes: where each suit is, and whether it is invested)
-        const layer = own, suits = base.gear.items.filter((i) => i.armor).map((i) => i.key).concat(added.map((a) => a.key)).map((k) => { const m = (layer.items || {})[k]; return m ? [k, m.n > 0 || m.n === undefined, m.place, m.invested] : 0; });
+        // (and what your runes, armor and handwraps change: the runes of each item, and where a suit is, and whether it is invested)
+        const layer = own, runes = Object.entries(layer.items || {}).filter((e) => e[1].runes).map((e) => [e[0], e[1].runes, e[1].n]);
+        const suits = base.gear.items.filter((i) => i.armor || i.wraps).map((i) => i.key).concat(added.map((a) => a.key)).map((k) => { const m = (layer.items || {})[k]; return m ? [k, m.n > 0 || m.n === undefined, m.place, m.invested] : 0; });
         const auto = this.prefs.autoGear !== false, left = added.map((a) => !!((layer.items || {})[a.key] || {}).n);
-        const book = this.gearBook, sig = JSON.stringify([added, left, suits, layer.prof, layer.abp, auto]), was = this._withGear;
+        const book = this.gearBook, sig = JSON.stringify([added, left, suits, runes, layer.prof, layer.abp, auto]), was = this._withGear;
         if (was && was.base === base && was.sig === sig && was.book === book) return was.ch;
         this._withGear = { base, sig, book, ch: dressed(C.withGear(base, added, book, { layer, auto }), layer, auto) };
         return this._withGear.ch;
@@ -629,7 +632,7 @@
         const w = this.character && this.character.wear;
         if (!w) return null;
         const mine = ((this.tracker.gear || {}).prof || {}).cats || {}, cat = (c) => (c === 'unarmored' ? 'no armor' : c + ' armor'), lines = [];
-        const head = (w.now ? 'You wear ' + w.now : 'You wear no armor') + ', ' + (w.was === w.now ? 'and whether it is invested has changed' : 'not ' + (w.was || 'without armor') + ' as in your file') + '.';
+        const head = (w.now ? 'You wear ' + w.now : 'You wear no armor') + ', ' + (w.same ? 'the one in your file, with other runes or investing' : 'not ' + (w.was || 'without armor') + ' as in your file') + '.';
         if (w.ac) lines.push('AC ' + w.ac.value + ' (your file: ' + w.ac.was + '): ' + w.ac.parts.map((p) => p.label + ' ' + (p.label === 'Base' ? p.value : this.signed(p.value)) + (p.label === 'Proficiency' ? ' (' + RC.RANKS[w.rank] + ', ' + cat(w.category) + (w.by === 'you' ? ', your pick' : '') + ')' : '')).join(', ') + (w.rank > 0 ? '' : ', untrained in ' + cat(w.category)) + '.');
         if (w.saves) lines.push('Saves ' + this.signed(w.saves.value) + ': resilient rune.');
         if (w.speed) lines.push('Speed ' + w.speed.value + ' ft (your file: ' + w.speed.was + ').');
@@ -640,6 +643,38 @@
         const differs = !w.off && w.ac && (w.ac.value !== w.ac.was || w.saves);
         return { head, lines: lines.concat(w.notes), off: w.off && !!w.ac, asks: w.asks || null, askLabel: w.asks ? 'Your proficiency with ' + cat(w.asks) : '', pick: w.asks && mine[w.asks] !== undefined ? mine[w.asks] : '',
           gm: differs && this.gmSynced ? 'The GM Aid still has your file\'s AC' + (w.saves ? ' and saves' : '') + ': tell your GM.' : '', short: w.off || !w.ac ? '' : 'AC ' + w.ac.value + (w.speed ? ', Speed ' + w.speed.value + ' ft' : ''), title: w.off || !w.ac ? '' : 'From the armor you wear in Gear. Your file says ' + w.ac.was + '.' };
+      },
+      /** The rune picker as it stands: what can go on, what it would come to and what that costs. null while it is closed. */
+      runeView() {
+        const e = this.runeEdit, i = e && this.gearView && this.gearView.items.find((x) => x.key === e.key);
+        if (!i || !i.runes) return null;
+        const two = i.armor ? 'resilient' : 'striking', on = this.abpView.on, runes = { potency: Number(e.potency) || 0, [two]: Number(e.second) || 0, property: e.property.slice() };
+        const out = { i, on, two, runes, changed: !RC.sameRunes(i.runes, runes), name: RC.runedName(runes, i.plain || i.name, !!i.armor), choices: [], picked: [], notes: [], lines: [], cost: null, short: '' };
+        if (!e.ready) return out;
+        const lists = CATALOG.list, find = (n) => lists.find((r) => r.name === n) || lists.find((r) => /^etched/.test(r.usage || '') && RC.runeKey(r.name) === RC.runeKey(String(n).replace(/\s+-\s+.*$/, ''))), price = (n) => { const r = find(n), p = r && G.priceOf(r); return p ? p.cp : null; };
+        const rec = lists.find((r) => r.kind === 'weapon' && r.name === (i.of || i.fileName)), what = i.armor ? { armor: i.armor.category } : { rec, wraps: i.wraps };
+        out.choices = lists.filter((r) => RC.runeFits(r, what) && !e.property.some((p) => RC.runeKey(p) === RC.runeKey(r.name))).sort((a, b) => a.name.localeCompare(b.name)).map((r) => ({ name: r.name, label: r.name + ' · level ' + (r.level || 0) + (r.price ? ' · ' + r.price : '') }));
+        out.picked = e.property.map((n) => { const r = find(n); return { name: n, text: r ? String(r.text || '').split('\n\n')[0] : '' }; });
+        if (!on && runes.property.length > runes.potency) out.notes.push(runes.potency ? 'A +' + runes.potency + ' potency rune makes room for ' + runes.potency + ' property rune' + (runes.potency > 1 ? 's' : '') + '.' : 'Property runes need a potency rune.');
+        if (rec && rec.runes && !i.wraps && runes.property.length > (i.fileRunes.property || []).length) out.notes.push('By the rules a named magic weapon can\'t take more property runes.');
+        if (i.n > 1 && i.known) out.notes.push('One of your ' + i.n + ' gets them, and becomes an item of its own.');
+        if (!out.changed) return out;
+        out.cost = G.runesCost(i.runes, runes, !!i.armor, price);
+        const have = this.gearView.coinsKnown ? G.worth(this.gearView.coins) : null;
+        out.short = out.cost === null ? 'No price' : have === null ? 'Type your coins in first' : out.cost > have ? 'You have ' + G.moneyText(have) : '';
+        // the numbers with these runes, worked out as if they were on
+        const res = G.setRunes(this.tracker, this.character, i.key, runes);
+        if (res.error) return out;
+        const layer = res.tracker.gear, book = Object.assign({}, this.gearBook), base = this.baseCharacter;
+        for (const a of layer.added || []) if (!book[a.name]) book[a.name] = { rec, runes: RC.readRunes(a.name, [], rec, !!i.armor).runes, plain: a.name };
+        const ch = dressed(C.withGear(base, layer.added || [], book, { layer, auto: true }), layer, true), at = G.itemsOf(ch, { gear: layer }).find((x) => x.key === res.key);
+        if (at) out.lines = this.runeLines(ch, at);
+        if (i.armor) {
+          const worn = at && at.place === 'worn', lit = on || (at && at.invested), d = (a, b) => (a === b ? '' : ' (now ' + b + ')'), was = this.character.sheet;
+          out.lines = [{ name: '', attack: !worn ? 'It counts once you wear it.' : 'AC ' + ch.sheet.ac + d(ch.sheet.ac, was.ac) + (ch.sheet.saves.will !== was.saves.will ? ', saves ' + this.signed(ch.sheet.saves.will - was.saves.will) : '') + '.', damage: worn && !lit && RC.anyRunes(runes) ? 'Invest it for its runes to count.' : '' }];
+        }
+        if (i.wraps && !out.lines.length) out.lines = [{ name: '', attack: 'It counts on your unarmed attacks once you wear it and it is invested.', damage: '' }];
+        return out;
       },
       gearView() { return this.character && this.tracker ? G.view(this.character, this.tracker, { coinBulk: this.prefs.coinBulk, held: this.loadout ? this.loadout.held.map((h) => h.id) : [], dropped: (this.shown && this.shown.dropped) || [] }) : null; },
       /** The tab's groups with the search on them: an empty group stays only while nothing is searched. */
@@ -1006,7 +1041,7 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.runeEdit = null; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
       'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
@@ -2801,9 +2836,62 @@
         return { name, attack: p.rank === null ? '' : 'Attack ' + this.signed(bonus) + ': ' + ([untrained, sum(how.attack, p)].filter(Boolean).join(', ') || 'nothing added') + '.',
           damage: 'Damage ' + (p.rank === null ? dice.replace(/^(\d+d\d+)[+-]\d+/, '$1') + ', before your modifiers.' : dice + (from.length ? ': ' + from.join(', ') + '.' : '.')) };
       },
+      /** The lines under an item about its Strikes: an added weapon's own, or what other runes make of the file's (recalc.js reforge). */
+      runeLines(ch, i) {
+        const now = (ch.gear.items.find((x) => x.key === i.key) || i).numbers;
+        if (i.added && now) return now.map((n) => this.howText(now.length > 1 ? n.name : '', n.bonus, n.damage, n.how));
+        return ((ch.runed || {})[i.key] || []).map((n) => this.runedText(n.name, n.bonus, n.damage, n.was));
+      },
+      runedText(name, bonus, damage, was) {
+        const dice = (list) => list.map((d) => d.formula + ' ' + (d.persistent && d.type !== 'bleed' ? 'persistent ' : '') + d.type + (d.label ? ' (' + d.label + ')' : '')).join(' + ');
+        const a = dice(damage), b = dice(was.damage), hit = Number.isFinite(bonus);
+        return { name, attack: hit ? 'Attack ' + this.signed(bonus) + (bonus !== was.bonus ? ' (your file: ' + this.signed(was.bonus) + ')' : ', as in your file') + '.' : '', damage: a ? 'Damage ' + a + (a !== b ? ' (your file: ' + b + ')' : ', as in your file') + '.' : '' };
+      },
+      /** What a Strike's rolls start from, for the taken-apart bonus. */
+      baseSays(e) {
+        const id = e.strikeId || '', o = id && this.character && this.character.options.find((x) => x.id === id);
+        return /^gear:/.test(id) ? 'worked out from your gear' : o && o.strike && o.strike.runed && o.strike.runed.up ? 'your sheet\'s, with its new rune' : 'on your sheet';
+      },
+
+      /* ---------- Runes ---------- */
+      /** Whether the app can change an item's runes: a weapon with a Strike here, armor, or handwraps. */
+      canRune(i) { return !!i.runes && i.n > 0 && !!(i.armor || i.wraps || i.strikes || (i.added && (i.numbers || i.prof))); },
+      runeWords(i) {
+        const r = i.runes, on = this.abpView && this.abpView.on, two = i.armor ? 'resilient' : 'striking', grade = ['', '', ' (greater)', ' (major)'];
+        const base = [r.potency ? '+' + r.potency : '', r[two] ? two + grade[r[two]] : ''].filter(Boolean).join(' ');
+        return [base && base + (on ? ' (your level gives this)' : '')].concat(r.property || []).filter(Boolean).join(', ') || 'none';
+      },
+      async openRunes(i) {
+        const r = Object.assign({}, NO_RUNES, i.runes);
+        this.runeEdit = { key: i.key, potency: r.potency || 0, second: (i.armor ? r.resilient : r.striking) || 0, property: (r.property || []).slice(), ready: false, error: '' };
+        try {
+          CATALOG.list = (await loadLibs()).gear;
+          if (this.runeEdit) this.runeEdit.ready = true;
+        } catch (e) { if (this.runeEdit) this.runeEdit.error = 'Could not load the item list (' + e.message + '). Close this and try again.'; }
+      },
+      addRune(ev) {
+        const n = ev.target.value, e = this.runeEdit;
+        ev.target.value = '';
+        if (!n) return;
+        // a better or lesser grade takes the other's place
+        e.property = e.property.filter((p) => RC.runeFamily(p) !== RC.runeFamily(n)).concat(n);
+      },
+      dropRune(n) { this.runeEdit.property = this.runeEdit.property.filter((p) => p !== n); },
+      async etchRunes(paid) {
+        const v = this.runeView;
+        if (!v || !v.changed) return;
+        const res = G.setRunes(this.tracker, this.character, v.i.key, v.runes, paid ? v.cost : null);
+        if (res.error) { this.flash(res.error); return; }
+        const own = ((res.tracker.gear || {}).added || []).find((a) => a.key === res.key);
+        if (own && !this.gearBook[own.name]) { try { this.gearBook = Object.assign({}, this.gearBook, { [own.name]: C.bookEntry(own.name, await loadLibs()) }); } catch (e) { this.flash('Could not load the item list (' + e.message + ').'); return; } }
+        this.runeEdit = null;
+        this.gearChange(res.tracker);
+        if (res.split) this.open['gear:' + res.key] = true;
+        this.flash(v.name + (paid ? ' for ' + G.moneyText(v.cost) : '') + (res.split ? ': one of your ' + v.i.n + ', on a line of its own now.' : '.') + ' Undo takes it back.');
+      },
       profText(p) { return RC.RANKS[p.rank] + ', ' + (p.by === 'you' ? 'your pick' : p.cat) + (p.why.length ? '; ' + p.why.join('; ') : ''); },
       weaponLines(i) { return (i.numbers || []).map((n) => this.howText(i.numbers.length > 1 ? n.name : '', n.bonus, n.damage, n.how)); },
-      strikeLines(o) { const s = o.strike, t = this.howText('', s.bonus, s.damage, s.how); return [t.attack, t.damage]; },
+      strikeLines(o) { const s = o.strike, t = s.how ? this.howText('', s.bonus, s.damage, s.how) : this.runedText('', s.bonus, s.damage, s.runed.was); return [t.attack, t.damage]; },
       /** The picks on an added weapon: the category a PDF doesn't tell, and this weapon alone. */
       profPicks(i) {
         const mine = ((this.tracker.gear || {}).prof) || {}, p = i.prof, name = (i.of || i.name), own = (mine.named || {})[C.key(name)], out = [];
@@ -2816,11 +2904,13 @@
       setProf(what, v) { this.gearChange(RC.setProficiency(this.tracker, what, v === '' ? null : Number(v))); },
       /** What the app doesn't do for this item, or ''. */
       gearGap(i) {
+        if (i.wraps) return !i.n ? '' : i.place === 'worn' && i.invested ? '' : 'Its runes go on your unarmed attacks while you wear it and it is invested.';
+        if (i.runes && !i.added && !this.prefs.autoGear && (this.character.runed || {})[i.key]) return 'The runes you changed would do this, but "My gear changes my numbers" is off (Settings, Automation), so your Strikes stay as in your file.';
         if (i.shield && i.n && !this.prefs.autoGear) return 'You can\'t raise it: "My gear changes my numbers" is off (Settings, Automation).';
         if (i.added && i.kind === 'weapon' && !i.card) {
           if (i.prof && i.prof.rank === null) return 'Your file doesn\'t give proficiencies. Pick yours below, and this weapon gets its Strike.';
           if (i.numbers) return i.n && !this.prefs.autoGear ? 'It has no Strike: "My gear changes my numbers" is off (Settings, Automation). With it on, it would have these numbers.' : '';
-          return 'Carried only: it changes your unarmed attacks or has no damage in the item list, so it gets no Strike.';
+          return 'Carried only: it has no damage in the item list, so it gets no Strike.';
         }
         if (i.added && i.investable && !i.armor) return 'Its bonuses aren\'t in your numbers: they stay as the import has them.';
         if (['weapon', 'shield'].includes(i.kind) && !i.card) return 'Carried only: it isn\'t among your sheet\'s ' + (i.kind === 'shield' ? 'shields' : 'weapons') + ', so it has no numbers here.';

@@ -172,26 +172,143 @@
     const spec = rank >= 4 ? (rank / 2) * num(who.special) : 0;
     return sum(parts.concat({ label: num(who.special) > 1 ? 'Greater weapon specialization' : 'Weapon specialization', value: spec }, { label: 'Status bonus', value: num(status) }));
   }
-  /* Damage the property runes a weapon comes with add to every hit: Foundry's names, a greater one the same as its plain one unless it is here. */
+  /* ---------- Runes ----------
+   * An item's runes: { potency, striking or resilient (0 to 3), property: [names, as the item list writes them: "Flaming (Greater)"] }. */
+  const STRIKING = { '': 1, greater: 2, major: 3 }, GRADES = ['minor', 'lesser', 'moderate', 'greater', 'major', 'true', 'supreme'];
+  /** One spelling for a rune: Foundry's "greaterGhostTouch", "Ghost Touch (Greater)" and "ghost-touch greater" are the same. */
+  function runeKey(name) {
+    const words = String(name || '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9']+/).filter(Boolean), grade = words.filter((w) => GRADES.includes(w));
+    return words.filter((w) => !GRADES.includes(w)).concat(grade).join(' ');
+  }
+  /** The rune without its grade, or what comes after a dash ("Energy-Resistant (Greater) - Cold"). */
+  const runeFamily = (name) => runeKey(String(name || '').replace(/\s+-\s+.*$/, '')).split(' ').filter((w) => !GRADES.includes(w)).join(' ');
+  const second = (armor) => (armor ? 'resilient' : 'striking');
+  function sameRunes(a, b) {
+    const x = a || {}, y = b || {}, list = (r) => (r.property || []).map(runeKey).sort().join('|');
+    return ['potency', 'striking', 'resilient'].every((k) => num(x[k]) === num(y[k])) && list(x) === list(y);
+  }
+  const anyRunes = (r) => !!r && !!(num(r.potency) || num(r.striking) || num(r.resilient) || (r.property || []).length);
+  /**
+   * An item's runes and its name without them: { runes, plain }. "+2 Striking (Greater) Fearsome Cold Iron Dagger" is a Cold Iron Dagger.
+   * names: the property runes there are. rec: its record (a listed magic weapon has runes of its own). given: the file's own list, which wins.
+   */
+  function readRunes(name, names, rec, armor, given) {
+    const known = new Map((names || []).map((n) => [runeKey(n), n])), two = second(armor), own = (rec && rec.runes) || {};
+    const m = /^\+(\d)\s+(?=\S)(?:armor\s+(?=\S))?/i.exec(name || ''), found = { potency: 0, [two]: 0, property: [] };
+    let rest = String(name || '');
+    if (m) {
+      found.potency = Number(m[1]);
+      rest = rest.slice(m[0].length);
+      const s = new RegExp('^' + two + '\\b(?:\\s*\\((greater|major)\\))?\\s*', 'i').exec(rest);
+      if (s) { found[two] = STRIKING[String(s[1] || '').toLowerCase()]; rest = rest.slice(s[0].length); }
+      const base = key(rec && rec.name), end = (t) => base && (key(t) === base || key(t) === base.replace(/ armor$/, '')), words = [];
+      // the longest run of words that is a rune, one after another, until what is left is the item itself
+      while (rest && !end(rest)) {
+        const w = rest.split(/\s+/);
+        let n = Math.min(w.length - 1, 4);
+        const plain = (k) => w.slice(0, k).join(' '), at = (k) => known.get(runeKey(plain(k)));
+        while (n && (w[n - 1] === '-' || !at(n))) n--;
+        if (n) { let more = n; if (w[n] === '-' && w.length > n + 2) more = n + 2; found.property.push(more > n ? plain(more) : at(n)); rest = w.slice(more).join(' '); } else { words.push(w[0]); rest = w.slice(1).join(' '); }
+      }
+      rest = words.concat(rest).join(' ').trim();
+    } else if (anyRunes(own)) Object.assign(found, { potency: num(own.potency), [two]: num(own[two]), property: (own.property || []).map((p) => known.get(runeKey(p)) || spaced(p)) });
+    if (given) Object.assign(found, { potency: num(given.potency), [two]: num(given[two]), property: (given.property || []).map((p) => known.get(runeKey(p)) || String(p)) });
+    return { runes: found, plain: rest || String(name || '') };
+  }
+  const GRADE_TEXT = ['', '', ' (Greater)', ' (Major)'];
+  function runedName(runes, plain, armor) {
+    const n = num(runes[second(armor)]);
+    return [runes.potency ? '+' + runes.potency : '', n ? (armor ? 'Resilient' : 'Striking') + GRADE_TEXT[n] : ''].concat(runes.property || [], plain).filter(Boolean).join(' ');
+  }
+  const best = (a, b) => ({ potency: Math.max(num(a.potency), num(b.potency)), striking: Math.max(num(a.striking), num(b.striking)), property: (a.property || []).concat((b.property || []).filter((p) => !(a.property || []).some((q) => runeKey(q) === runeKey(p)))) });
+  /** Whether a property rune can go on it. rune: its record. what: { armor: category } or { rec (the weapon's), wraps: any unarmed attack }. */
+  function runeFits(rune, what) {
+    const u = String(rune.usage || '').replace(/^etched onto (?:a |an )?/, ''), rec = what.rec || {}, cat = what.armor;
+    if (/^mythic /i.test(rune.name) || /potency|^(?:striking|resilient)\b/i.test(rune.name) || !/^etched/.test(rune.usage || '')) return false;
+    if (cat) return /armor$/.test(u) && (!/heavy/.test(u) || cat === 'heavy' || (/med/.test(u) && cat === 'medium')) && (!/^light/.test(u) || cat === 'light') && (!/^lm/.test(u) || cat === 'light' || cat === 'medium');
+    if (/armor$|shield/.test(u)) return false;
+    if (/clan dagger/.test(u)) return /clan dagger/i.test(rec.name || '');
+    const traits = (rec.traits || []).map(key), types = ['bludgeoning', 'piercing', 'slashing'].filter((t) => u.includes(t)), way = weaponWay(rec);
+    if (/thrown/.test(u) && !way.throws) return false;
+    if (/melee/.test(u) && way.ranged && !rec.melee && !what.wraps) return false;
+    if (/monk/.test(u) && !traits.includes('monk') && !what.wraps) return false;
+    return !types.length || !!what.wraps || !rec.damage || [rec.damage.type].concat(traits.map((t) => ({ 'versatile-b': 'bludgeoning', 'versatile-p': 'piercing', 'versatile-s': 'slashing' })[t])).some((t) => types.includes(t));
+  }
+  /* Deadly adds a die for each step of striking past the first (Player Core). */
+  const deadlier = (traits, dice) => traits.map((t) => String(t).replace(/^deadly-\d*d(\d+)$/, (x, d) => 'deadly-' + (dice > 2 ? dice - 1 : '') + 'd' + d));
+
+  /** A Strike of the file's with other runes on its weapon: the card, its numbers moved by what the runes make different. on: Automatic Bonus
+   * Progression, where only property runes do anything. strike.runed = { from, to, was: { bonus, damage } }. */
+  function restrike(o, from, to, on) {
+    const s = o.strike, up = on ? 0 : num(to.potency) - num(from.potency), dice = on ? 0 : num(to.striking) - num(from.striking);
+    const lost = (from.property || []).filter((p) => !(to.property || []).some((q) => runeKey(q) === runeKey(p))), got = (to.property || []).filter((p) => !(from.property || []).some((q) => runeKey(q) === runeKey(p)));
+    let damage = (s.damage || []).slice(), count = 0;
+    const main = damage.findIndex((d) => /^\d+d\d+/.test(d.formula) && !d.persistent && !d.precision);
+    if (main === 0) damage[0] = Object.assign({}, damage[0], { formula: damage[0].formula.replace(/^\d+/, (n) => { count = Math.max(1, Number(n) + dice); return count; }) });
+    // what a rune added is among the file's extra damage, if the file has it at all
+    for (const d of runeDamage({ property: lost })) { const at = damage.findIndex((x, i) => i > 0 && x.formula === d.formula && key(x.type) === d.type); if (at > 0) damage.splice(at, 1); }
+    damage = damage.concat(runeDamage({ property: got }));
+    const gone = lost.map(dashed), traits = (dice && count ? deadlier(o.traits, count) : o.traits).filter((t) => !gone.includes(t)).concat(got.map(dashed));
+    return Object.assign({}, o, { traits, strike: Object.assign({}, s, { bonus: Number.isFinite(s.bonus) ? s.bonus + up : s.bonus, damage, potency: num(s.potency) + up,
+      grievous: (to.property || []).some((p) => runeFamily(p) === 'grievous'), runed: { from, to, up, dice, abp: on, was: { bonus: s.bonus, damage: s.damage } } }) });
+  }
+  /**
+   * The character with the runes the player changed on what the file has, and the handwraps worn, in its Strikes. items: gear.js itemsOf.
+   * With nothing changed it is the very same one. Otherwise a copy with runed = { item key: [{ name, bonus, damage, was }] }, for the Gear tab;
+   * with auto false that is all, and the Strikes stay.
+   * Handwraps: the file's own Fist has the runes of the pair the file has. With a pair in the file, what is worn now decides; without
+   * one, runes the file's Fist has all the same stay, and a pair put on gives what is better.
+   */
+  function reforge(ch, items, layer, auto) {
+    if (!ch || !ch.gear || !items) return ch;
+    const on = abp(ch, { gear: layer }).on, change = new Map(), owners = new Set();
+    for (const i of items) {
+      if (i.added || !i.fileRunes || !i.strikes) continue;
+      const mine = i.strikes.filter((id) => !owners.has(id));
+      mine.forEach((id) => owners.add(id));
+      if (!sameRunes(i.fileRunes, i.runes)) for (const id of mine) change.set(id, { key: i.key, from: i.fileRunes, to: i.runes });
+    }
+    const wraps = items.filter((i) => i.wraps), file = wraps.find((i) => !i.added && i.imported.n > 0 && i.imported.invested), worn = wraps.filter((i) => i.n > 0 && i.place === 'worn' && i.invested);
+    const now = worn.find((i) => i !== file) || worn[0] || null;
+    if (now !== (file || null) || (now && now.fileRunes && !sameRunes(now.fileRunes, now.runes))) {
+      const none = { potency: 0, striking: 0, property: [] }, put = (now && now.runes) || none;
+      for (const o of ch.options) if (o.strike && o.strike.unarmed) { const from = o.strike.runes || none, to = file ? put : best(from, put); if (!sameRunes(from, to)) change.set(o.id, { key: (now || file).key, from, to }); }
+    }
+    if (!change.size) return ch;
+    const runed = {}, strikes = {}, options = ch.options.map((o) => {
+      const c = change.get(o.id);
+      if (!c) return o;
+      const n = restrike(o, c.from, c.to, on), s = n.strike;
+      (runed[c.key] = runed[c.key] || []).push({ name: o.name, bonus: s.bonus, damage: s.damage, was: s.runed.was });
+      if (s.runed.up) strikes[s.id] = Math.max(0, num(((ch.itemBonuses || {}).strikes || {})[s.id]) + s.runed.up);
+      return n;
+    });
+    if (auto === false) return Object.assign({}, ch, { runed });
+    return Object.assign({}, ch, { runed, options, itemBonuses: Object.assign({}, ch.itemBonuses, { strikes: Object.assign({}, (ch.itemBonuses || {}).strikes, strikes) }) });
+  }
+
+  /* Damage a property rune adds to every hit: Foundry's names, a greater one the same as its plain one unless it is here. */
   const RUNE_DAMAGE = { ashen: ['1d4', 'fire', true], greaterAshen: ['1d8', 'fire', true], astral: ['1d6', 'spirit'], brilliant: ['1d4', 'fire'], corrosive: ['1d6', 'acid'], decaying: ['1d4', 'void'], flaming: ['1d6', 'fire'],
     frost: ['1d6', 'cold'], impactful: ['1d6', 'force'], nightmare: ['1d6', 'mental'], serrating: ['1d4', 'slashing'], shock: ['1d6', 'electricity'], thundering: ['1d6', 'sonic'], wounding: ['1d6', 'bleed', true] };
   const spaced = (rune) => { const w = rune.replace(/([A-Z])/g, ' $1').toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
+  const RUNES_THAT_HURT = new Map(Object.entries(RUNE_DAMAGE).map(([k, d]) => [runeKey(k), d]));
   function runeDamage(runes) {
-    return ((runes && runes.property) || []).map((r) => ({ r, d: RUNE_DAMAGE[r] || RUNE_DAMAGE[r.replace(/^greater([A-Z])/, (m, c) => c.toLowerCase())] })).filter((x) => x.d)
-      .map(({ r, d }) => Object.assign({ formula: d[0], type: d[1], label: spaced(r) }, d[2] ? { persistent: true } : null));
+    return ((runes && runes.property) || []).map((r) => ({ r, d: RUNES_THAT_HURT.get(runeKey(r)) || RUNES_THAT_HURT.get(runeFamily(r)) })).filter((x) => x.d)
+      .map(({ r, d }) => Object.assign({ formula: d[0], type: d[1], label: /[a-z][A-Z]/.test(r) || /^[a-z]/.test(r) ? spaced(r) : r }, d[2] ? { persistent: true } : null));
   }
   /**
    * A Strike with a weapon from the item list: { bonus, attack (its parts), damage: [{ formula, type }], flat (the parts of what is added to
    * the dice), potency, dice }. who as above, and abp: Automatic Bonus Progression is on, so runes for potency and striking don't count.
+   * has: the runes on it now, when they aren't the record's own.
    */
-  function weaponStrike(who, rec, rank, status) {
-    const way = weaponWay(rec), runes = rec.runes || {}, at = who.abp ? abpAt(who.level) : null;
+  function weaponStrike(who, rec, rank, status, has) {
+    const way = weaponWay(rec), runes = has || rec.runes || {}, at = who.abp ? abpAt(who.level) : null;
     const potency = at ? at.attack : num(runes.potency), dice = at ? at.dice : 1 + num(runes.striking);
     const hit = attack(who, way, rank, potency, status), flat = flatDamage(who, way, rank, status), m = /^(\d+)(d\d+)?$/.exec((rec.damage || {}).formula || ''), damage = [];
     for (const p of hit.parts) if (p.label === 'Potency') p.label = at ? 'Your level (ABP)' : 'Potency rune';
     if (m) {
       // a listed weapon with several dice has its striking rune's in them; what is over that is its own
-      const more = m[2] ? Math.max(0, Number(m[1]) - 1 - (Number(m[1]) > 1 ? num(runes.striking) : 0)) : 0, n = flat.total;
+      const more = m[2] ? Math.max(0, Number(m[1]) - 1 - (Number(m[1]) > 1 ? num((rec.runes || {}).striking) : 0)) : 0, n = flat.total;
       damage.push({ formula: m[2] ? dice + more + m[2] + (n ? (n > 0 ? '+' : '') + n : '') : String(Math.max(1, Number(m[1]) + n)), type: rec.damage.type });
     }
     return { bonus: hit.total, attack: hit.parts, damage: damage.concat(runeDamage(runes)), flat: flat.parts, potency, dice };
@@ -216,12 +333,12 @@
   }
 
   /* ---------- The armor worn now ---------- */
-  const ARMORS = ['unarmored', 'light', 'medium', 'heavy'], CHECKED = ['acrobatics', 'athletics', 'stealth', 'thievery'], RESILIENT = { '': 1, greater: 2, major: 3 };
+  const ARMORS = ['unarmored', 'light', 'medium', 'heavy'], CHECKED = ['acrobatics', 'athletics', 'stealth', 'thievery'];
   /** What an armor's record and name say, kept on the item: { category, ac, dexCap?, strength?, checkPenalty, speedPenalty, potency, resilient }. */
   function armorFacts(rec, name) {
     if (!rec || rec.kind !== 'armor' || !ARMORS.includes(rec.category)) return null;       // barding is an animal's
     const pot = /^\+(\d)\b/.exec(name || ''), res = /\bresilient\b(?:\s*\((greater|major)\))?/i.exec(pot ? name : ''), own = rec.runes || {};
-    const out = { category: rec.category, ac: num(rec.ac), checkPenalty: num(rec.checkPenalty), speedPenalty: num(rec.speedPenalty), potency: pot ? Number(pot[1]) : num(own.potency), resilient: res ? RESILIENT[String(res[1] || '').toLowerCase()] : num(own.resilient) };
+    const out = { category: rec.category, ac: num(rec.ac), checkPenalty: num(rec.checkPenalty), speedPenalty: num(rec.speedPenalty), potency: pot ? Number(pot[1]) : num(own.potency), resilient: res ? STRIKING[String(res[1] || '').toLowerCase()] : num(own.resilient) };
     for (const k of ['dexCap', 'strength']) if (Number.isFinite(rec[k])) out[k] = rec[k];
     return out;
   }
@@ -244,7 +361,7 @@
   }
   /**
    * The character as dressed now: its AC, saves, Speeds and check penalties moved by the difference the armor makes. items: gear.js itemsOf.
-   * Wearing what the file has gives back the very same character. Otherwise a copy with wear = { was, now (names, or null), ac: { value, was, parts },
+   * Wearing what the file has gives back the very same character. Otherwise a copy with wear = { was, now (names, or null), same (the file's, with other runes or investing), ac: { value, was, parts },
    * saves: { value: what each gains } or null, speed: { value, was } or null, checks: { skill: n }, notes, category, rank, by,
    * ask: the armor category whose proficiency isn't known, cant: why there are no numbers }.
    * With auto false, or ask or cant, the numbers stay and wear only tells.
@@ -253,12 +370,13 @@
     if (!ch || !ch.gear || !ch.sheet || !ch.maths) return ch;
     const { was, now, known } = armorOn(ch, items), on = abp(ch, { gear: layer }).on, f = ch.maths, mine = (layer && layer.prof) || {};
     const lit = (i, invested) => on || !i || !i.investable || invested;              // a rune only works while its armor is invested
-    if (was === now && (!was || lit(was, was.invested) === lit(was, was.imported.invested))) return ch;
-    const wear = { was: was ? was.name : null, now: now ? now.name : null, ac: null, saves: null, speed: null, checks: {}, notes: [], off: auto === false };
+    const sameRune = !was || on || sameRunes(was.fileRunes, was.runes);
+    if (was === now && (!was || (sameRune && lit(was, was.invested) === lit(was, was.imported.invested)))) return ch;
+    const wear = { same: was === now, was: was ? was.fileName || was.name : null, now: now ? now.name : null, ac: null, saves: null, speed: null, checks: {}, notes: [], off: auto === false };
     const say = (cant) => Object.assign({}, ch, { wear: Object.assign(wear, { cant }) });
     if (!known) return say('The armor in your file isn\'t in the item list, so the app can\'t tell what taking it off changes. Your AC stays as the file has it.');
     const who = { level: ch.level, mods: ch.sheet.abilityMods || {} }, str = who.mods.str, at = on ? abpAt(ch.level) : null, bonuses = ch.itemBonuses || {};
-    const a = was ? was.armor : BARE, b = now ? now.armor : BARE;
+    const a = was ? was.fileArmor || was.armor : BARE, b = now ? now.armor : BARE;
     const potA = at ? at.ac : was ? (lit(was, was.imported.invested) ? a.potency : 0) : num(bonuses.ac), potB = at ? at.ac : lit(now, now && now.invested) ? b.potency : 0;
     // the proficiency: the file's; from a PDF what its AC leaves, and for another category the player's own answer
     const left = ch.sheet.ac - armorClass(who, a, 0, potA).total, rankA = f.armor ? num(f.armor[a.category]) : left - ch.level;
@@ -297,5 +415,5 @@
     return n && !(traits || []).includes('attack') ? [{ label: w.now + ' (check penalty)', type: 'untyped', value: n }] : [];
   }
 
-  return { abpAt, abpIn, abp, setAbp, factsOf, rankOf, RANKS, wordsOf, proficiency, setProficiency, weaponStrike, weaponWay, attack, flatDamage, armorClass, save, burden, armorFacts, dress, armorCheck, SAVES };
+  return { abpAt, abpIn, abp, setAbp, factsOf, rankOf, RANKS, wordsOf, proficiency, setProficiency, weaponStrike, weaponWay, attack, flatDamage, armorClass, save, burden, armorFacts, readRunes, runedName, sameRunes, anyRunes, runeKey, runeFamily, runeFits, reforge, deadlier, dress, armorCheck, SAVES };
 });

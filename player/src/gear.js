@@ -2,20 +2,21 @@
  *
  * The import gives what Pathbuilder says (character.js gearOf, on ch.gear). What the player changes in play is a layer over it, kept in
  * the tracker, so Undo covers it and importing the file again never wipes it:
- *   tracker.gear = { items: { key: { n?, place?, invested?, bulk?, was } }, coins?, coinsWere?, added?: [{ key, name, place }] }
+ *   tracker.gear = { items: { key: { n?, place?, invested?, bulk?, runes?, was } }, coins?, coinsWere?, added?: [{ key, name, place }] }
  * added: items from the catalogue that the import doesn't have. character.js withGear puts them among ch.gear's, none of each, so their
  * count and the rest are a change like any other's.
  * An item's entry holds only what differs from the import; was is what the import said ({ n, place, invested }) as it was first changed,
  * to tell later whether a new import changed the same thing. A change put back to the import's own value goes away again.
  * Every function that changes something returns a new tracker and leaves the one it was given alone. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.BLGear = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./recalc'));
+  else root.BLGear = factory(root.BLRecalc);
+})(typeof self !== 'undefined' ? self : this, function (RC) {
   const COINS = ['pp', 'gp', 'sp', 'cp'], COINS_PER_BULK = 1000, INVEST_MAX = 10;
   const MOST = 9999, MOST_COINS = 9999999;
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const whole = (n, most) => Math.max(0, Math.min(most, Math.trunc(Number(n)) || 0));
+  const FIELDS = ['n', 'place', 'invested', 'bulk', 'runes'], TOLD = ['n', 'place', 'invested', 'runes'];      // TOLD: what a file says too
   const layerOf = (tracker) => (tracker && tracker.gear) || {};
 
   /* ---------- The items as they are now ---------- */
@@ -27,7 +28,16 @@
     const list = gear.items.map((i) => {
       const m = mine[i.key] || {}, out = Object.assign({}, i, { imported: said(i) });
       for (const k of ['n', 'place', 'invested', 'bulk']) if (m[k] !== undefined) out[k] = m[k];
-      out.changed = ['n', 'place', 'invested', 'bulk'].some((k) => m[k] !== undefined) && !i.added;
+      if (i.runes) {
+        out.fileRunes = i.runes;
+        out.fileName = i.name;
+        if (m.runes) {
+          Object.assign(out, { runes: m.runes, name: RC.runedName(m.runes, i.plain || i.name, !!i.armor) });
+          // armor with a rune is magic: it has to be invested, and plain armor doesn't
+          if (i.armor) Object.assign(out, { fileArmor: i.armor, armor: Object.assign({}, i.armor, { potency: m.runes.potency || 0, resilient: m.runes.resilient || 0 }), investable: (i.traits || []).includes('invested') || RC.anyRunes(m.runes) });
+        }
+      }
+      out.changed = FIELDS.some((k) => m[k] !== undefined) && !i.added;
       return out;
     });
     // A bag that is gone spills onto you, and so does one a newer import doesn't have. A bag is never inside a bag.
@@ -49,7 +59,8 @@
     const onBack = own ? own.usage === 'wornbackpack' && own.place === 'worn' : /backpack/i.test(bag.name);
     return { bag: bag.name, actions: onBack ? 2 : 1, hands: 2 };
   }
-  const said = (i) => ({ n: i.n, place: i.place, invested: !!i.invested });
+  const said = (i) => Object.assign({ n: i.n, place: i.place, invested: !!i.invested }, i.runes ? { runes: i.runes } : null);
+  const same = (k, a, b) => (k === 'runes' ? RC.sameRunes(a, b) : a === b);
 
   /* ---------- Bulk ----------
    * Counted in tenths: a light item is 1, and ten of them make 1 Bulk (what is left over is dropped). */
@@ -127,9 +138,9 @@
     if (!own) return tracker;
     const tr = clone(tracker), gear = Object.assign({}, tr.gear), items = Object.assign({}, gear.items), was = said(own);
     const m = Object.assign({ was }, items[key], fields);
-    for (const k of ['n', 'place', 'invested']) if (m[k] === was[k]) delete m[k];
+    for (const k of TOLD) if (m[k] !== undefined && same(k, m[k], was[k])) delete m[k];
     if (m.bulk === null) delete m.bulk;
-    if (['n', 'place', 'invested', 'bulk'].some((k) => m[k] !== undefined)) items[key] = m; else delete items[key];
+    if (FIELDS.some((k) => m[k] !== undefined)) items[key] = m; else delete items[key];
     gear.items = items;
     tr.gear = gear;
     return tr;
@@ -149,6 +160,46 @@
     if (on && /^in:/.test(i.place)) return { error: 'Take it out of the bag first: you invest what you wear.' };
     if (on && !i.invested && v.invested.n >= INVEST_MAX) return { error: 'You have ' + INVEST_MAX + ' items invested, the most you can have.' };
     return { tracker: change(tracker, ch, key, { invested: !!on }) };
+  }
+  /**
+   * Other runes on a weapon or armor: { tracker, key, split } or { error }. Of several, one gets them and becomes an item of its own (key).
+   * cost: copper taken from your coins, or null for free.
+   */
+  function setRunes(tracker, ch, key, runes, cost) {
+    const i = itemsOf(ch, tracker).find((x) => x.key === key);
+    if (!i || !i.runes || !i.n) return { error: 'It has no runes to change.' };
+    let tr = tracker, at = key;
+    const split = i.n > 1 && !!i.known && !RC.sameRunes(i.runes, runes);
+    if (split) {
+      const mine = (layerOf(tracker).added || []).find((a) => a.key === key), name = mine ? mine.name : i.of || i.fileName, place = i.armor || i.wraps || /^in:/.test(i.place) ? 'carried' : i.place;
+      tr = clone(setCount(tracker, ch, key, i.n - 1));
+      const entry = { key: freeKey(ch, tr, name), name, place };
+      at = entry.key;
+      tr.gear.added = (tr.gear.added || []).concat(entry);
+      tr.gear.items = Object.assign({}, tr.gear.items, { [at]: { was: { n: 0, place, invested: false }, n: 1, runes } });
+    } else tr = change(tracker, ch, key, { runes });
+    if (cost) {
+      const coins = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, ch.gear.coins, layerOf(tracker).coins), left = pay(coins, cost);
+      if (!left) return { error: 'You have ' + moneyText(worth(coins)) + ': ' + moneyText(cost - worth(coins)) + ' too little.' };
+      for (const k of COINS) tr = setCoin(tr, ch, k, left[k]);
+    }
+    return { tracker: tr, key: at, split };
+  }
+  /** What going from some runes to others costs, in copper: an upgrade is the difference, what comes off gives nothing back. null when a rune
+   * has no price. price(name): a record's price in copper, or null. */
+  function runesCost(from, to, armor, price) {
+    const two = armor ? 'resilient' : 'striking', grade = ['', '', ' (Greater)', ' (Major)'];
+    let sum = 0;
+    const step = (a, b) => { if (a === null || b === null) sum = null; else if (sum !== null) sum += Math.max(0, b - a); };
+    const pot = (n) => (n ? price((armor ? 'Armor' : 'Weapon') + ' Potency (+' + n + ')') : 0), sec = (n) => (n ? price((armor ? 'Resilient' : 'Striking') + grade[n]) : 0);
+    if ((to.potency || 0) > (from.potency || 0)) step(pot(from.potency), pot(to.potency));
+    if ((to[two] || 0) > (from[two] || 0)) step(sec(from[two]), sec(to[two]));
+    const has = (r, p) => (r.property || []).some((q) => RC.runeKey(q) === RC.runeKey(p)), off = (from.property || []).filter((p) => !has(to, p));
+    for (const p of (to.property || []).filter((x) => !has(from, x))) {
+      const at = off.findIndex((q) => RC.runeFamily(q) === RC.runeFamily(p)), old = at < 0 ? null : off.splice(at, 1)[0];
+      step(old ? price(old) || 0 : 0, price(p));
+    }
+    return sum;
   }
   /** The Bulk of an item the list doesn't have, typed in by the player (null: unknown again). */
   const setBulk = (tracker, ch, key, bulk) => change(tracker, ch, key, { bulk: bulk === null || !Number.isFinite(Number(bulk)) ? null : Math.max(0, Number(bulk)) });
@@ -173,13 +224,20 @@
     const name = rec.name.toLowerCase();
     return itemsOf(ch, tracker).find((i) => i.name.toLowerCase() === name || (i.of === rec.name && ['consumable', 'ammo'].includes(i.kind))) || null;
   }
+  /** A key for an added item: "a:longsword", or "a:longsword:2" while there is one with runes of its own. */
+  function freeKey(ch, tracker, name) {
+    const taken = new Set((layerOf(tracker).added || []).map((a) => a.key)), k = 'a:' + slugOf(name);
+    let n = 1;
+    while (taken.has(n > 1 ? k + ':' + n : k)) n++;
+    return n > 1 ? k + ':' + n : k;
+  }
   /** n of a catalogue item, with the ones you have or as an item of its own: { tracker, key }. */
   function add(tracker, ch, rec, n) {
     const many = whole(n, MOST);
     if (!ch || !ch.gear || !many) return { tracker, key: null };
     const have = sameAs(ch, tracker, rec);
     if (have) return { tracker: setCount(tracker, ch, have.key, have.n + many), key: have.key };
-    const tr = clone(tracker), gear = Object.assign({}, tr.gear), entry = { key: 'a:' + slugOf(rec.name), name: rec.name, place: /^(?:worn|tattooed|implanted)/.test(rec.usage || '') && !rec.holds ? 'worn' : 'carried' };
+    const tr = clone(tracker), gear = Object.assign({}, tr.gear), entry = { key: freeKey(ch, tracker, rec.name), name: rec.name, place: /^(?:worn|tattooed|implanted)/.test(rec.usage || '') && !rec.holds ? 'worn' : 'carried' };
     gear.added = (gear.added || []).concat(entry);
     gear.items = Object.assign({}, gear.items, { [entry.key]: { was: { n: 0, place: entry.place, invested: false }, n: many } });
     tr.gear = gear;
@@ -208,7 +266,7 @@
     if (!ch || !ch.gear) return [];
     const layer = layerOf(tracker), rows = [], list = itemsOf(ch, tracker), file = list.filter((i) => !i.added), taken = new Set();
     const at = (p) => { const b = /^in:/.test(p) && ch.gear.bags.find((x) => 'in:' + x.id === p); return b ? 'in ' + b.name : p === 'worn' ? 'worn' : 'carried'; };
-    const words = (x, i) => x.n + ', ' + at(x.place) + (i.investable ? (x.invested ? ', invested' : ', not invested') : '');
+    const words = (x, i) => x.n + ', ' + at(x.place) + (i.investable ? (x.invested ? ', invested' : ', not invested') : '') + (i.runes && !same('runes', i.runes, i.imported.runes) ? ', ' + (RC.runedName(x.runes || {}, '', !!i.armor).trim() || 'no runes') : '');
     const bare = (i) => i.name.toLowerCase();
     for (const a of list.filter((i) => i.added)) {
       const f = file.find((i) => !taken.has(i.key) && (bare(i) === bare(a) || (i.of === a.name && ['consumable', 'ammo'].includes(i.kind))));
@@ -218,9 +276,9 @@
     }
     for (const i of file) {
       if (!i.changed || taken.has(i.key)) continue;
-      if (i.n === i.imported.n && i.place === i.imported.place && !!i.invested === i.imported.invested) continue;
+      if (i.n === i.imported.n && i.place === i.imported.place && !!i.invested === i.imported.invested && same('runes', i.runes, i.imported.runes)) continue;
       const was = ((layer.items || {})[i.key] || {}).was || i.imported;
-      rows.push({ id: i.key, kind: 'item', name: i.name, mine: words(i, i), file: words(i.imported, i), fileChanged: was.n !== i.imported.n || was.place !== i.imported.place || !!was.invested !== i.imported.invested });
+      rows.push({ id: i.key, kind: 'item', name: i.name, mine: words(i, i), file: words(i.imported, i), fileChanged: was.n !== i.imported.n || was.place !== i.imported.place || !!was.invested !== i.imported.invested || (!!was.runes && !same('runes', was.runes, i.imported.runes)) });
     }
     for (const [key, m] of Object.entries(layer.items || {})) {
       if (!m.n || list.some((i) => i.key === key)) continue;
@@ -243,20 +301,20 @@
     for (const r of rows) {
       const p = pick(r), m = tr.gear.items[r.id];
       if (r.kind === 'coins') { if (p === 'file') delete tr.gear.coins; continue; }
-      if (r.kind === 'item') { if (p === 'file') for (const k of ['n', 'place', 'invested']) delete m[k]; continue; }
+      if (r.kind === 'item') { if (p === 'file') for (const k of TOLD) delete m[k]; continue; }
       if (r.kind === 'gone') {
         delete tr.gear.items[r.id];
         if (p === 'file') continue;
         const place = ch.gear.bags.some((b) => 'in:' + b.id === r.place) || r.place === 'worn' ? r.place : 'carried', key = 'a:' + slugOf(r.name);
         tr.gear.added = (tr.gear.added || []).filter((a) => a.key !== key).concat({ key, name: r.name, place });
-        tr.gear.items[key] = { was: { n: 0, place, invested: false }, n: r.n };
+        tr.gear.items[key] = Object.assign({ was: { n: 0, place, invested: false }, n: r.n }, m && m.runes ? { runes: m.runes } : null);
         continue;
       }
       // both: the file's item takes over from the added one, in your hands and as a bag too
       const a = list.find((i) => i.key === r.id), f = list.find((i) => i.key === r.to), swap = (id) => (id === idOf(a) ? idOf(f) : id);
       delete tr.gear.items[r.id];
       tr.gear.added = (tr.gear.added || []).filter((x) => x.key !== r.id);
-      if (p === 'mine') tr.gear.items[r.to] = { n: a.n, place: a.place, invested: !!a.invested };
+      if (p === 'mine') tr.gear.items[r.to] = { n: a.n, place: a.place, invested: !!a.invested, ...(a.runes ? { runes: a.runes } : null) };
       else if (p === 'sum') tr.gear.items[r.to] = { n: r.sum };
       else delete tr.gear.items[r.to];
       for (const i of Object.values(tr.gear.items)) if (i.place === 'in:' + r.id) i.place = 'in:' + r.to;
@@ -271,8 +329,8 @@
       const f = ch.gear.items.find((i) => i.key === key && !i.added);
       if (!f) { if ((tr.gear.added || []).some((a) => a.key === key)) items[key] = m; continue; }
       const was = said(f), out = Object.assign({}, m, { was });
-      for (const k of ['n', 'place', 'invested']) if (out[k] === was[k]) delete out[k];
-      if (['n', 'place', 'invested', 'bulk'].some((k) => out[k] !== undefined)) items[key] = out;
+      for (const k of TOLD) if (out[k] !== undefined && same(k, out[k], was[k])) delete out[k];
+      if (FIELDS.some((k) => out[k] !== undefined)) items[key] = out;
     }
     tr.gear.items = items;
     if (tr.gear.added && !tr.gear.added.length) delete tr.gear.added;
@@ -348,5 +406,5 @@
     return found.sort((a, b) => a.rank - b.rank || !!b.r.remaster - !!a.r.remaster || (a.r.level || 0) - (b.r.level || 0) || a.r.name.localeCompare(b.r.name)).map((x) => x.r);
   }
 
-  return { differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setBulk, reset, setCoin };
+  return { differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setRunes, runesCost, setBulk, reset, setCoin };
 });
