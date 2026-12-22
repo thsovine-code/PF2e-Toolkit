@@ -49,7 +49,7 @@
   /* Features whose dice the character's cards or switches already have, under another name or worked out on import. */
   const COUNTED = { damage: ['harming hands', 'healing hands', 'precision', 'exploit vulnerability', 'thralls'], healing: ['healing hands', 'medic dedication'] };
   /* Actions whose effect the app keeps as a state of its own (options.js ON_USE). */
-  const STATES = { condition: ['drop prone', 'stand'], bonus: ['raise a shield', 'aid', 'prepare to aid', 'rage'] };
+  const STATES = { condition: ['drop prone', 'stand'], bonus: ['raise a shield', 'aid', 'prepare to aid', 'rage', 'capture magic'] };
   const inList = (map, kind, name) => (map[kind] || []).includes(name);
 
   /** Whether the app does this kind of thing for a card. */
@@ -60,7 +60,9 @@
     if (kind === 'spell') return !!O.carriesSpell(o);
     const th = o.thralls || {};      // what the thralls it destroys give (options.js thrallUse)
     if (kind === 'damage' && th.drain) return true;
-    if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap)) return true;
+    if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap || o.regain || o.fast)) return true;
+    if (kind === 'condition' && o.put) return true;
+    if (kind === 'damage' && o.extra) return true;
     // what each save result puts on the target, and damage each result names for itself (Blood Infusion's bleed)
     const results = (o.spell || o.ability) && O.saveResults(o);
     if (kind === 'condition' && results && results.results.some((r) => O.saveConditions(o, r.degree).length)) return true;

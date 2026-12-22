@@ -12,8 +12,8 @@ const someone = { level: 7, options: [], passives: [], sheet: { level: 7, descri
 test('gaps: damage, healing, conditions and bonuses the app leaves to the player', () => {
   assert.deepEqual(kinds(A.gaps(rec('feats', 'Bone Burst'), someone)), ['damage']);
   assert.deepEqual(kinds(A.gaps(rec('feats', 'Draining Strike'), someone)), ['damage', 'healing']);
-  assert.deepEqual(kinds(A.gaps(rec('feats', 'Emotional Push'), someone)), ['condition']);
-  assert.deepEqual(kinds(A.gaps(rec('feats', 'Spell Parry'), someone)), ['bonus']);
+  assert.deepEqual(kinds(A.gaps(rec('feats', 'Misdirecting Composition'), someone)), ['condition']);
+  assert.deepEqual(kinds(A.gaps(rec('feats', 'Magus\'s Analysis'), someone)), ['bonus']);
   // a passive's healing counts, though it is never used
   assert.deepEqual(kinds(A.gaps(rec('feats', 'Sap Life'), someone)), ['healing']);
   assert.match(A.gaps(rec('feats', 'Sap Life'), someone)[0].text, /^When you cast a Harm spell/);

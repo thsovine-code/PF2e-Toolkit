@@ -160,6 +160,7 @@
     const spell = dcs.length ? statWith(Math.max(...dcs), R.spellDcTarget(), whoOf(ch, tracker)) : null, own = classDc(ch, tracker);
     if (OF_SPELLS.includes(by)) return spell;
     if (by === 'class-spell' || by === 'deviant') return own && spell ? (spell.value > own.value ? spell : own) : own || (CASTERS.includes(C.key(ch.className)) ? spell : null);
+    if (/^skill:/.test(by)) { const n = C.skillBonus(ch, by.slice(6)); return Number.isFinite(n) ? statWith(10 + n, R.skillTarget(by.slice(6)), whoOf(ch, tracker)) : null; }
     return by === 'class' || by === C.key(ch.className) ? own : null;      // another class's DC (an archetype's) isn't in the file
   }
   /** What an ability with set healing does: { heal, many, self, only }, as healSpell; null for the others. */
@@ -236,7 +237,111 @@
   }
   /** The temporary Hit Points a card gives, or 0. */
   function tempOf(o, ch, castRank) {
-    return o && o.temp && ch ? worth(o.temp, { level: ch.level, rank: Number(castRank) || (o.spell && Number(o.spell.castRank)) || 1 }) : 0;
+    return o && o.temp && ch ? worth(o.temp, amountVars(o, ch, null, castRank)) : 0;
+  }
+  function amountVars(o, ch, tracker, castRank) {
+    const cast = tracker && ((tracker.turn && tracker.turn.casts) || []).filter((c) => c.slot).pop();
+    return Object.assign({ str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 }, (ch.sheet && ch.sheet.abilityMods) || {}, { level: ch.level, rank: Number(castRank) || (o.spell && Number(o.spell.castRank)) || 1,
+      cast: cast ? cast.rank : 0, cascade: tracker && tracker.states && tracker.states.cascade ? 1 : 0 });
+  }
+  /** The Hit Points a card gives you that depend on the turn (Sustaining Steel: the last slot cast), or 0. */
+  const regainOf = (o, ch, tracker) => (o && o.regain && ch ? worth(o.regain, amountVars(o, ch, tracker)) : 0);
+  /** A spell's fast healing, or 0. */
+  const fastOf = (o, ch, castRank) => (o && o.fast && ch ? worth(o.fast, amountVars(o, ch, null, castRank)) : 0);
+  /** The conditions a card puts on your target with no save of its own to read them from: [{ text, list }], a button each. degree: of its check or
+   * Strike, null when it isn't known. */
+  function putsOf(o, degree) {
+    return ((o && o.put) || []).filter((p) => p.when !== 'hit' || !degree || degree === 'success' || degree === 'criticalSuccess')
+      .map((p) => ({ label: p.label || '', list: [Object.assign({ add: p.add, value: p.value || 1 }, p.until ? { until: p.until, from: o.name } : {})] }));
+  }
+
+  /* ---------- Arcane Cascade ----------
+   * states.cascade is the stance; tracker.cascadeType its damage type (force when unset); tracker.cascadeUp counts the ends of your turns
+   * Capture Magic's +2 has left. turn.casts is what was cast this turn: [{ name, rank, slot, types }]. */
+  const ENERGY = ['force', 'acid', 'cold', 'electricity', 'fire', 'sonic', 'vitality', 'void', 'spirit', 'mental', 'poison', 'bludgeoning', 'piercing', 'slashing'];
+  /** The damage types a card can enter the stance with: force, or one of a spell cast this turn; Capture Magic's is the enemy's spell's. null for other cards. */
+  function cascadeTypes(o, tracker) {
+    const k = C.key(o && o.name), turn = (tracker && tracker.turn) || {};
+    if (k === 'capture magic') return tracker && tracker.states && tracker.states.cascade ? null : ENERGY;
+    return k === 'arcane cascade' && o.cost !== null ? [...new Set(['force'].concat(...(turn.casts || []).map((c) => c.types)))] : null;
+  }
+  /** The resistance to spells the stance gives. */
+  function cascadeResists(ch, tracker) {
+    const x = extrasOf(ch).find((e) => e.id === 'cascade');
+    return x && tracker.states && tracker.states.cascade ? Number(x.formula) + (tracker.cascadeUp > 0 ? 2 : 0) : 0;
+  }
+  /** What the start of your turn gives (entering: what taking the stance does): [{ name, text, temp? , n? }]. Inexorable Iron's temporary Hit Points, and
+   * the fast healing of a Hymn of Healing still going (tracker.fast). */
+  function turnRows(ch, tracker, entering) {
+    const out = [], iron = (ch.passives || []).find((o) => C.key(o.name) === 'inexorable iron');
+    const lo = loadout(ch, heldOf(tracker, ch)), melee = (id) => (ch.options || []).some((o) => o.id === id && o.strike && o.strike.attackType !== 'ranged');
+    if (iron && iron.temp && tracker.states && tracker.states.cascade && lo.weapons.some((w) => w.hands === 2 && melee(w.id))) { const n = tempOf(iron, ch); out.push({ name: iron.name, text: n + ' temporary HP.', temp: n }); }
+    if (tracker.fast && !entering) out.push({ name: tracker.fast.name, text: 'If you Sustain it: ' + tracker.fast.n + ' temporary HP for its target.', temp: tracker.fast.n }, { name: tracker.fast.name + ', fast healing', text: 'Its target regains ' + tracker.fast.n + ' HP at the start of its turn.', n: tracker.fast.n });
+    return out;
+  }
+  /** What effects and Laughing Shadow add to your Speeds, in feet: { delta, mods } as statWith's. */
+  function speedBonus(ch, tracker) {
+    const shadow = tracker && tracker.states && tracker.states.cascade && has1(ch, 'laughing shadow');
+    return statWith(0, { kind: 'speed', key: 'speed' }, { character: ch, conditions: [], effects: (tracker && tracker.effects) || [] }, shadow ? [{ label: 'Laughing Shadow', type: 'status', value: ch.unarmored ? 10 : 5 }] : []);
+  }
+
+  /* ---------- Spell Crash ----------
+   * A prepared spell spent for damage by its rank. Returns { spells: [{ o, rank, left }], spell, types, o (the card with the damage worked out) }, or null for other
+   * cards. pick: { spell, type } from the card; the lowest rank to begin with. */
+  function crashUse(o, ch, spells, pick) {
+    if (!o || !o.crash || !ch) return null;
+    const use = spellUse(ch, spells), p = pick || {};
+    const list = (ch.options || []).filter((s) => s.spell && !s.spell.cantrip && !s.traits.includes('focus') && use.byOption[s.id] && use.byOption[s.id].kind !== 'focus').map((s) => { const l = spellLeft(use.byOption[s.id]); return { o: s, rank: l.rank, left: l.left }; })
+      .filter((x) => x.left > 0).sort((a, b) => a.rank - b.rank || a.o.name.localeCompare(b.o.name));
+    const spell = list.find((x) => x.o.id === p.spell) || list[0] || null;
+    const types = [...new Set(['force'].concat(spell ? spellEntries(spell.o).map((d) => d.type) : []))].filter((t) => t && t !== 'untyped'), type = types.includes(p.type) ? p.type : 'force';
+    return { spells: list, spell, types, type, o: spell && o.ability ? Object.assign({}, o, { ability: Object.assign({}, o.ability, { damage: [{ formula: spell.rank + 'd10', type }] }) }) : o };
+  }
+
+  /* ---------- Compositions ----------
+   * One composition a turn, and a new one ends your last. turn.encore is what Lingering or Fortissimo Composition gives the next one; turn.harmonize lets
+   * the next one stand beside another. */
+  const isComposition = (o) => !!(o && o.spell && o.traits.includes('composition'));
+  const ANTHEMS = ['courageous-anthem', 'rallying-anthem', 'song-of-strength'];
+  const ownSong = (e) => !e.by && !e.gm && EF.LIST.some((x) => x.composition && x.key === e.key);
+  /** The DC of a Performance check cast with a spell: { dc, why }, or null when only the GM knows it. Lingering's is standard for your level, Fortissimo's your own Will DC:
+   * a higher ally in either is typed in. */
+  function performDc(o, ch, tracker) {
+    if (!o || !ch) return null;
+    if (o.perform === 'linger') return { dc: R.levelDc(ch.level), why: 'standard for level ' + ch.level };
+    const will = ch.sheet && ch.sheet.saves && Number(ch.sheet.saves.will);
+    return o.perform === 'fortissimo' && Number.isFinite(will) ? { dc: 10 + will, why: 'your Will DC' } : null;
+  }
+  /** Lingering or Fortissimo Composition's check made: { tracker, text, refunded }. A failure gives the Focus Point back. was: the refund of the result before (a hero point's reroll). */
+  function performed(o, ch, tracker, degree, was) {
+    if (!degree || !['linger', 'fortissimo'].includes(o.perform)) return { tracker, text: '', refunded: !!was };
+    const ok = degree === 'success' || degree === 'criticalSuccess', crit = degree === 'criticalSuccess', turn = Object.assign({}, tracker.turn);
+    if (ok) turn.encore = o.perform === 'linger' ? { rounds: crit ? 4 : 3 } : { bonus: crit ? 3 : 2 }; else delete turn.encore;
+    let tr = Object.assign({}, tracker, { turn });
+    const pool = !ok !== !!was && focusPool(ch, tr.spells);
+    if (pool) tr = adjustSpell(tr, pool, ok ? 1 : -1);
+    return { tracker: tr, refunded: !ok, text: !ok ? 'Your next composition is an ordinary one. The Focus Point is back.' : o.perform === 'linger' ? 'Your next composition cantrip, if it lasts 1 round, lasts ' + turn.encore.rounds + ' rounds.' : 'Your next anthem or Song of Strength gives +' + turn.encore.bonus + '.' };
+  }
+  /** What the encore does for a card: { rounds } or { bonus }, or null when it doesn't fit it. */
+  function encoreFor(o, encore) {
+    if (!encore || !isComposition(o)) return null;
+    if (encore.rounds) return o.spell.cantrip && /^1 round$/i.test(String(o.spell.duration || '')) ? encore : null;
+    const e = EF.find(o.name);
+    return e && ANTHEMS.includes(e.key) ? encore : null;
+  }
+  /** An effect with its encore: more rounds, or a higher status bonus. */
+  function encored(effect, x) {
+    const e = Object.assign({}, effect), enc = x && x.encore;
+    if (enc && enc.rounds && e.until) e.until = Object.assign({}, e.until, { left: e.until.left + enc.rounds - 1, length: enc.rounds });
+    if (enc && enc.bonus) e.mods = e.mods.map((m) => (m.type === 'status' && m.value > 0 ? Object.assign({}, m, { value: enc.bonus }) : m));
+    if (x && x.harmonized) e.harmonized = true;
+    return e;
+  }
+  /** Martial Performance: a Strike's damage makes your anthem last 1 round longer, once a casting. The new tracker, or null. Its new id
+   * has the GM Aid take it as a new one, with its longer time. */
+  function extendAnthem(tracker, ch) {
+    const list = tracker.effects || [], e = has1(ch, 'martial performance') && list.find((x) => ANTHEMS.includes(x.key) && ownSong(x) && x.until && !x.extended);
+    return e ? Object.assign({}, tracker, { effects: list.map((x) => (x === e ? Object.assign({}, x, { id: x.id + '-x', extended: true, until: Object.assign({}, x.until, { left: x.until.left + 1, length: x.until.length + 1 }) }) : x)) }) : null;
   }
   const focusPool = (ch, spells) => spellUse(ch, spells).tracked.map((en) => (en.pools || []).find((p) => p.kind === 'focus')).find(Boolean) || null;
 
@@ -249,6 +354,8 @@
     const s = o && (o.spell || o.ability);
     if (!s || !s.save || (depth || 0) > 3) return [];
     let line = resultLine(textOf(o, castRank), degree), list = [];
+    // a basic save's own sentence for it, with no result lines (Thunderous Strike)
+    if (!line && degree === 'criticalFailure') line = (/(?:^|[.\n]\s*)On a critical failure, ([^.]*\.)/.exec(textOf(o, castRank)) || [])[1] || '';
     const as = /^As (critical success|success|failure|critical failure)\b/i.exec(line);
     if (as) {
       list = saveConditions(o, { 'critical success': 'criticalSuccess', success: 'success', failure: 'failure', 'critical failure': 'criticalFailure' }[as[1].toLowerCase()], castRank, (depth || 0) + 1);
@@ -319,6 +426,7 @@
     const out = [{ label: 'AC', target: R.acTarget() }].concat(['fortitude', 'reflex', 'will'].map((k) => ({ label: cap(k), target: R.saveTarget(k) })), [{ label: 'Perception', target: R.perceptionTarget() }],
       C.SKILLS.concat(Object.keys(s.skills || {}).filter((k) => !C.SKILLS.includes(k))).map((k) => ({ label: cap(k), target: R.skillTarget(k) })));
     for (const o of ch.options || []) if (o.strike && !o.strike.pet) out.push({ label: o.name, target: strikeStat(o) }, { label: o.name + ' damage', target: damageStat(o) });
+    out.push({ label: 'Speed', target: { kind: 'speed', key: 'speed' } });
     if ((s.spellcasting || []).some((c) => Number.isFinite(c.attack))) out.push({ label: 'Spell attack', target: R.spellAttackTarget() }, { label: 'Spell DC', target: R.spellDcTarget() });
     if (Number.isFinite(ch.classDc)) out.push({ label: 'Class DC', target: R.classDcTarget(ch.keyAbility) });
     return out;
@@ -472,12 +580,14 @@
       check: (x) => { const melee = /wielding an? melee/i.test(x.req); return x.lo.weapons.some((w) => w.melee === melee) ? null : 'No ' + (melee ? 'melee' : 'ranged') + ' weapon in hand.'; } },
     { re: /\bwielding a weapon\b/i, check: (x) => (x.lo.weapons.length ? null : 'No weapon in hand.') },
     { re: /\byou have panache\b/i, unlocks: true, check: (x) => (x.states.panache ? null : 'You need panache.') },
+    { re: /^Your Spellstrike is charged, and you have at least one spell prepared/i, check: (x) => (x.states.spellstrikeSpent ? 'Your Spellstrike is spent: recharge it first.' : null) },
+    { re: /\byou(?:'re| are) in Arcane Cascade(?: stance)?\b/i, unlocks: true, check: (x) => (x.states.cascade ? (/\band\b|,/.test(x.req) ? { check: x.req } : null) : 'You need to be in Arcane Cascade.') },
     { re: /\byou(?:'re| are) raging\b/i, unlocks: true, check: (x) => (x.states.rage ? null : 'You need to be raging.') },
     { re: /\baren'?t (?:fatigued or )?raging\b|\bnot (?:already )?raging\b/i,
       check: (x) => (x.states.rage ? 'You are already raging.' : has(x.conditions, 'fatigued') && /fatigued/i.test(x.req) ? 'You are fatigued.' : null) },
     // Spellstrike: spent by using one (states.spellstrikeSpent). What else the sentence asks for ("and you're wielding...") is the
     // player's to check, unless another rule knows it.
-    { re: /\bSpellstrike is charged\b/i,
+    { re: /^(?!Your Spellstrike is charged, and you have at least one spell prepared).*\bSpellstrike is charged\b/i,
       check: (x) => {
         if (x.states.spellstrikeSpent) return 'Your Spellstrike is spent: recharge it first.';
         const rest = x.req.replace(/(?:,? and |, )?your Spellstrike is charged(?:,? and |, )?/i, '').replace(/^\.$/, '').trim();
@@ -814,7 +924,7 @@
     if (o.strike || isSpellAttack(o)) return 'ac';
     const a = skillAction(o);
     if (a) return a.vs === 'recall' ? null : a.vs;
-    return null;
+    return o.vs || null;
   }
   /** The target's DC against a roll: { dc, base, mods: [applied { label, value }], label ("AC", "Fortitude DC") }, or
    * null when the GM hasn't given that number. Conditions on the target lower it. */
@@ -1368,7 +1478,7 @@
    * Strike's damage. tracker.extras is its saved state ({ on: [ids] }). Extras that follow a state the app already tracks
    * are switched by it and not by hand: Precise Strike with panache, Rage while raging. Activities that are cards of
    * their own here (Vicious Swing, Double Slice, Flurry of Blows, Spellstrike) are left out of the switches. */
-  const AUTO_EXTRAS = { precise: { state: 'panache', label: 'while you have panache' }, rage: { state: 'rage', label: 'while you are raging' } };
+  const AUTO_EXTRAS = { precise: { state: 'panache', label: 'while you have panache' }, rage: { state: 'rage', label: 'while you are raging' }, cascade: { state: 'cascade', label: 'while you are in Arcane Cascade' } };
   function extrasOf(ch) { return SE.known(ch.sheet || {}, ch.companions || []).filter((x) => !x.kind && !x.d20 && x.group !== 'activity'); }
   /* Extras that come on by themselves against an off-guard target (and stay a switch otherwise): Sneak Attack. Its
    * weapons (agile, finesse, ranged) are still its own to pick. */
@@ -1378,7 +1488,10 @@
   function extrasOn(ch, tracker) {
     const known = new Set(extrasOf(ch).map((x) => x.id)), states = tracker.states || {};
     const on = SE.state(tracker.extras).on.filter((id) => known.has(id) && !AUTO_EXTRAS[id]);
-    for (const [id, a] of Object.entries(AUTO_EXTRAS)) if (known.has(id) && states[a.state] && !(id === 'precise' && on.includes('finisher'))) on.push(id);
+    // Laughing Shadow's bigger bonus takes the place of the stance's own: off-guard target, other hand free (or by hand, when flanking)
+    const shadow = states.cascade && known.has('cascade-shadow') && (on.includes('cascade-shadow') || (targetOffGuard(tracker) && loadout(ch, heldOf(tracker, ch)).free > 0));
+    for (const [id, a] of Object.entries(AUTO_EXTRAS)) if (known.has(id) && states[a.state] && !(id === 'precise' && on.includes('finisher')) && !(id === 'cascade' && shadow)) on.push(id);
+    if (shadow && !on.includes('cascade-shadow')) on.push('cascade-shadow');
     if (targetOffGuard(tracker)) for (const id of Object.keys(OFF_GUARD_EXTRAS)) if (known.has(id) && !on.includes(id)) on.push(id);
     return on;
   }
@@ -1397,6 +1510,7 @@
     // precision damage, that always-on copy goes, or it would be counted twice.
     if (list.some((x) => x.precision)) base.damage = base.damage.filter((d, i) => i === 0 || !(d.precision || /^precision$/i.test(d.type || '')));
     const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker) }, ch.companions || [])[0];
+    if (tracker.cascadeType || tracker.cascadeUp > 0) st.damage = st.damage.map((d) => (/^Arcane Cascade/.test(d.label || '') ? Object.assign({}, d, { type: tracker.cascadeType || d.type, formula: tracker.cascadeUp > 0 ? plusFlat(d.formula, 2) : d.formula }) : d));
     const mine = new Set(list.map((x) => x.id));
     const og = targetOffGuard(tracker);
     const extras = (st.extras || []).filter((x) => mine.has(x.id)).map((x) => Object.assign({}, x, AUTO_EXTRAS[x.id] ? { auto: AUTO_EXTRAS[x.id].label } : og && OFF_GUARD_EXTRAS[x.id] ? { auto: OFF_GUARD_EXTRAS[x.id] } : null));
@@ -1478,6 +1592,7 @@
     if (sh) out.push({ key: 'shieldRaised', label: 'Shield raised', tip: 'A shield in hand (or a buckler with that hand free of weapons): its bonus to AC until your next turn.' });
     if (names.has('panache') || /panache/i.test(text)) out.push({ key: 'panache', label: 'Panache', tip: 'Finishers need it; using one ends it.' });
     if (names.has('rage') || /raging/i.test(text)) out.push({ key: 'rage', label: 'Raging', tip: 'Rage lasts a minute or until you are knocked out.' });
+    if (names.has('arcane cascade')) out.push({ key: 'cascade', label: 'Arcane Cascade', tip: 'The stance: extra damage on your melee Strikes and resistance to spells, until the encounter ends or you are knocked out.' });
     // kept as spent, so a charged one needs nothing saved: off shows the switch as on
     if (names.has('spellstrike')) out.push({ key: 'spellstrikeSpent', off: true, label: 'Spellstrike charged', tip: 'Using Spellstrike spends it; recharging it (1 action), or a conflux spell, brings it back. Click to change it by hand.' });
     return out;
@@ -1494,10 +1609,22 @@
    * 0. A reaction's Strike is on someone else's turn, so it adds none. */
   function attackCount(o) {
     if (isAttack(o)) return 1;
+    const cf = confluxStrike(o);
+    if (cf) return cf.count;
     if (o.strike || o.cost === 'reaction') return 0;
     const m = MAKES_STRIKES.exec(o.text || '');
     if (!m) return 0;
     return /\bcounts as two attacks\b/i.test(o.text) ? 2 : COUNT_WORD[m[1].toLowerCase()];
+  }
+
+  /** The Strike a magus's conflux spell makes: { count, words (its "make a melee Strike"), only (the weapons it can be made with, { re or group, name }) }, or null. */
+  function confluxStrike(o) {
+    if (!o || !o.spell || o.strike || !o.traits.includes('magus') || !o.traits.includes('focus')) return null;
+    const text = o.text || '', m = /\bmake (?:a|an|two) (?:\w+[- ]){0,3}?Strikes?\b/i.exec(text);
+    if (!m) return null;
+    const only = /\bwith your staff\b/i.test(text) ? { re: /staff/i, name: 'staff' } : /\bwith your sword\b/i.test(text) ? { group: 'sword', name: 'sword' }
+      : /\bfirearm\b/i.test(m[0]) ? { group: 'firearm', name: 'firearm' } : /\bqi-infused fabric\b/i.test(text) ? { re: /scarf|fabric/i, name: 'qi-infused fabric (a bladed scarf)' } : null;
+    return { count: /\bthen a second (?:melee )?Strike\b/i.test(text) || /^make two/i.test(m[0]) ? 2 : 1, words: m[0], only };
   }
 
   /* ---------- Strike activities: Vicious Swing, Twin Takedown, Whirlwind Strike, Brutish Shove... ----------
@@ -1512,6 +1639,9 @@
    * each weapon), extraDice, rollTwice (fortune), finisher, hit, crit (sentences for a hit and a critical hit) }.
    */
   function strikeActivity(o, ch) {
+    const cf = confluxStrike(o);
+    if (cf) return { count: cf.count, each: false, mapAdd: cf.count, samePenalty: false, secondPenalty: 0, melee: /\bmelee\b/i.test(cf.words), ranged: /\branged\b/i.test(cf.words), unarmed: false, twoHanded: /\bwith your two-handed weapon\b/i.test(o.text), eachWeapon: false,
+      extraDice: 0, rollTwice: false, finisher: false, conflux: true, only: cf.only, hit: sentencesOf(o.text).filter((s) => /^(?:On a success|If the Strike hits)\b/i.test(s)), crit: sentencesOf(o.text).filter((s) => /^On a critical success\b/i.test(s)) };
     if (!o || o.pet || o.strike || o.spell || o.skill || o.cost === 'reaction' || isAttack(o)) return null;
     const text = o.text || '', carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
     if (!m) return null;
@@ -1604,6 +1734,7 @@
       if (!w.strike || w.strike.thrall || w.strike.pet) continue;      // a thrall's or a companion's Strike is commanded, not one of yours
       const melee = w.strike.attackType !== 'ranged';
       if ((a.melee && !melee && !(a.spell && rangedSpellstrike(ch, w))) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed'))) continue;
+      if (a.only && !(a.only.re ? a.only.re.test(w.name) : w.strike.weaponGroup === a.only.group)) continue;
       const hands = w.strike.hands || {};
       const h = lo.weapons.find((x) => x.id === w.id);
       const inHand = !(hands.hold > 0) || !!h;
@@ -1619,7 +1750,7 @@
     const ready = activityWeapons(o, ch, held).filter((w) => w.inHand);
     // "One with each weapon": its requirement ("two melee weapons, each in a different hand") already says so.
     if (a.eachWeapon && !/\btwo\b.*\bweapons\b/i.test(o.requirements || '') && ready.filter((w) => w.o.strike.hands && w.o.strike.hands.hold > 0).length < 2) return 'Needs a ' + (a.melee ? 'melee ' : '') + 'weapon in each hand.';
-    if (!ready.length) return a.twoHanded ? 'Needs a two-handed melee weapon, held in both hands.' : a.unarmed ? 'No unarmed attack.' : 'No ' + (a.melee ? 'melee ' : a.ranged ? 'ranged ' : '') + 'weapon in hand.';
+    if (!ready.length) return a.only ? 'No ' + a.only.name + ' in hand.' : a.twoHanded ? 'Needs a two-handed melee weapon, held in both hands.' : a.unarmed ? 'No unarmed attack.' : 'No ' + (a.melee ? 'melee ' : a.ranged ? 'ranged ' : '') + 'weapon in hand.';
     return '';
   }
   /**
@@ -1666,6 +1797,9 @@
       if (spell) spell.entries = spellEntries(spell.o, spell.cantrip ? undefined : spell.rank);
       if (spell && spell.attack && strikes[0]) strikes[0].damage.push(...spell.entries.map((d) => Object.assign({}, d, { label: spell.o.name })));
     }
+    // Damage the activity adds of its own (Shattering Spellstrike), and Force Fling's force in place of the weapon's physical damage.
+    if (o.extra && strikes[0]) strikes[0].damage.push({ formula: o.extra.slot && spell && !spell.cantrip && spell.kind !== 'focus' ? plusFlat(o.extra.formula, spell.rank) : o.extra.formula, type: o.extra.type, label: o.name });
+    if (a.conflux && /\bphysical damage the weapon would deal is force\b/i.test(o.text)) for (const s of strikes) s.damage = s.damage.map((d) => (['bludgeoning', 'piercing', 'slashing'].includes(damageType(d.type)) ? Object.assign({}, d, { type: 'force' }) : d));
     // Draining Strike: a die for each thrall destroyed on a hit, on the Strike's damage.
     const tu = thrallUse(o, ch, tracker, p);
     if (tu && tu.drain && tu.kill && strikes[0]) strikes[0].damage.push({ formula: tu.kill + 'd6', type: tu.drain, label: DRAIN });
@@ -1708,9 +1842,9 @@
    * ctx.skillPick: { option id: the skill picked on its card } for the cards with skillChoices. */
   function rollStat(o, ctx) {
     const ch = ctx.character;
-    let base, target, skill = o.skill;
+    let base, target, skill = o.perform ? 'performance' : o.skill;
     if (o.strike) { base = o.strike.bonus; target = strikeStat(o); }
-    else if (o.spell) {
+    else if (o.spell && !o.perform) {
       if (!isAttack(o) || !Number.isFinite(o.spell.attack)) return null;     // a save spell has no roll of the caster's
       base = o.spell.attack; target = R.spellAttackTarget();
     } else if (skill) {
@@ -1802,6 +1936,10 @@
       if (states.spellstrikeSpent) reasons.push('Your Spellstrike is spent: recharge it first.');
       if (!carriedSpells(o, ctx.character, ctx.spells).length) reasons.push('No spell it can carry: it needs a spell attack or a save, and 1 or 2 actions to cast.');
     }
+    if (o.crash && ctx.character && !crashUse(o, ctx.character, ctx.spells).spells.length) reasons.push('No prepared spell left to spend.');
+    if (name === 'arcane cascade' && states.cascade) reasons.push('You are in the stance already.');
+    if (isComposition(o) && turn.composition && !turn.harmonize && o.cost !== 'reaction' && !turn.ended) reasons.push('You have cast a composition this turn: one a turn, unless it is harmonized.');
+    if (isComposition(o) && turn.encore && encoreFor(o, turn.encore)) unlockedBy = turn.encore.rounds ? 'Lingering: it lasts ' + turn.encore.rounds + ' rounds.' : 'Fortissimo: its bonus is +' + turn.encore.bonus + '.';
     if (name === 'recharge spellstrike') { if (states.spellstrikeSpent) unlockedBy = 'Your Spellstrike is spent.'; else reasons.push('Your Spellstrike is charged already.'); }
     const tu = thrallUse(o, ctx.character, { thralls: ctx.thralls, turn }, null, (ctx.castRank || {})[o.id]);
     if (tu && tu.need > tu.have) reasons.push(tu.have ? 'Needs ' + tu.need + ' thralls; you have ' + tu.have + '.' : 'You have no thralls.');
@@ -1866,9 +2004,21 @@
     'rage': (tr) => { tr.states.rage = true; },
     'prepare to aid': (tr) => { tr.states.aidReady = true; },
     'aid': (tr) => { tr.states.aidReady = false; },
+    'uplifting overture': (tr) => { tr.states.aidReady = true; },      // counts as having prepared to Aid
+    'harmonize': (tr) => { tr.turn.harmonize = true; },
+    'arcane cascade': (tr, x) => { enterCascade(tr, x); },
+    // in the stance already: +2 to it until the end of your next turn
+    'capture magic': (tr, x) => { if (tr.states.cascade) tr.cascadeUp = isMyTurn(tr) ? 2 : 1; else enterCascade(tr, x); },
+    'shielding strike': (tr, x) => { if (x.ch && loadout(x.ch, heldOf(tr, x.ch)).shield) tr.states.shieldRaised = true; },
     // A readied Strike keeps the multiple attack penalty you had when you used Ready.
     'ready': (tr) => { tr.readied = { attacks: tr.turn.attacks || 0, round: tr.round || 1 }; }
   };
+
+  function enterCascade(tr, x) {
+    const types = cascadeTypes(x.o, tr) || ['force'], type = x.pick && x.pick.type;
+    tr.states.cascade = true;
+    tr.cascadeType = types.includes(type) ? type : 'force';
+  }
 
   /** Spends an option: actions or the reaction, the attack count, the flourish, its frequency, and what ON_USE says.
    * actions: how many a spell cast with a choice of actions (Heal: 1 to 3) is cast with.
@@ -1892,6 +2042,21 @@
       const info = spellUse(ch, tr.spells).byOption[carried.id], next = info && spendSpell(tr.spells, info, more.spell.rank);
       if (next) tr.spells = next;
     }
+    // what was cast, for what follows it this turn (Arcane Cascade's damage type, Sustaining Steel)
+    const casts = [o.spell && { s: o, rank: more && more.castRank }, carried && carriesSpell(o) && { s: carried, rank: more.spell.rank }].filter(Boolean);
+    if (casts.length) tr.turn.casts = (tr.turn.casts || []).concat(casts.map(({ s, rank }) => ({ name: s.name, rank: Number(rank) || Number(s.spell.castRank) || Number(s.spell.rank) || 1, slot: !s.spell.cantrip && !s.traits.includes('focus'),
+      types: [...new Set(spellEntries(s, rank).map((d) => damageType(d.type)).filter((t) => t && t !== 'untyped'))] })));
+    // a composition ends your last one, unless it is harmonized (then only the last harmonized one)
+    if (isComposition(o)) {
+      const harmonized = !!tr.turn.harmonize;
+      if (!harmonized && isMyTurn(tr)) tr.turn.composition = true;
+      tr.effects = (tr.effects || []).filter((e) => !ownSong(e) || !!e.harmonized !== harmonized);
+      if (!harmonized) delete tr.fast;
+      const fast = ch && fastOf(o, ch, more.castRank);
+      if (fast) tr.fast = { name: o.name, n: fast, left: 4 };
+    }
+    delete tr.turn.encore;
+    delete tr.turn.harmonize;
     if (spendsSpellstrike(o)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: true });
     else if (ch && rechargesSpellstrike(o, ch)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: false });
     const turn = tr.turn;
@@ -1924,7 +2089,7 @@
     }
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
     const fx = ON_USE[C.key(o.name)];
-    if (fx) fx(tr);
+    if (fx) fx(tr, { o, ch, pick: more && more.thrallPick });
     // A thrown weapon (a bola, a javelin) leaves the hand and lands near the target.
     if (o.strike && o.strike.attackType === 'ranged' && o.traits.some((t) => /^thrown/.test(t)) && (tr.held || []).some((h) => h.id === o.id)) {
       tr.held = tr.held.filter((h) => h.id !== o.id);
@@ -1935,6 +2100,8 @@
 
   /** The spell a Spellstrike's view (activityStrikes) casts, as use() takes it, or undefined. */
   const spellOf = (av) => (av && av.spell && av.strikes.length ? { id: av.spell.o.id, rank: av.spell.rank } : undefined);
+
+  const crashSpell = (cr) => (cr && cr.spell ? { id: cr.spell.o.id, rank: cr.spell.rank } : undefined);
 
   /** What assess needs, from a tracker. castRank: { option id: slot rank } and skillPick: { option id: skill } picked on
    * the cards. */
@@ -2025,7 +2192,7 @@
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
       view.tu = thrallUse(o, ch, sim, (o2.picks || {})[o.id], castRank[o.id]);
-      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act), thrallPick: (o2.picks || {})[o.id] });
+      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) || crashSpell(crashUse(o, ch, sim.spells, (o2.picks || {})[o.id])), thrallPick: (o2.picks || {})[o.id] });
       if (o.strike) sim = afterStrike(sim, ch, o, loadout(ch, heldOf(sim, ch)), null);
       return { entry, o, view };
     }
@@ -2104,6 +2271,7 @@
     tr.effects = ef.effects;
     notes.push(...t.notes, ...ef.notes);
     tickTargets(tr, 'start', notes);
+    if (tr.fast && --tr.fast.left <= 0) delete tr.fast;      // a Hymn of Healing: 4 rounds at most
     tr.uses = resetUses(tr.uses, character, 'turn');
     tr.round = (tr.round || 1) + 1;
     const pool = actionPool(tr.conditions);
@@ -2139,6 +2307,7 @@
     tr.effects = ef.effects;
     notes.push(...t.notes, ...ef.notes);
     tickTargets(tr, 'end', notes);
+    if (tr.cascadeUp > 0) tr.cascadeUp--;
     const fr = val(tr.conditions, 'frightened');
     // frightDone: the GM lowered it already, as this turn ended in the GM Aid
     if (fr > 0 && !tr.turn.frightDone) { tr.conditions = setConditionValue(tr.conditions, 'frightened', fr - 1); notes.push(fr > 1 ? 'Frightened down to ' + (fr - 1) + '.' : 'Frightened is gone.'); }
@@ -2161,7 +2330,8 @@
     tr.turn = freshTurn();
     tr.extras = supportOff(tr.extras);
     tr.round = 1;
-    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false, spellstrikeSpent: false });
+    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false, spellstrikeSpent: false, cascade: false });
+    delete tr.cascadeType; delete tr.cascadeUp; delete tr.fast;
     tr.uses = resetUses(tr.uses, character, 'encounter');
     return tr;
   }
@@ -2368,7 +2538,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

@@ -56,14 +56,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   the formulas out (`SP.fillIn`) into `o.ability` = { damage, save, against } | { heal, to? } and `o.rider` (BUILD 13).
   options.js: `spellEntries` and `saveResults` take `o.ability` as they take `o.spell`; `saveDc` (null when the file doesn't tell);
   `abilityHeal` (as healSpell); `riders(ch, vitalCast)`. App: `putSave`, `abilityRoll`, `e.riders` drawn by the `rider-rows` component (each
-  rider is its own entry for `heal-btns`). Next parts: the rest of Magus, Bard, then the table's other classes.
+  rider is its own entry for `heal-btns`). Next part: the table's other classes.
 - Ability framework, part 3: Spellstrike (options.js). `carriesSpell(o)` = { ranged, slots, hurts } or null: one Strike with one spell.
   `strikeActivity` then has `spell`, and `activityStrikes` returns `spells` / `spell` (`carriedSpells`; the pick is `activityPick[id].spell` and
   `.spellRank`). An attack spell's entries join the Strike's damage; a save spell is an entry of its own (`castInStrike`, `e.withStrike`
   = the Strike's id; `spellDisrupted`, `strikeDamageOf`, `sendSave` sends both as one). `use(..., { spell: O.spellOf(av) })` spends its slot.
   `states.spellstrikeSpent` (never "charged", so an old tracker needs nothing; statesFor's `off: true` draws the switch inverted):
   `spendsSpellstrike`, `rechargesSpellstrike`. character.js adds `action:recharge-spellstrike`, not with Spellstriker. BUILD 14.
-  A JSON magus's Arcane Cascade is only a passive so far (the feature is found, not its action).
 - Ability framework, part 4: thralls (options.js). `tracker.thralls` is a count, cleared by endEncounter. `player/data/abilities.json` has
   `thralls` ({ make, create, upTo | kill, most, all, none, onHit, drain, heal, focus, refill | need | lost }), `temp` and `tap`, put on the
   cards by character.js `handFor` with their formulas as written; `thrallUse(o, ch, tracker, pick, castRank)` works them out (pick:
@@ -71,6 +70,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   destroyed, `turn.extraThrall` the Puppeteer's; `thrallsLost(ch, n)` = what passives do about it (app `lostRows`, `noteThralls`, as
   `e.riders`). Draining Strike's go when its damage is rolled (`e.drains`, `drained`). `use(..., { free: true })` spends no action
   (`thrallStrikeFree`). BUILD 15.
+- Ability framework, part 5: Magus and Bard (options.js; tests in magus-bard.test.js). `player/data/abilities.json` also has `put`, `vs`, `perform`, `regain`,
+  `fast`, `crash`, `extra` (its `_about` says what each is). BUILD 16.
+  - Arcane Cascade: `states.cascade`, `tracker.cascadeType`, `tracker.cascadeUp` (Capture Magic). Its extra is in AUTO_EXTRAS; `cascade-shadow` takes its place
+    in `extrasOn`. `cascadeTypes(o, tracker)` reads `turn.casts` ([{ name, rank, slot, types }], which `use` keeps). `turnRows` = what the
+    start of a turn (or taking the stance) gives. `speedBonus` (effects with the target 'speed', Laughing Shadow) feeds `moveSpeed`.
+  - `confluxStrike(o)`: a magus focus spell that makes a Strike is a Strike activity (`activity.conflux`, `only`: its weapon).
+  - `crashUse(o, ch, spells, pick)`: Spell Crash, whose `o` has the damage worked out. `activityPick[id]` holds the picks ({ spell, type }).
+  - Compositions: `turn.composition`, `turn.harmonize`, `turn.encore` (from `performed`, which also refunds the Focus Point; the app's
+    `performResult`, run again by a hero point), `encoreFor` / `encored`, `extendAnthem`. LIST entries with `composition`; `allies`: never for the caster; `give`: the version allies get.
 - Conditions from a save: `saveConditions(o, degree, castRank)` reads them from the result's line (`putOnTarget`; app `saveCondsOf`,
   `putSaveConds`), for every save spell and ability. Persistent damage can't go to the GM Aid: its damage message has none.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps

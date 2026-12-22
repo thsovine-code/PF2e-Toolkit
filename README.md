@@ -321,6 +321,26 @@ GM.
 2 on Goblin"), for any class's spells and abilities. One click puts it on your target; its Send button passes it to the GM. What the result only might
 do stays in the text.
 
+**Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
+until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
+to spells it gives.
+- **Your hybrid study:** Laughing Shadow's bigger damage comes on against an off-guard target with a hand free (switch it on yourself
+  when you flank), and its speed is on your move cards. Inexorable Iron's temporary HP is a button when you take the stance and at the start of each
+  turn. Aloof Firmament's extra damage is still yours to add.
+- **Conflux spells** roll their Strike from the card (Dimensional Assault, Thunderous Strike, Spinning Staff...), spend the Focus
+  Point and recharge your Spellstrike. Thunderous Strike's cone has a log entry of its own. Shielding Strike raises your shield.
+- **Spell Crash** has a list of your prepared spells: its rank sets the damage, and the spell is spent. **Capture Magic** enters the
+  stance, or adds its 2 until your next turn ends. **Sustaining Steel** heals by the slot you just cast.
+
+**Compositions (Bard).** One a turn, and casting one ends your last on you, unless you Harmonize it.
+- **Lingering and Fortissimo Composition** roll Performance as you cast them. The DC is the standard one for your level, or your own
+  Will DC; type a higher one in the DC box for a higher ally. The next composition's **Put on me** then has the longer time or bigger bonus,
+  and so does what you give to allies. On a failure the Focus Point comes back.
+- **Martial Performance** adds its round when you roll a Strike's damage.
+- **Hymn of Healing** has buttons for its temporary HP and fast healing, there again at the start of your next turns.
+- **Dirge of Doom, Emotional Push** and other cards with no save put their condition on your target with a button. **Triple Time** is
+  on your move cards. With **Versatile Performance**, Demoralize and the like offer Performance.
+
 **Spellstrike.** The card has a second list under the weapon, for the spell it carries: your spells with a spell attack or a
 save that take 1 or 2 actions, cantrips first.
 - **A spell with a spell attack** uses the Strike's result. Its damage is rolled with the weapon's, and a critical hit doubles

@@ -113,7 +113,7 @@ test('effects: the built-in list matches the spell and gear data', () => {
       const rec = spells.find((s) => s.name.toLowerCase() === x.name.toLowerCase());
       assert.ok(rec, x.name + ' is in the spell list');
       const first = x.versions[0].mods[0];
-      assert.ok(has(text(rec), first, first.type), x.name + ' ' + E.modText(first));
+      assert.ok(first.targets[0] === 'speed' ? text(rec).includes('+' + first.value + '-foot ' + first.type) : has(text(rec), first, first.type), x.name + ' ' + E.modText(first));
       if (x.key === 'shield') continue;            // its other versions are shields: checked below
       for (const v of x.versions) for (const m of v.mods) assert.ok(text(rec).includes(String(Math.abs(m.value))), x.name + ' ' + v.label + ' ' + E.modText(m));
       assert.ok(x.versions[0].rank === Number(rec.rank !== undefined ? rec.rank : rec.level) || Number(rec.rank !== undefined ? rec.rank : rec.level) <= 1, x.name + ' starts at its own rank');

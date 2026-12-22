@@ -271,6 +271,7 @@
       case 'attack': return ATTACK_KINDS.includes(t.kind);
       case 'damage': return t.kind === 'damage';
       case 'ac': return t.kind === 'ac';
+      case 'speed': return t.kind === 'speed';
       case 'saves': return t.kind === 'save';
       case 'fortitude': case 'reflex': case 'will': return t.kind === 'save' && t.key === effectTarget;
       case 'perception': return t.kind === 'perception';

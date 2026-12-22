@@ -129,7 +129,7 @@
 
   /* ---------- Words ---------- */
   const TARGET_WORDS = { all: 'all checks and DCs', attack: 'attack rolls', damage: 'damage', ac: 'AC', saves: 'saves', fortitude: 'Fortitude', reflex: 'Reflex', will: 'Will', perception: 'Perception',
-    skills: 'skill checks', spell: 'spell attacks and DCs', dcs: 'spell and class DCs', strikes: 'weapon and unarmed attacks', unarmed: 'unarmed attacks', dexattack: 'Dexterity attacks', lore: 'Lore', spelldc: 'spell DCs' };
+    skills: 'skill checks', spell: 'spell attacks and DCs', dcs: 'spell and class DCs', strikes: 'weapon and unarmed attacks', unarmed: 'unarmed attacks', dexattack: 'Dexterity attacks', lore: 'Lore', spelldc: 'spell DCs', speed: 'Speeds, in feet' };
   const targetWord = (t) => TARGET_WORDS[t] || (/^skill:/.test(t) ? t.slice(6).replace(/\b\w/g, (c) => c.toUpperCase()) : t);
   /** "+1 status to attack rolls, damage (against fear)" */
   function modText(m) { return signed(m.value) + (m.type === 'untyped' ? '' : ' ' + m.type) + ' to ' + m.targets.map(targetWord).join(', ') + (m.when ? ' (' + m.when + ')' : ''); }
@@ -150,9 +150,16 @@
   const LIST = [
     { key: 'bless', many: true, name: 'Bless', kind: 'spell', versions: one('1m', [st(1, 'attack')]) },
     { key: 'guidance', name: 'Guidance', kind: 'spell', once: true, versions: one('1r', [st(1, 'attack perception saves skills')]) },
-    { key: 'courageous-anthem', many: true, name: 'Courageous Anthem', also: ['Inspire Courage'], kind: 'spell', versions: one('1r', [st(1, 'attack damage'), st(1, 'saves', 'against fear')]) },
-    { key: 'rallying-anthem', many: true, name: 'Rallying Anthem', also: ['Inspire Defense'], kind: 'spell', note: 'Also resistance to physical damage, half the spell\'s rank.', versions: one('1r', [st(1, 'ac saves')], 2) },
-    { key: 'song-of-strength', many: true, name: 'Song of Strength', kind: 'spell', note: 'Also +1 to your DCs against Disarm, Reposition, Shove, Trip and other Athletics actions.', versions: one('1r', [st(1, '@athletics')]) },
+    { key: 'courageous-anthem', many: true, composition: true, name: 'Courageous Anthem', also: ['Inspire Courage'], kind: 'spell', versions: one('1r', [st(1, 'attack damage'), st(1, 'saves', 'against fear')]) },
+    { key: 'rallying-anthem', many: true, composition: true, name: 'Rallying Anthem', also: ['Inspire Defense'], kind: 'spell', note: 'Also resistance to physical damage, half the spell\'s rank.', versions: one('1r', [st(1, 'ac saves')], 2) },
+    { key: 'song-of-strength', many: true, composition: true, name: 'Song of Strength', kind: 'spell', note: 'Also +1 to your DCs against Disarm, Reposition, Shove, Trip and other Athletics actions.', versions: one('1r', [st(1, '@athletics')]) },
+    { key: 'triple-time', many: true, composition: true, name: 'Triple Time', kind: 'spell', versions: one('1r', [st(10, 'speed')], 2) },
+    { key: 'inspiring-resilience', many: true, allies: true, name: 'Inspiring Resilience', kind: 'action', versions: [{ label: '+1', lasts: '1r', mods: [ci(1, 'will', 'against that effect')] }, { label: '+2, from an undead', lasts: '1r', mods: [ci(2, 'will', 'against that effect')] }] },
+    { key: 'educate-allies', many: true, name: 'Educate Allies', kind: 'action', start: 1, give: 0, note: 'The auditory, illusion, linguistic, sonic and visual traits.', versions: [{ label: 'Allies', lasts: '1r', mods: [ci(1, 'saves', 'against auditory, visual and like effects')] },
+      { label: 'You', lasts: '1r', mods: [ci(2, 'saves', 'against auditory, visual and like effects')] }] },
+    { key: 'pirouette', name: 'Pirouette', kind: 'action', versions: one('1r', [ci(2, 'ac', 'against that attack')]) },
+    { key: 'spell-parry', name: 'Spell Parry', kind: 'action', note: 'While you have a hand free.', versions: one('1r', [ci(1, 'ac'), ci(1, 'saves', 'against spells that target you')]) },
+    { key: 'preternatural-parry', name: 'Preternatural Parry', kind: 'action', versions: one('1r', [ci(2, 'ac saves', 'against what triggered it')]) },
     { key: 'heroism', name: 'Heroism', kind: 'spell', versions: ranks('10m', { 3: [st(1, 'attack perception saves skills')], 6: [st(2, 'attack perception saves skills')], 9: [st(3, 'attack perception saves skills')] }) },
     { key: 'protection', name: 'Protection', kind: 'spell', versions: one('1m', [st(1, 'ac saves')]) },
     { key: 'forbidding-ward', name: 'Forbidding Ward', kind: 'spell', versions: ranks('1m', { 1: [st(1, 'ac saves', 'against the warded enemy')], 6: [st(2, 'ac saves', 'against the warded enemy')] }) },

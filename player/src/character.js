@@ -530,6 +530,16 @@
         text: 'You recharge your Spellstrike, so you can use it again.\n\nCasting a conflux spell that takes at least 1 action recharges it too.',
         level: 1, source: 'Class feature (Spellstrike)', group: null, skill: null, trainedOnly: false });
     }
+    // Arcane Cascade is an action, but a file names the feature: it gets its action's card, in place of the feature's passive one.
+    const cascade = seen.has('arcane cascade') && !options.some((o) => key(o.name) === 'arcane cascade') && findIn(actions, 'Arcane Cascade');
+    if (cascade) {
+      const at = passives.findIndex((o) => key(o.name) === 'arcane cascade');
+      if (at >= 0) passives.splice(at, 1);
+      seen.delete('arcane cascade');
+      add(option('action:arcane-cascade', cascade, { level: 1, source: 'Class feature' }));
+    }
+    // Versatile Performance: Performance does for these too.
+    if (seen.has('versatile performance')) for (const o of options) if (o.core && ['demoralize', 'make an impression', 'impersonate'].includes(key(o.name))) o.alt = (o.alt || []).concat('performance');
     // Aid is a reaction that needs an action on your turn first ("you must first prepare to help"): that action gets a
     // card of its own, so it can be planned and spent, and it opens the Aid reaction (options.js, aidReady).
     if (seen.has('aid')) {
@@ -572,7 +582,7 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, petNames: conv.pets || [], built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], built: BUILD
     };
   }
   /* ---------- What an ability rolls (abilities.json) ----------
@@ -596,17 +606,17 @@
   function abilityEntry(name, L, source) {
     const own = L.raw.abilities && L.raw.abilities[name];
     if (own === false) return null;
-    if (own && own.rider) return own;
+    if (own && (own.rider || own.save)) return own;      // whole by hand, with nothing of Foundry's under it
     const list = L.raw.rolls && L.raw.rolls[name];
     if (!list) return null;
     const books = source ? [source] : [L.feats, L.actions, L.features].map((l) => findIn(l, name)).filter(Boolean).map((r) => r.source || '');
     const found = list.find((x) => books.includes(x.source));
     return found ? Object.assign({}, found, own) : null;
   }
-  /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap }. */
+  /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap, put... }. */
   function handFor(name, raw) {
     const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
-    for (const k of ['thralls', 'temp', 'tap']) if (e[k]) out[k] = e[k];
+    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra']) if (e[k]) out[k] = e[k];
     return out;
   }
   function abilityFor(o, L, vars) {
@@ -621,7 +631,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 15;
+  const BUILD = 16;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

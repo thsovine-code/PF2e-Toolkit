@@ -269,7 +269,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .skill-pick .quiet { font-size: 11.5px; }
 .act-bonus { color: var(--gold); font-weight: 600; }
 .act-dmg { color: var(--bone-dim); }
-.thrall-line .act-pick { margin: 0 4px; }
+.meta > .act-pick { margin: 0 4px; }
 .tap input { width: 52px; }
 .act-spell { padding-top: 4px; border-top: 1px dashed var(--surface-line); }
 .act-spell .act-pick { max-width: 210px; }

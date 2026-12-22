@@ -1,5 +1,5 @@
 {
-  "_about": "Abilities written by hand, over shared/data/reference/abilities.json (from Foundry) for the same name. rider: what a passive adds to a Harm or a Heal you cast (when: harms = it damages, heals = it heals one creature; heal: a formula with @rank, the spell's rank; to: me, or other = someone other than the one healed). false: Foundry's entry is wrong for this card, so it stays by hand. to alone: who Foundry's healing is for, where the text doesn't say it plainly (me, or ally). thralls: what it does to the count of thralls: make, kill (most: up to this many, all: as many as it can by default), need (it uses one that stays), onHit, heal (for each destroyed), focus, and for a passive, lost: what happens when one is destroyed. temp: temporary Hit Points it gives. tap: its healing, this many times the Hit Points drained takes. Their formulas use @level and @rank.",
+  "_about": "Abilities written by hand, over shared/data/reference/abilities.json (from Foundry) for the same name. rider: what a passive adds to a Harm or a Heal you cast (when: harms = it damages, heals = it heals one creature; heal: a formula with @rank, the spell's rank; to: me, or other = someone other than the one healed). false: Foundry's entry is wrong for this card, so it stays by hand. to alone: who Foundry's healing is for, where the text doesn't say it plainly (me, or ally). put: conditions for your target, a button each (when: hit = only once it hits or succeeds, any = beside a Strike whatever its result; until: start-next or end-next). vs: the save a check is rolled against. perform: a Performance check with the spell (options.js performed). regain, temp, fast (fast healing): Hit Points, with @level, @rank, the ability modifiers, @cast (the rank of the last slot cast this turn) and @cascade (1 in Arcane Cascade). crash: spends a prepared spell. extra: damage a Spellstrike adds (slot: and the spell's rank from a slot). thralls: what it does to the count of thralls: make, kill (most: up to this many, all: as many as it can by default), need (it uses one that stays), onHit, heal (for each destroyed), focus, and for a passive, lost: what happens when one is destroyed. temp: temporary Hit Points it gives. tap: its healing, this many times the Hit Points drained takes. Their formulas use @level and @rank.",
   "Sap Life": { "rider": { "spell": "harm", "when": "harms", "heal": "@rank", "to": "me", "text": "If it damaged at least one living creature, you regain" } },
   "Communal Healing": { "rider": { "spell": "heal", "when": "heals", "heal": "@rank", "to": "other", "text": "Another willing living creature in range regains" } },
   "Epiphany at the Crossroads": { "to": "me" },
@@ -54,5 +54,20 @@
   "Deathly Scream": {"thralls": {"need": true}},
   "Song of the Soul": {"thralls": {"need": true}},
   "Sanguine Transference": {"thralls": {"need": true}},
-  "March of the Dead": {"thralls": {"need": true}}
+  "March of the Dead": {"thralls": {"need": true}},
+  "Inexorable Iron": {"temp": "max(1,floor(@level/2))"},
+  "Sustaining Steel": {"regain": "@cast*(1+@cascade)"},
+  "Spell Crash": {"damage": [{"formula": "1d10", "type": "force"}], "save": {"statistic": "reflex", "basic": true, "dc": "spell"}, "crash": true},
+  "Shattering Spellstrike": {"extra": {"formula": "2d6", "type": "force", "slot": true}},
+  "Home Among Mulberry Leaves": {"put": [{"add": "immobilized", "value": 1, "until": "start-next", "when": "hit"}]},
+  "Booming Blast": {"put": [{"add": "frightened", "value": 1, "when": "any", "label": "failed its Will save"}, {"add": "frightened", "value": 2, "when": "any", "label": "critically failed"}]},
+  "Dirge of Doom": {"put": [{"add": "frightened", "value": 1}]},
+  "Emotional Push": {"put": [{"add": "off-guard", "value": 1, "until": "end-next"}]},
+  "Bestial Snarling": {"vs": "will", "put": [{"add": "frightened", "value": 1, "when": "hit"}, {"add": "frightened", "value": 2, "when": "hit", "label": "an animal"}]},
+  "Infectious Joke": {"damage": [], "save": {"statistic": "will", "basic": false, "dc": "skill:performance"}},
+  "Vigorous Anthem": {"temp": "3+@cha"},
+  "Hymn of Healing": {"temp": "@rank*2", "fast": "@rank*2"},
+  "Lingering Composition": {"perform": "linger"},
+  "Fortissimo Composition": {"perform": "fortissimo"},
+  "Counter Performance": {"perform": "counter"}
 }
