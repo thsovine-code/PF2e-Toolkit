@@ -1278,6 +1278,9 @@ header.top { z-index: 30; }
 .gsum.over { border-color: var(--garnet); }
 .gsum.over b { color: var(--garnet-text); }
 .gsum .mini-btn { margin-top: 5px; }
+.gabp { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.gabp .glabel { margin: 0; }
+.gabp .mini-btn { margin: 0 4px 0 0; }
 .glabel { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .7px; color: var(--bone-faint); margin-bottom: 2px; }
 .gcoins label { display: inline-flex; align-items: center; gap: 4px; margin: 2px 10px 2px 0; }
 .gear-page input[type=number] { padding: 2px 4px; border-radius: 5px; border: 1px solid var(--surface-line); background: var(--ink); color: var(--bone); font: 13px var(--font-mono); text-align: right; appearance: textfield; -moz-appearance: textfield; }

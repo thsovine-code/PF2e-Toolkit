@@ -137,6 +137,9 @@ import says, with your changes over it:
 - **Invested:** out of 10. Pathbuilder's JSON marks every item "Invested", so the tab starts with what can be invested and
   is on you: correct it there. The numbers on your sheet don't change with it.
 - **Coins:** type them in. A PDF gives no coins, bags or worn items beyond what the item itself says.
+- **Weapon and armor bonuses from:** Level (Automatic Bonus Progression, where potency, striking and resilient bonuses come with
+  your level) or Runes. It is read from your file. Pick it yourself if that is wrong, or for a PDF below level 3, which
+  can't tell. It is there for the gear changes still to come: no number changes with it yet.
 - **An item's name** opens its rules text, price and level. One the item list doesn't have says so, and you can set its Bulk.
 - **A change is marked** ("Import says 2"), and the open item has a button to go back. Undo works on all of it.
 - **Importing the file again** keeps your changes, and what you didn't touch follows the new file. A window lists where the two

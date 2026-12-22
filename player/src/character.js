@@ -3,9 +3,9 @@
  * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
  * Works in Node (require) and in the browser (window.BLCharacter). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'));
-  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables);
-})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'), require('./recalc'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables, root.BLRecalc);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U, RC) {
   const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -753,7 +753,7 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), maths: RC.factsOf(build, sheet.description, conv.level, seen, !!own), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
       weaponRanks: own ? null : ['simple', 'martial', 'advanced'].reduce((r, k) => Object.assign(r, { [k]: Number((build.proficiencies || {})[k]) || 0 }), {}), built: BUILD
     };
   }
@@ -809,7 +809,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 21;
+  const BUILD = 22;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

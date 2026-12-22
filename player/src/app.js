@@ -3,6 +3,7 @@
  * in character.js / options.js; this file only wires them to the page and saves to the browser's storage. */
 (function () {
   const G = window.BLGear;
+  const RC = window.BLRecalc;
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
   const RD = window.PF2ERemoteDice;
   /* Damage rolls out with Dice+ through the Owlbear companion: { roll id: { finish(answer), restart() } }. */
@@ -128,7 +129,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoGear: true, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -215,6 +216,7 @@
       { key: 'showText', label: 'Rules text open on every card' }
     ] },
     { key: 'automation', icon: '⚙', label: 'Automation', intro: 'What the app does for you. Switch off what you would rather do by hand: it then shows what to do, with a button where it can.', options: [
+      { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC and saves follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
       { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
       { key: 'autoItemDraw', label: 'Draw an item when I use it', hint: 'One button draws it and uses it, for the actions of both. Off: draw it first, then use it.' },
@@ -609,6 +611,13 @@
       thirdHot() { return !!(this.tracker && this.tracker.turn.attacks >= 2); },
       /** The Hands panel's list, less what was hidden from it (right-click), which still shows while it is in hand. */
       /* ---------- The Gear tab (gear.js) ---------- */
+      /** { on, by, file, text } for the Gear tab; null for a character built before this with no file to build it again from. */
+      abpView() {
+        if (!this.character || !this.character.maths || !this.tracker) return null;
+        const a = RC.abp(this.character, this.tracker), is = (on) => (on ? 'level' : 'runes');
+        const text = a.by === 'file' ? 'Read from your file.' : a.by === 'you' ? 'Your choice.' + (a.file === null ? '' : ' The file says ' + is(a.file) + '.') : this.character.level < 2 ? 'No difference before level 2.' : 'The file doesn\'t say: pick one.';
+        return Object.assign(a, { text });
+      },
       gearView() { return this.character && this.tracker ? G.view(this.character, this.tracker, { coinBulk: this.prefs.coinBulk, held: this.loadout ? this.loadout.held.map((h) => h.id) : [], dropped: (this.shown && this.shown.dropped) || [] }) : null; },
       /** The tab's groups with the search on them: an empty group stays only while nothing is searched. */
       gearGroups() {
@@ -2716,6 +2725,8 @@
         ev.target.value = '';
         if (g) this.changeHands('draw', g, g.hold);
       },
+      /** Where this character's weapon, armor and save bonuses come from: their level (Automatic Bonus Progression) or runes. */
+      setAbp(on) { this.gearChange(RC.setAbp(this.tracker, this.character, on)); },
       moveGear(i, place) { this.gearChange(G.move(this.tracker, this.character, i.key, place)); },
       investGear(i) {
         const r = G.invest(this.tracker, this.character, i.key, !i.invested);

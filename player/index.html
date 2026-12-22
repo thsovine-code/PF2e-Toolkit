@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=d4515a52">
+<link rel="stylesheet" href="src/styles.css?v=23888368">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -469,6 +469,14 @@
               <span class="glabel">Coins</span>
               <label v-for="k in ['pp', 'gp', 'sp', 'cp']" :key="k"><input type="number" min="0" step="1" inputmode="numeric" :value="gearView.coins[k]" @change="setCoin(k, $event)" :aria-label="k"> {{ k }}</label>
               <div class="quiet" v-if="!gearView.coinsKnown">A PDF doesn't give coins: type yours in.</div>
+            </div>
+            <div class="gsum gabp" v-if="abpView">
+              <span class="glabel" title="Automatic Bonus Progression is a rule your table can use: potency, striking and resilient bonuses come with your level, on any weapon and armor, and those runes don't exist.">Weapon and armor bonuses from</span>
+              <span role="group" aria-label="Weapon and armor bonuses from">
+                <button class="mini-btn" :class="{ primary: abpView.on }" :aria-pressed="abpView.on" @click="setAbp(true)" title="Automatic Bonus Progression">Level (ABP)</button>
+                <button class="mini-btn" :class="{ primary: !abpView.on && abpView.by }" :aria-pressed="!abpView.on && !!abpView.by" @click="setAbp(false)">Runes</button>
+              </span>
+              <div class="quiet">{{ abpView.text }}</div>
             </div>
           </div>
           <p class="quiet gear-note" v-if="gearView.bulk.unknown.length">Bulk not known, so not counted: {{ gearView.bulk.unknown.join(', ') }}. Set it on the item.</p>
@@ -1475,7 +1483,8 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/character.js?v=a1112fff"></script>
+<script src="src/recalc.js?v=613cfd00"></script>
+<script src="src/character.js?v=19ac1f40"></script>
 <script src="src/gear.js?v=1419e795"></script>
 <script src="src/options.js?v=605e96f9"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
@@ -1486,6 +1495,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=fb4ad9c6"></script>
+<script src="src/app.js?v=a7437c89"></script>
 </body>
 </html>

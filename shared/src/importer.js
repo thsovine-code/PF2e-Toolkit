@@ -231,6 +231,26 @@ function hazardRecord(raw, sys, common) {
   }));
 }
 
+/* The fundamental and property runes an item comes with ("Four-Tiger Blade": +2 striking, ghost touch), or null:
+ * { potency, striking, resilient, reinforcing (1 the plain one, 2 greater...), property: [Foundry's names] }, only what it has. */
+function runesOf(r) {
+  const out = compact({ potency: (r && r.potency) || null, striking: (r && r.striking) || null, resilient: (r && r.resilient) || null, reinforcing: (r && r.reinforcing) || null, property: Array.isArray(r && r.property) ? r.property.filter(Boolean) : [] });
+  return Object.keys(out).length ? out : null;
+}
+/* The item bonuses an item gives: [{ to: [Foundry's selectors: 'stealth', 'saving-throw', 'land-speed'...], value, when }]. value is a
+ * number, or a formula on @actor.level. when: it doesn't always count (only to Climb, say); its text tells. to is 'choice' for one picked
+ * as the item is got, and 'this-attack' or 'this-damage' for the weapon's own Strikes. */
+function bonusesOf(rules) {
+  const out = [];
+  for (const r of rules || []) {
+    if (!r || r.key !== 'FlatModifier' || r.type !== 'item' || r.value === undefined || r.value === null) continue;
+    if (!Number.isFinite(Number(r.value)) && /@(?!actor\.level\b)/.test(String(r.value))) continue;      // it goes by something else of Foundry's: the text tells
+    const to = [].concat(r.selector || []).map((x) => String(x).replace(/^\{item\|_?id\}-(attack|damage)$/, 'this-$1')).map((x) => (/[{}]/.test(x) ? 'choice' : x));
+    if (to.length) out.push(compact({ to, value: Number.isFinite(Number(r.value)) ? Number(r.value) : String(r.value), when: !!(r.predicate && r.predicate.length) }));
+  }
+  return out;
+}
+
 /* A price for several ("1 sp for 10" arrows) is a Bulk for as many: per. A container also has how much Bulk it holds, how much of
  * that doesn't count against you, and its own Bulk when it is carried rather than worn. */
 function gearRecord(raw, sys, common) {
@@ -250,6 +270,8 @@ function gearRecord(raw, sys, common) {
     // what a weapon shoots, and what a piece of ammunition can be shot as: Foundry's names ('arrows', 'rounds-jezail')
     ammo: shoots || null, fits,
     ac: sys.acBonus, dexCap: sys.dexCap, checkPenalty: sys.checkPenalty, speedPenalty: sys.speedPenalty,
+    // the Strength modifier that takes an armor's check penalty off, and 5 feet of its Speed penalty
+    strength: raw.type === 'armor' ? sys.strength : null, runes: runesOf(sys.runes), bonuses: bonusesOf(sys.rules),
     per: per > 1 ? per : null, holds: (box && b.capacity) || null, free: (box && b.ignored) || null, stowed: box && b.heldOrStowed !== b.value ? b.heldOrStowed : null,
     hardness: sys.hardness || null, hp: (sys.hp && sys.hp.max) || null, text: referenceText(sys.description && sys.description.value)
   }));
