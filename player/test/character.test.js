@@ -35,7 +35,7 @@ test('a fighter export: numbers from the shared converter, one Strike per weapon
   assert.strictEqual(ch.className, 'Fighter');
   assert.strictEqual(ch.sheet.ac, 36);
   const strikes = ch.options.filter((o) => o.group === 'strike');
-  assert.deepStrictEqual(strikes.map((s) => s.name), ['Guisarme', 'Fist', 'Dagger', 'Phalanx Piercer', 'Composite Longbow']);
+  assert.deepStrictEqual(strikes.map((s) => s.name), ['Guisarme', 'Fist', 'Dagger', 'Phalanx Piercer', 'Composite Longbow', 'Holy Water']);
   assert.ok(strikes.every((s) => s.traits.includes('attack') && s.cost === 1));
   assert.strictEqual(opt(ch, 'Dagger').strike.agile, true, 'traits come from the gear list');
   assert.strictEqual(opt(ch, 'Sudden Charge').cost, 2);

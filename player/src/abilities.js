@@ -56,6 +56,7 @@
   function handles(o, ch, kind) {
     const name = C.key(o.name);
     if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
+    if (o.item && o.item.byHand) return true;               // written by hand: what it does is on its effect, or left to its words on purpose
     // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
     if (kind === 'spell') return !!O.carriesSpell(o);
     const th = o.thralls || {};      // what the thralls it destroys give (options.js thrallUse)

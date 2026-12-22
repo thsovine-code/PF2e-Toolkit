@@ -126,10 +126,11 @@
   }
   const WORN = /^(?:worn|tattooed|implanted)/;
   /** What the gear tab needs of an item's record; {} for one the list doesn't have (its Bulk is unknown). */
-  function itemFacts(rec) {
+  function itemFacts(rec, name) {
     if (!rec) return {};
     const out = { known: true };
-    for (const k of ['kind', 'level', 'price', 'bulk', 'per', 'holds', 'free', 'stowed', 'usage', 'category', 'rarity', 'text']) if (rec[k] !== undefined) out[k] = rec[k];
+    if (key(rec.name) !== key(name)) out.of = rec.name;                 // what the list calls it now
+    for (const k of ['kind', 'level', 'price', 'bulk', 'per', 'holds', 'free', 'stowed', 'usage', 'category', 'rarity', 'fits', 'text']) if (rec[k] !== undefined) out[k] = rec[k];
     out.traits = (rec.traits || []).map(key);
     return out;
   }
@@ -147,7 +148,7 @@
       let k = 'g:' + slug(name), i = 2;
       while (taken.has(k)) k = 'g:' + slug(name) + ':' + i++;
       taken.add(k);
-      const it = Object.assign({ key: k, name, n, place }, itemFacts(rec), extra);
+      const it = Object.assign({ key: k, name, n, place }, itemFacts(rec, name), extra);
       if ((it.traits || []).includes('invested') || (it.kind === 'armor' && /^\+\d/.test(name))) { it.investable = true; it.invested = place === 'worn' || (place === 'carried' && it.kind !== 'armor'); }
       items.push(it);
       return it;
@@ -495,6 +496,22 @@
     }
   }
 
+  /** What a Strike uses up: { ammo: what it shoots ('arrows') }, or a bomb's own damage, with its splash, in place of the export's. */
+  function thrownOrShot(st, gear) {
+    const rec = gearRecord(gear, st.name);
+    if (!rec || rec.kind !== 'weapon') return null;
+    if (!U.isBomb(rec)) return rec.ammo && st.attackType === 'ranged' ? { ammo: rec.ammo } : null;
+    const flat = Number((/([+-]\d+)$/.exec(((st.damage || [])[0] || {}).formula || '') || [])[1]) || 0;
+    return { bomb: true, attackType: 'ranged', damage: U.bombDamage(rec, flat).concat((st.damage || []).slice(1).filter((d) => !d.persistent && /d/.test(d.formula) && d.type !== (rec.damage || {}).type)), range: rec.range || null };
+  }
+  /** A Strike card for a bomb carried as an item: Dexterity, the proficiency for its category, and its own item bonus. */
+  function bombStrike(i, rec, build, sheet, level) {
+    const rank = Number((build.proficiencies || {})[rec.category]) || 0, dex = Number((sheet.abilityMods || {}).dex) || 0;
+    const traits = Array.from(new Set(['attack'].concat((rec.traits || []).map(key))));
+    return { id: 'strike:' + i.key, name: i.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: 'Ranged Strike', group: 'strike', skill: null, trainedOnly: false,
+      strike: { id: i.key, bonus: dex + (rank ? rank + level : 0) + (Number(rec.attackBonus) || 0), damage: U.bombDamage(rec), attackType: 'ranged', agile: false, hands: { hold: 1, strike: 1, twoHand: null }, weaponGroup: rec.group || null, potency: 0, grievous: false, bomb: true, range: rec.range || null } };
+  }
+
   /* The character from a build (JSON, or what a PDF tells), its converted sheet, and, from a PDF, the abilities it prints. */
   function assemble(build, conv, L, own, picks) {
     const libs = L.raw, asLib = L.asLib, actions = L.actions, feats = L.feats, features = L.features, heritages = L.heritages, gear = L.gear;
@@ -524,7 +541,7 @@
       // the weapon's name as the GM Aid's roller writes it: "+1 Striking Cold Iron Flail" is the Flail
       add({ id: 'strike:' + st.id, name: CB.shortWeaponName(st.name), cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', source: st.attackType === 'ranged' ? 'Ranged Strike' : 'Melee Strike',
         group: 'strike', skill: null, trainedOnly: false, strike: Object.assign({ id: st.id, bonus: st.bonus, damage: st.damage || [], attackType: st.attackType || 'melee', agile: traits.includes('agile'), hands: handsFor(st, traits, gear) },
-          weaponFacts(st, traits, gear, build)) });
+          weaponFacts(st, traits, gear, build), thrownOrShot(st, gear)) });
     }
 
     // A PDF's own actions, reactions and passives: the reference lists' record when they have it (traits, and rules
@@ -654,7 +671,16 @@
 
     // The consumables carried, each with a card of its own (consumables.js).
     const carried = gearOf(build, sheet, options, gear, !!own);
-    for (const i of carried.items) { const c = U.card(i, splitText, key); if (c) options.push(c); }
+    for (const i of carried.items) {
+      const c = U.card(i, splitText, key), hand = c && L.raw && L.raw.abilities && L.raw.abilities[i.of || i.name];
+      if (hand) Object.assign(c, handFor(i.of || i.name, L.raw));
+      if (c && hand && hand.effect) c.item.fx = Object.assign({ label: i.name, source: 'Item', mods: [] }, hand.effect);
+      if (c && hand) c.item.byHand = true;
+      if (c) options.push(c);
+      // a bomb among the equipment, which Pathbuilder gives no attack: thrown with your own numbers (a PDF doesn't give the proficiency)
+      const rec = !i.card && itemRecord(gear, i.name);
+      if (rec && U.isBomb(rec) && !own) { const s = bombStrike(i, rec, build, sheet, conv.level); options.push(s); i.card = s.id; }
+    }
 
     // What each trait used on a card means, for the chips' tooltips.
     const traitInfo = {};
@@ -745,7 +771,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 19;
+  const BUILD = 20;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

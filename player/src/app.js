@@ -127,7 +127,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -214,7 +214,8 @@
       { key: 'showText', label: 'Rules text open on every card' }
     ] },
     { key: 'automation', icon: '⚙', label: 'Automation', intro: 'What the app does for you. Switch off what you would rather do by hand: it then shows what to do, with a button where it can.', options: [
-      { key: 'autoItemCount', label: 'Count items as I use them', hint: 'Using a potion or a talisman takes one off its count in Gear. Its line in the rolls can put it back.' },
+      { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
+      { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
       { key: 'autoItemDraw', label: 'Draw an item when I use it', hint: 'One button draws it and uses it, for the actions of both. Off: draw it first, then use it.' },
       { key: 'autoSlots', label: 'Spend spell slots and Focus Points as I cast', hint: 'Off: click them in the Spells panel.' },
       { key: 'autoHealRoll', label: 'Roll healing straight away', hint: 'For healing with no check: potions, spells, abilities. Off: a Roll healing button.' },
@@ -288,6 +289,7 @@
         // The roll highlight: { key, checks: [slot], damage: slot | null }. A check slot is { key, label, lo, hi, entryId
         // (its log entry; null while the dice are out), n (raised to land it again), landed }; the damage slot has total.
         hl: null,
+        gearDrag: null,                       // an item being dragged in the Gear tab: { key, over }
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
         search: '',
@@ -365,7 +367,7 @@
       /** The plan played out: { steps, end } (O.planTurn). */
       planResult() {
         if (!this.character || !this.tracker || !this.prefs.planTurn) return { steps: [], end: this.tracker };
-        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount });
+        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo });
       },
       unbuiltNames() { return Object.values(this.unbuilt).map((ch) => ch.name); },
       /** Saved characters an older version built, with no file kept to build them again from. */
@@ -652,8 +654,8 @@
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
-      ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank, this.skillPick) : this.ctxNow; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
+      ctx() { return this.planPending ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
         const out = [];
@@ -672,7 +674,8 @@
       /** The ones to show: a used-up item's card goes (its line in Gear stays, to add more). */
       cards() {
         const none = new Set(((this.gearView && this.gearView.items) || []).filter((i) => !i.n).map((i) => i.key));
-        return this.allCards.filter((c) => !c.o.item || !none.has(c.o.item.key));
+        const bombs = new Set(((this.gearView && this.gearView.items) || []).filter((i) => !i.n && i.card).map((i) => i.card));
+        return this.allCards.filter((c) => (c.o.item ? !none.has(c.o.item.key) : !(c.o.strike && c.o.strike.bomb && bombs.has(c.o.id))));
       },
       /** Every option as the turn really stands. */
       cardsNow() {
@@ -1452,7 +1455,7 @@
 
       /* ---------- Consumables ---------- */
       /** What a consumable's card needs first (O.drawFirst), or null: { id, hands, cost, error }. */
-      drawOf(c) { return c.o.item ? O.drawFirst(c.o, c.view, this.ctx, this.prefs.freeHands) : null; },
+      drawOf(c) { return c.o.item || (c.o.strike && c.o.strike.bomb) ? O.drawFirst(c.o, c.view, this.ctx, this.prefs.freeHands) : null; },
       /** How a card looks: its status, or 'draw' for an item that only has to be drawn. */
       lookOf(c) { const d = this.drawOf(c); return d && !d.error ? 'draw' : c.view.status; },
       /** Whether one button draws it and uses it. Not what waits for a trigger, or takes minutes: those are only drawn. */
@@ -1480,6 +1483,32 @@
       },
       /** A used item on its log entry (e.item): how many are left, and whether this use has come off the count (itemBack changes that). */
       itemTaken(e) { return ((this.tracker && this.tracker.takenOff) || []).includes(e.item.use); },
+      /** What the Strikes just made used up (O.shotsOf), on their log entries: the count, and what special ammunition does. */
+      noteShots(before, weapons, entries, useId) {
+        O.shotsOf(before, this.character, weapons, { countAmmo: !this.prefs.waveAmmo }).forEach((u, k) => {
+          const e = entries[k];
+          if (!u || !e) return;
+          e.item = { key: u.key, name: u.name, use: useId + ':' + k };
+          if (u.kind === 'special') this.shotLands(e, this.character.options.find((x) => x.item && x.item.key === u.key));
+        });
+      },
+      /** Special ammunition shot: an entry of its own with its text, the save it asks for, and what it puts on the target. */
+      shotLands(shot, o) {
+        if (!o) return;
+        const e = this.addLog({ title: o.name, sub: 'shot with ' + shot.strikeName + ' · if it hits', planKey: shot.planKey || null });
+        e.outcome = { label: 'On a hit', cls: 'success', text: o.text, applied: [] };
+        this.addPuts(e, o, shot.degree || undefined);
+        if (o.item.shot) { const w = this.withDcNow(Object.assign({}, o, { ability: o.item.shot })), save = O.saveResults(w); if (save) this.putSave(e, w, undefined, save, true); }
+      },
+      /** What a Strike shoots, on its card: "Viper Arrow loaded", or how many arrows are left when they are counted. */
+      ammoLine(o) {
+        if (!o.strike || !(o.strike.ammo || o.strike.bomb) || !this.character.gear) return '';
+        if (o.strike.bomb) { const i = this.gearView.items.find((x) => x.card === o.id); return i ? i.n + ' left' : ''; }
+        const at = this.shown || this.tracker, s = O.loadedFor(at, this.character, o);
+        if (s) return s.name + ' loaded';
+        const u = this.prefs.waveAmmo ? null : O.shotsOf(at, this.character, [o], { countAmmo: true })[0];
+        return u ? this.gearView.items.find((x) => x.key === u.key).n + ' ' + u.name.toLowerCase() + ' left' : '';
+      },
       itemLeft(e) { const i = this.gearView && this.gearView.items.find((x) => x.key === e.item.key); return i ? i.n : null; },
       itemBack(e) {
         const n = this.itemLeft(e), back = this.itemTaken(e);
@@ -1825,8 +1854,8 @@
       /** An activity made: its actions and attacks spent, then each Strike rolled in the log with its own damage, and
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
-        const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
-        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 } });
+        const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length, useId = Date.now() + Math.random(), before = this.tracker, made = [];
+        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 }, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId });
         const sp = av.spell, tu = O.thrallUse(o, ch, this.tracker, this.activityPick[o.id]);
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         const counts = av.mapAdd;
@@ -1841,6 +1870,7 @@
           if (tu && tu.drain && tu.kill) e.drains = tu.kill;      // destroyed on a hit: when its damage is rolled
           if (sp) e.carried = { id: sp.o.id, attack: sp.attack, rank: sp.cantrip ? undefined : sp.rank };
           Object.assign(e, { damage: s.damage, damageWhy: O.modLine(s.damageMods), attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
+          made.push(e);
           e.lastStrike = k === n - 1;
           this.addPuts(e, o, e.degree, 'result', e.lastStrike);
           if (o.fx) this.addFx(e, o, undefined, e.degree);
@@ -1850,6 +1880,8 @@
           if (sp && !sp.attack) this.castInStrike(e, sp, o);
         });
         this.setTracker(tr);
+        this.noteShots(before, av.strikes.map((s) => s.weapon), made, useId);
+        if (o.item && made[0] && !made[0].item) made[0].item = { key: o.item.key, name: o.name, use: useId };      // a fear gem's Strike
         // The save it asks for beside its Strike: Thunderous Strike's of everyone near, Stunning Finisher's of the target it hit.
         const save = (a.conflux || o.ability) && O.saveResults(this.withDcNow(o));
         if (save) this.putSave(this.addLog({ title: o.name + ': the save', sub: a.conflux ? 'each creature in its area' : 'if the Strike hit', planKey: (opts && opts.planKey) || null }), o, undefined, save);
@@ -1898,11 +1930,11 @@
         this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
       },
       useNow(card, view, actions, opts, pre) {
-        const o = card.o, useId = o.item ? Date.now() + Math.random() : null;
+        const o = card.o, useId = o.item || o.strike ? Date.now() + Math.random() : null;
         let roll = null;
         if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
         const castRank = this.castRank[o.id], crash = O.crashUse(o, this.character, this.tracker.spells, this.activityPick[o.id]), rolled = crash ? crash.o : O.pickedCard(o, this.activityPick[o.id]);
-        let tr = O.use(this.tracker, o, actions, { character: this.character, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, useId, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id], spell: O.crashSpell(crash) });
+        let tr = O.use(this.tracker, o, actions, { character: this.character, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id], spell: O.crashSpell(crash) });
         const before = this.tracker, tu = O.thrallUse(o, this.character, before, this.activityPick[o.id], castRank);
         if (o.strike) {
           // The damage as it was for this attack goes with the log entry, so Damage there still has a Finisher's dice after
@@ -1924,6 +1956,7 @@
         }
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         this.setTracker(tr);
+        if (roll && o.strike) this.noteShots(before, [o], [roll], useId);
         if (roll && roll.cardId && roll.degree) this.cardResult(roll, roll.degree);
         if (roll && o.perform) { roll.perform = o.id; if (roll.degree) this.performResult(roll, roll.degree); }
         const s = card.view.spell;
@@ -1954,7 +1987,8 @@
           if (regain) e.riders = (e.riders || []).concat({ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false });
           else if (o.regain) e.sub += ' · no spell cast from a slot this turn';
           if (crash && crash.spell) e.sub += ' · ' + crash.spell.o.name + ', rank ' + crash.spell.rank + ', spent';
-          if (o.item) e.item = { key: o.item.key, name: o.name, use: useId };
+          if (o.item && !o.item.ammo) e.item = { key: o.item.key, name: o.name, use: useId };
+          if (o.item && o.item.ammo) e.sub += ' · goes with your next shot, before your turn ends';
           this.addPuts(e, o, null);
           if (o.guard) e.sub += ' · ' + O.guardText(o, this.character, before);
           if (o.gives) e.riders = (e.riders || []).concat(this.giveRows(o));
@@ -2056,6 +2090,7 @@
         const x = e.effect;
         if (x.key) { const entry = EF.LIST.find((y) => y.key === x.key); this.addListedFx(entry, x.at, e.item ? 'Item' : 'Your ' + (entry.kind === 'spell' ? 'spell' : 'action'), x); x.done = 'On you now'; return; }
         const m = /^(\d+)([rmh])$/.exec(x.form.lasts), f = JSON.parse(JSON.stringify(x.form));
+        if (f.bare) { this.putFx(EF.make(f, { inTurn: O.isMyTurn(this.tracker) }).effect); x.done = 'On you now'; return; }
         this.openFxAdd({ label: f.label, source: f.source, mods: f.mods.map((y) => Object.assign(this.blankMod(), y)), unit: m ? m[2] : f.lasts, count: m ? Number(m[1]) : 1 });
       },
       /** After a roll outside use(): the switched-on effects it took go. */
@@ -2367,6 +2402,7 @@
       /** The button that puts a card's listed effect on you or an ally. degree: a check's or a Strike's, for one that goes by it (o.fx). */
       addFx(e, o, castRank, degree, enc, harmonized) {
         const fx = O.cardEffect(o, this.character, castRank);
+        if (fx && fx.form && fx.form.bare) { e.effect = { form: fx.form, text: 'Keep its time on me: ' + EF.lastsText(fx.form.lasts) }; return; }
         if (fx && o.fx && fx.entry && degree) { if (o.fx[degree] === undefined) { e.effect = null; return; } fx.at = o.fx[degree]; }
         if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
           : { key: fx.entry.key, at: fx.at, encore: enc, harmonized: !!harmonized, allies: !!fx.entry.allies, text: 'Put on me: ' + O.encored({ mods: fx.entry.versions[fx.at].mods }, { encore: enc }).mods.map(EF.modText).join('; ') + (enc && enc.rounds ? ', ' + enc.rounds + ' rounds' : '') };
@@ -2469,7 +2505,10 @@
         tr = O.spendEffects(tr, O.rollTargets(o, this.ctxNow), this.character);
         tr.turn.reactionUsed = true;
         if (readied) delete tr.readied;
+        const before = this.tracker, useId = Date.now() + Math.random();
+        Object.assign(tr, O.spendShots(tr, this.character, [o], { keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId }));
         this.setTracker(tr);
+        this.noteShots(before, [o], [e], useId);
       },
       dropReadied() { const tr = JSON.parse(JSON.stringify(this.tracker)); delete tr.readied; this.setTracker(tr); },
       toggleReaction() { const tr = JSON.parse(JSON.stringify(this.tracker)); tr.turn.reactionUsed = !tr.turn.reactionUsed; this.setTracker(tr); },
@@ -2547,6 +2586,38 @@
         this.gearChange(O.setGearCount(this.tracker, this.character, i.key, typed));
         // the box keeps what was typed when that comes to the same count ("-3" at 0)
         if (ev) { const now = G.itemsOf(this.character, this.tracker).find((x) => x.key === i.key); ev.target.value = now.n; }
+      },
+      /* Dragging in the Gear tab: gearDrag = { key, over } while an item is on its way to a place, a bag or your hands. A phone has the menus. */
+      gearDragStart(i, ev) {
+        if (/^(?:INPUT|SELECT)$/.test((document.activeElement || {}).tagName) && ev.currentTarget.contains(document.activeElement)) document.activeElement.blur();
+        this.gearDrag = { key: i.key, over: null };
+        if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', i.name); }
+      },
+      dragged() { return this.gearDrag && this.gearView ? this.gearView.items.find((i) => i.key === this.gearDrag.key) : null; },
+      /** Whether the dragged item can go there: a place its menu offers, your hands, or from them to the ground. */
+      canDrop(to) {
+        const i = this.dragged();
+        if (!i) return false;
+        const r = this.gearRowFor(i);
+        if (to === 'held') return !!r && i.n > 0 && r.held === null;
+        if (to === 'ground') return !!r && r.held !== null && !r.buckler;
+        return !i.ground && (i.held || i.place !== to) && this.placesFor(i).some((p) => p.key === to);
+      },
+      gearOver(to, ev) {
+        if (!this.canDrop(to)) return;
+        ev.preventDefault(); ev.stopPropagation();
+        if (this.gearDrag.over !== to) this.gearDrag.over = to;
+      },
+      gearDrop(to, ev) {
+        const i = this.dragged(), ok = this.canDrop(to);
+        if (!ok) return;
+        ev.preventDefault(); ev.stopPropagation();
+        this.gearDrag = null;
+        const r = this.gearRowFor(i);
+        if (to === 'held') { this.changeHands('draw', r, r.hold); return; }
+        if (to === 'ground') { this.changeHands('drop', r); return; }
+        if (i.place !== to) this.moveGear(i, to);
+        if (i.held) this.changeHands('stow', this.gearRowFor(i) || r);
       },
       /** A button's action cost for a hand change: nothing with "Change without spending actions" on. */
       handCost(g, pickUp) { return this.prefs.freeHands ? '' : this.glyph(pickUp ? 1 : g.cost); },

@@ -55,10 +55,11 @@
     const f = fields || {}, o = opts || {};
     const mods = (f.mods || []).map((m) => Object.assign({ type: R.MODIFIER_TYPES.includes(m.type) ? m.type : 'untyped', value: Math.trunc(Number(m.value)), targets: (m.targets || []).slice() },
       clean(m.when) ? { when: clean(m.when) } : null));
-    if (!mods.length || mods.some((m) => !Number.isFinite(m.value) || m.value === 0)) return { error: 'Give it a bonus or penalty other than 0.' };
+    // bare: only something to keep the time of (a potion of flying), with no numbers
+    if ((!mods.length && !f.bare) || mods.some((m) => !Number.isFinite(m.value) || m.value === 0)) return { error: 'Give it a bonus or penalty other than 0.' };
     if (mods.some((m) => !m.targets.length)) return { error: 'Choose what it applies to.' };
     const effect = Object.assign({ id: o.id || newId(), label: clean(f.label) || 'Custom effect', source: clean(f.source), mods }, f.key ? { key: f.key } : null,
-      f.once ? { once: true } : null, f.note ? { note: f.note } : null, duration(f.lasts, o.inTurn));
+      f.once ? { once: true } : null, f.note ? { note: f.note } : null, f.fast ? { fast: f.fast } : null, duration(f.lasts, o.inTurn));
     return { effect };
   }
   let made = 0;
@@ -75,6 +76,12 @@
   /** Its switch: a one-use bonus taken on the next roll, or a "when" that is so for it. */
   function toggle(list, id) {
     return (list || []).map((e) => { if (e.id !== id) return e; const n = Object.assign({}, e); if (n.armed) delete n.armed; else n.armed = true; return n; });
+  }
+
+  /** '10m' in words: "10 minutes". */
+  function lastsText(l) {
+    const m = /^(\d+)([rmh])$/.exec(l || '');
+    return m ? plural(Number(m[1]), { r: 'round', m: 'minute', h: 'hour' }[m[2]]) : l === 'day' ? 'until your next daily preparations' : 'until you remove it';
   }
 
   /* ---------- What counts ---------- */
@@ -254,5 +261,5 @@
     return { label: name, source: 'Spell', mods: [{ type: m[2].toLowerCase(), value: Number(m[1]), targets }], lasts };
   }
 
-  return { LASTS, LIST, KIND_LABEL, LONG, duration, leftText, make, add, remove, toggle, hasSwitch, gated, applies, modifiers, offers, spend, tick, endEncounter, newDay, flatten, targetWord, modText, find, versionAt, versionMods, browse, fromList, guess };
+  return { LASTS, LIST, KIND_LABEL, LONG, duration, leftText, lastsText, make, add, remove, toggle, hasSwitch, gated, applies, modifiers, offers, spend, tick, endEncounter, newDay, flatten, targetWord, modText, find, versionAt, versionMods, browse, fromList, guess };
 });

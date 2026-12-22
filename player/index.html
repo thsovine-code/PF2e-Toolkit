@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=cfee5e83">
+<link rel="stylesheet" href="src/styles.css?v=509bc875">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -413,7 +413,9 @@
           <p class="quiet gear-note" v-if="gearView.bulk.unknown.length">Bulk not known, so not counted: {{ gearView.bulk.unknown.join(', ') }}. Set it on the item.</p>
           <p class="quiet gear-note" v-if="gearView.from === 'pdf'">A PDF doesn't say which bag things are in: move them with the menu on each item.</p>
           <input type="search" class="gear-search" v-model="gearSearch" placeholder="Search your gear" aria-label="Search your gear">
-          <template v-for="g in gearGroups" :key="g.key">
+          <p class="quiet gear-note gear-hint">Drag an item to another place, a bag or your hands, or use its menu.</p>
+          <section v-for="g in gearGroups" :key="g.key" class="gear-group" :class="{ target: gearDrag && canDrop(g.key), over: gearDrag && gearDrag.over === g.key }"
+            @dragover="gearOver(g.key, $event)" @drop="gearDrop(g.key, $event)">
             <h2 class="gear-head">{{ g.label }}
               <span class="quiet" v-if="g.weightless">{{ bulkText(g.bulk) }} Bulk inside, none of it counts</span>
               <span class="quiet" v-else-if="g.holds" :class="{ gwarn: g.over }">{{ bulkText(g.bulk) }} of {{ g.holds }} Bulk<template v-if="g.free">, the first {{ g.free }} {{ g.free < g.holds && !g.worn ? 'count: it isn\'t worn' : 'don\'t count' }}</template></span>
@@ -421,8 +423,9 @@
             </h2>
             <p class="quiet" v-if="!g.items.length">{{ g.key === 'held' ? 'Nothing.' : 'Empty.' }}</p>
             <ul class="gear-list" v-else>
-              <li v-for="i in g.items" :key="i.key" :class="{ none: !i.n }">
-                <div class="gi-main">
+              <li v-for="i in g.items" :key="i.key" :class="{ none: !i.n, dragging: gearDrag && gearDrag.key === i.key, over: gearDrag && gearDrag.over === 'in:' + i.key }" draggable="true"
+                @dragstart="gearDragStart(i, $event)" @dragend="gearDrag = null" @dragover="gearOver('in:' + i.key, $event)" @drop="gearDrop('in:' + i.key, $event)">
+                <div class="gi-main"><span class="gi-grip" aria-hidden="true">&#10303;</span>
                   <button type="button" class="gi-name" @click="toggle('gear:' + i.key)" :aria-expanded="!!open['gear:' + i.key]">{{ i.name }}</button>
                   <span class="gi-tag plain" v-if="i.out && i.n > 1">1 {{ i.held ? 'in hand' : 'on the ground' }} of {{ i.n }}</span>
                   <span class="gi-tag" v-if="i.invested">Invested</span>
@@ -456,7 +459,7 @@
                 </div>
               </li>
             </ul>
-          </template>
+          </section>
           <p class="quiet empty-search" v-if="!gearGroups.length">Nothing matches.</p>
         </section>
         <p class="quiet empty-search" v-else-if="prefs.view === 'gear'">Import {{ character.name }}'s Pathbuilder file again to see their gear here.</p>
@@ -542,7 +545,7 @@
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
             <div class="lb" v-for="(p, i) in putsShown(e)" :key="'put' + i"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">{{ putText(p) }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
             <div class="lb" v-if="e.item"><span class="quiet">{{ itemLeft(e) === null ? '' : itemLeft(e) + ' left.' }}</span> <button class="mini-btn" v-if="itemTaken(e) || itemLeft(e)" @click="itemBack(e)" :title="'Changes the count of ' + e.item.name + ' in Gear'">{{ itemTaken(e) ? 'Put 1 back' : 'Take 1 off' }}</button></div>
-            <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="(e.effect.key || e.item) && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
+            <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="(e.effect.key || e.item) && !(e.effect.form && e.effect.form.bare) && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
             <div class="ls quiet" v-if="e.allySend">GM Aid: {{ e.sendNote }}</div>
             <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
               <div><b>{{ e.outcome.label }}:</b> {{ e.outcome.text }}</div>
@@ -943,7 +946,7 @@
               <p class="quiet" v-if="r.effect.note">{{ r.effect.note }}</p>
               <div class="fx-btns">
                 <button class="mini-btn" v-if="r.mods.some((m) => m.state === 'switch') || r.effect.armed" :class="{ primary: r.effect.armed }" :aria-pressed="!!r.effect.armed" @click="toggleFx(r.effect.id)">{{ r.effect.armed ? 'On for the next roll' : r.effect.once ? 'Use on the next roll' : 'Switch on for the next roll' }}</button>
-                <button class="mini-btn" v-if="allies.length && !r.effect.gm && !r.effect.by" @click="openGive({ kind: 'effect', effect: r.effect, title: r.effect.label })">Give to allies&hellip;</button>
+                <button class="mini-btn" v-if="allies.length && r.effect.mods.length && !r.effect.gm && !r.effect.by" @click="openGive({ kind: 'effect', effect: r.effect, title: r.effect.label })">Give to allies&hellip;</button>
                 <button class="mini-btn" @click="removeFx(r.effect)">Remove</button>
                 <button class="mini-btn" v-if="givenTo(r.effect.id).length" @click="endGiven(r.effect.id, r.effect.label, true)" :title="'Also on ' + givenTo(r.effect.id).map(a => a.name).join(', ')">Remove from everyone ({{ givenTo(r.effect.id).length + 1 }})</button>
               </div>
@@ -1199,7 +1202,7 @@
       </span>
       <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(step ? c.view.status : lookOf(c)) }}</span>
       <span class="cl-actions" v-if="c.o.group !== 'passive'">
-        <button v-if="!step && drawOf(c)" class="btn small primary" :class="{ muted: drawOf(c).error }" @click="drawAndUse(c)" :title="drawOf(c).error || (drawsAndUses(c.o) ? 'Draw it, then use it' : 'Draw it: Interact')">{{ drawOf(c).cost ? glyph(drawOf(c).cost) + ' ' : '' }}{{ drawsAndUses(c.o) ? 'Draw + use' : 'Draw' }}</button>
+        <button v-if="!step && drawOf(c)" class="btn small primary" :class="{ muted: drawOf(c).error }" @click="drawAndUse(c)" :title="drawOf(c).error || (drawsAndUses(c.o) ? 'Draw it, then use it' : 'Draw it: Interact')">{{ drawOf(c).cost ? glyph(drawOf(c).cost) + ' ' : '' }}{{ !drawsAndUses(c.o) ? 'Draw' : c.o.strike ? 'Draw + throw' : 'Draw + use' }}</button>
         <template v-else-if="c.o.costs">
           <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
         </template>
@@ -1269,6 +1272,7 @@
       <select class="act-pick" :value="pickOf(c.o).type || c.o.types[0]" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in c.o.types" :key="t" :value="t">{{ t }}</option></select>
       <label v-if="c.o.boost"><input type="checkbox" :checked="!!pickOf(c.o).boost" @change="setPick(c.o, { boost: $event.target.checked })"> Boosted (d{{ c.o.boost }}s)</label></p>
     <p class="meta" v-if="c.o.item"><b>Gear</b> {{ itemLine(c.o) }}</p>
+    <p class="meta" v-if="c.o.strike && ammoLine(c.o)"><b>{{ c.o.strike.bomb ? 'Gear' : 'Ammunition' }}</b> {{ ammoLine(c.o) }}</p>
     <p class="meta" v-if="tempOf(c.o)"><b>Temporary HP</b> {{ tempOf(c.o) }}</p>
     <!-- a necromancer's thralls: what this does to them, and how many when that is yours to pick -->
     <p class="meta thrall-line" v-if="thrallView(c)"><b>Thralls</b> {{ thrallText(thrallView(c)) }}
@@ -1361,7 +1365,7 @@
     </div>
     <div class="actions" v-if="c.o.group !== 'passive'">
       <button v-if="!step && drawOf(c)" class="btn small primary" :class="{ muted: drawOf(c).error }" @click="drawAndUse(c)" :title="drawOf(c).error || (drawsAndUses(c.o) ? 'Draw it, then use it' : 'Draw it: Interact')">
-        <span class="cost">{{ drawOf(c).cost ? glyph(drawOf(c).cost) : '' }}{{ drawsAndUses(c.o) ? glyph(c.o.cost) : '' }}</span> {{ drawsAndUses(c.o) ? 'Draw and use' : 'Draw' }}
+        <span class="cost">{{ drawOf(c).cost ? glyph(drawOf(c).cost) : '' }}{{ drawsAndUses(c.o) ? glyph(c.o.cost) : '' }}</span> {{ !drawsAndUses(c.o) ? 'Draw' : c.o.strike ? 'Draw and throw' : 'Draw and use' }}
       </button>
       <template v-else-if="c.o.costs">
         <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
@@ -1405,12 +1409,12 @@
 <script src="../shared/src/strike-extras.js?v=28c37192"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=37354784"></script>
-<script src="src/consumables.js?v=52033b5f"></script>
-<script src="src/character.js?v=ac4c5bfe"></script>
+<script src="../shared/src/effects.js?v=0d0e170e"></script>
+<script src="src/consumables.js?v=3f7303fa"></script>
+<script src="src/character.js?v=939eae43"></script>
 <script src="src/gear.js?v=365f338e"></script>
-<script src="src/options.js?v=3d5c67d1"></script>
-<script src="src/abilities.js?v=dcf33e1a"></script>
+<script src="src/options.js?v=605e96f9"></script>
+<script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1418,6 +1422,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=0a3515d6"></script>
+<script src="src/app.js?v=d789a3ed"></script>
 </body>
 </html>

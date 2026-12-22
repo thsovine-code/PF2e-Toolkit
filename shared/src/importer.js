@@ -235,13 +235,20 @@ function hazardRecord(raw, sys, common) {
  * that doesn't count against you, and its own Bulk when it is carried rather than worn. */
 function gearRecord(raw, sys, common) {
   const b = sys.bulk || {}, per = Number(sys.price && sys.price.per) || 1, box = raw.type === 'backpack';
-  const dmg = sys.damage && sys.damage.die ? sys.damage : null, melee = sys.meleeUsage;
+  // a bomb: flat damage is a die too few (an acid flask's 1), and it splashes, burns on and has an item bonus of its own
+  const bomb = raw.type === 'weapon' && sys.group === 'bomb', hurt = sys.damage || {}, lasting = bomb && hurt.persistent;
+  const dmg = hurt.die || (bomb && hurt.dice) ? hurt : null, melee = sys.meleeUsage;
+  const shoots = raw.type === 'weapon' && sys.ammo && sys.ammo.baseType, fits = raw.type === 'ammo' ? (sys.baseItem ? [sys.baseItem] : sys.craftableAs || []) : [];
   return compact(Object.assign(common, {
     kind: raw.type, level: (sys.level && sys.level.value) || null, price: priceText(sys.price), bulk: (sys.bulk && sys.bulk.value) || null,
     usage: String((sys.usage && sys.usage.value) || '').replace(/-/g, ' '), category: sys.category, group: sys.group,
-    damage: dmg ? { formula: (dmg.dice || 1) + dmg.die, type: dmg.damageType || '' } : null, range: sys.range,
+    damage: dmg ? { formula: (dmg.dice || 1) + (dmg.die || ''), type: dmg.damageType || '' } : null, range: sys.range,
     // a combination weapon is two in one: the record is its ranged half, and this is its melee half
     melee: melee ? { damage: { formula: '1' + melee.damage.die, type: melee.damage.type || '' }, group: melee.group || '', traits: melee.traits || [] } : null,
+    splash: (bomb && sys.splashDamage && sys.splashDamage.value) || null, attackBonus: (bomb && sys.bonus && sys.bonus.value) || null,
+    persistent: lasting && lasting.number ? { formula: lasting.number + (lasting.faces ? 'd' + lasting.faces : ''), type: lasting.type || '' } : null,
+    // what a weapon shoots, and what a piece of ammunition can be shot as: Foundry's names ('arrows', 'rounds-jezail')
+    ammo: shoots || null, fits,
     ac: sys.acBonus, dexCap: sys.dexCap, checkPenalty: sys.checkPenalty, speedPenalty: sys.speedPenalty,
     per: per > 1 ? per : null, holds: (box && b.capacity) || null, free: (box && b.ignored) || null, stowed: box && b.heldOrStowed !== b.value ? b.heldOrStowed : null,
     hardness: sys.hardness || null, hp: (sys.hp && sys.hp.max) || null, text: referenceText(sys.description && sys.description.value)

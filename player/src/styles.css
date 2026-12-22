@@ -1290,6 +1290,14 @@ header.top { z-index: 30; }
 .gear-head .quiet { margin-left: 6px; font-family: var(--font-body); font-weight: 400; }
 .gear-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--surface-line); border-radius: var(--radius); }
 .gear-list li { display: grid; grid-template-columns: minmax(150px, 1fr) 48px 96px minmax(220px, auto); align-items: center; gap: 4px 10px; padding: 5px 10px; }
+.gear-list li[draggable] { cursor: grab; }
+.gear-list li.dragging { opacity: .45; }
+.gear-list li.over { outline: 2px solid var(--gold); outline-offset: -2px; }
+.gear-group { border-radius: var(--radius); }
+.gear-group.target { outline: 1px dashed var(--gold-dim); outline-offset: 4px; }
+.gear-group.over { outline: 2px solid var(--gold); }
+.gi-grip { color: var(--bone-faint); margin-right: 6px; }
+@media (hover: none) { .gi-grip, .gear-hint { display: none; } }
 .gear-list li + li { border-top: 1px solid var(--surface-line); }
 .gear-list li.none .gi-main, .gear-list li.none .gi-bulk { opacity: .5; }
 .gi-main { min-width: 0; }

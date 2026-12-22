@@ -128,7 +128,8 @@ The rules it applies:
 import says, with your changes over it:
 
 - **Counts:** − and +, or type a number. An item at 0 stays in the list, faded, so + brings it back.
-- **Where it is:** the menu on each item moves it (worn, carried, or a bag). What's in hand follows the Hands panel, and
+- **Where it is:** drag an item onto a bag, another place or In hand, or use its menu (on a phone, the menu). Dragging to
+  or from your hands is a Draw or a Stow, and costs what those cost; moving between bags costs nothing. What's in hand follows the Hands panel, and
   Draw and Stow here are the same buttons as there.
 - **Bulk:** ten light items make 1, arrows and bolts weigh by the ten, armor carried instead of worn is 1 more, and the
   first 2 Bulk in a worn backpack don't count. Over 5 + Strength, a button puts Encumbered on you. Every 1,000 coins
@@ -153,8 +154,17 @@ Not yet: adding items.
 - **Healing:** Roll healing, then give it to yourself or an ally. Temporary Hit Points have a button as well.
 - **Bonuses:** a mutagen or another effect the app knows goes on you in one click, at the item's grade. For any other, the
   app reads the bonus from the item's text and fills in the effect window: check it, then put it on you or an ally.
-- **What it can't do yet** is marked with a pencil and the item's words: damage and conditions from items, mostly. Scrolls,
-  wands, snares and catalysts have no card: their text is in Gear.
+- **Something that only lasts** (a potion of flying): a button puts it on you to keep its time.
+- **Damage and saves:** an item with one save of its own (a horn of black powder, a dragon's breath potion) shows its DC and
+  results, and rolls its damage, as a spell does. The DC is the item's, whoever uses it.
+- **Bombs** are Strikes, with their splash and what keeps burning. A critical hit doesn't double the splash. Thrown, one
+  comes off the count. A bomb that is only in the equipment gets a Strike from a JSON export, not from a PDF.
+- **Special ammunition** (an antler arrow): its card activates it, and it goes with your next shot that turn. Only then is it
+  used up, and its text, save and conditions show in the rolls. Not shot before your turn ends, you keep it.
+- **Ordinary arrows, bolts and rounds** never run out, unless you turn off "Don't count ordinary ammunition" in Settings,
+  Automation. Then each shot takes one. Magazines and darts aren't counted.
+- **What it can't do yet** is marked with a pencil and the item's words: poisons, drugs, and damage with no save, mostly.
+  Scrolls, wands, snares and catalysts have no card: their text is in Gear.
 
 **Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
 **Object** for anything your gear list doesn't have: Draw it and it fills a hand, as a weapon would, until you Stow or
@@ -558,7 +568,7 @@ with the bar off, your reactions are back among the other cards.
 
 **Automation** (Settings, Automation). What the app does for you, each with a switch. Off, it tells you what to do instead.
 
-- On by default: counting items as you use them, drawing an item as you use it, spending spell slots and Focus Points,
+- On by default: counting items as you use them, letting ordinary ammunition never run out, drawing an item as you use it, spending spell slots and Focus Points,
   putting a skill action's result on, dying and wounded following your Hit Points, and recovery checks when your turn starts.
 - Off by default: rolling healing straight away, giving the healing rolled to whoever it is for, and putting a listed effect
   on you when you use its card.

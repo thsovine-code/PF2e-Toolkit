@@ -274,6 +274,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - assess blocks one that is used up or not in hand; `O.drawFirst(o, view, ctx, free)` is what a Draw needs when that is all that's missing. `use` takes one off the count
     (not with `more.keepItems`) and puts `more.useId` in `tracker.takenOff`, which the log's Put 1 back reads (so Undo covers it).
   - App: `allCards` is every card, `cards` leaves out the used-up items; `lookOf(c)` ('draw'), `drawAndUse`, `drawsAndUses`, `itemBack`.
+- Gear, part 4: item damage, bombs, ammunition, dragging (BUILD 20; tests in munitions.test.js). gear.json weapons have `ammo` (Foundry's base type), ammunition `fits`, bombs `splash`,
+  `persistent`, `attackBonus`.
+  - `U.harm(item)` = { damage, save, dc, said }: only a text with one save the user doesn't make. It is the card's `o.ability`; `saveDc` gives an item's DC as it is.
+  - Bombs: a Strike with `strike.bomb` (character.js `thrownOrShot`, or `bombStrike` for one only in the equipment, JSON only), damage from `U.bombDamage`. Its gear item has `card`.
+  - Ammunition: `strike.ammo`, `U.shotBy`. A special one's card (`o.item.ammo`, its save in `o.item.shot`) sets `turn.ammo`; the next fitting shot spends it. `O.shotsOf(tracker, ch,
+    weapons, { countAmmo })` says what the Strikes use up, `O.spendShots` takes it (`use` calls it; the app does for off-turn Strikes), each as `useId:<n>` in `takenOff`. `countAmmo` = !prefs.waveAmmo.
+    App: `noteShots`, `shotLands`, `ammoLine`.
+  - By hand in player/data/abilities.json: `effect` ({ lasts, mods, note, bare, fast }). An effect with no `mods` (`bare`) only keeps time: it isn't sent to the GM Aid or to allies.
+  - Dragging in the tab: `gearDrag`, `canDrop(to)`, `gearOver`, `gearDrop`; `to` is a group's key ('held', 'ground', 'worn', 'carried', 'in:<bag>').
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.

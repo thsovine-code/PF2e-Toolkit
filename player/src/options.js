@@ -4,9 +4,9 @@
  * spends actions, counts attacks for the multiple attack penalty, and resets at the start of a turn, an encounter's end
  * and a new day. No screen in it, so it is tested in Node. Works in Node (require) and in the browser (window.BLOptions). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'));
-  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear);
-})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'));
+  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables);
+})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U) {
   /* Conditions that change what a player can do but carry no numbers, so the shared rules do not list them.
    * Numbers for the rest (frightened, clumsy, prone's -2 to attacks...) come from R.CONDITIONS. */
   const EXTRA_CONDITIONS = {
@@ -158,6 +158,7 @@
    * whichever its rules say ("class-spell": the higher). Null when the character's file doesn't tell it. */
   function saveDc(o, ch, tracker) {
     if (!o || !o.ability) return spellDc(o, ch, tracker);
+    if (o.item && o.ability.save) return { value: o.ability.dc, base: o.ability.dc, delta: 0, mods: [] };      // an item's own, whoever uses it
     if (!o.ability.save || !ch) return null;
     const by = o.ability.against, dcs = ((ch.sheet && ch.sheet.spellcasting) || []).map((c) => Number(c.dc)).filter((n) => n > 0);
     const spell = dcs.length ? statWith(Math.max(...dcs), R.spellDcTarget(), whoOf(ch, tracker)) : null, own = classDc(ch, tracker);
@@ -326,7 +327,7 @@
   /** What the start of your turn gives (entering: what taking the stance does): [{ name, text, temp? , n? }]. Inexorable Iron's temporary Hit Points, and
    * the fast healing of a Hymn of Healing still going (tracker.fast). */
   function turnRows(ch, tracker, entering) {
-    const out = [], iron = (ch.passives || []).find((o) => C.key(o.name) === 'inexorable iron');
+    const out = entering ? [] : (tracker.effects || []).filter((e) => e.fast).map((e) => ({ name: e.label, text: 'You regain ' + e.fast + ' HP (fast healing), if it has started.', n: e.fast })), iron = (ch.passives || []).find((o) => C.key(o.name) === 'inexorable iron');
     const lo = loadout(ch, heldOf(tracker, ch)), melee = (id) => (ch.options || []).some((o) => o.id === id && o.strike && o.strike.attackType !== 'ranged');
     if (iron && iron.temp && tracker.states && tracker.states.cascade && lo.weapons.some((w) => w.hands === 2 && melee(w.id))) { const n = tempOf(iron, ch); out.push({ name: iron.name, text: n + ' temporary HP.', temp: n }); }
     if (tracker.fast && !entering) out.push({ name: tracker.fast.name, text: 'If you Sustain it: ' + tracker.fast.n + ' temporary HP for its target.', temp: tracker.fast.n }, { name: tracker.fast.name + ', fast healing', text: 'Its target regains ' + tracker.fast.n + ' HP at the start of its turn.', n: tracker.fast.n });
@@ -530,6 +531,7 @@
         const state = !fits.length ? 'off' : !off.length ? 'on' : on ? 'part' : 'off';
         return { text, state, why: !fits.length ? 'You have nothing it applies to.' : state === 'part' ? 'Not for ' + (off.length > 4 ? off.slice(0, 4).join(', ') + ' and ' + (off.length - 4) + ' more' : off.join(', ')) + ': ' + why : why, unsure };
       });
+      if (!mods.length) return { effect: e, state: 'on', mods };          // only keeps the time
       const state = ['on', 'part', 'switch', 'off'].find((s) => mods.some((m) => m.state === s));
       return { effect: e, state: state === 'on' && mods.some((m) => m.state === 'off' || m.state === 'part') ? 'part' : state, mods };
     });
@@ -695,7 +697,7 @@
     const out = [];
     for (const o of ch.options || []) {
       const h = o.strike && o.strike.hands;
-      if (h && h.hold > 0) out.push({ id: o.id, name: o.name, kind: 'weapon', hold: h.hold, strike: h.strike, twoHand: h.twoHand, melee: o.strike.attackType !== 'ranged', traits: o.traits });
+      if (h && h.hold > 0) out.push({ id: o.id, name: o.name, kind: 'weapon', hold: h.hold, strike: h.strike, twoHand: h.twoHand, melee: o.strike.attackType !== 'ranged', traits: o.traits, bomb: !!o.strike.bomb });
     }
     // A character saved before shields were listed has only ch.shield.
     const shields = ch.shields || (ch.shield ? [Object.assign({ id: 'shield:0', buckler: /buckler/i.test(ch.shield.name) }, ch.shield)] : []);
@@ -720,7 +722,7 @@
   function defaultLoadout(ch) {
     const items = itemsOf(ch), held = [];
     let free = 2;
-    const w = items.find((i) => i.kind === 'weapon');
+    const w = items.find((i) => i.kind === 'weapon' && !i.bomb);
     if (w) { const n = Math.max(w.hold, w.strike); held.push({ id: w.id, hands: n }); free -= n; }
     const sh = items.find((i) => i.kind === 'shield' && !i.buckler);
     const bk = items.find((i) => i.buckler);
@@ -1152,6 +1154,12 @@
     // a spell attack with result lines of its own (Ignition, Spiritual Armament) says what they are
     const own = o.spell ? resultLine(textOf(o), degree) : '';
     if (own) text = own;
+    const splash = o.strike && (o.strike.damage || []).find((d) => d.splash);
+    if (splash) {
+      const n = splash.formula + ' ' + splash.type + ' splash';
+      if (hit) text = text.replace(/\.$/, '') + (crit ? ' (not the splash)' : '') + '. Everything else within 5 feet of it takes ' + n + '.';
+      else if (degree === 'failure') text = 'It takes only the ' + n + ', and so does everything within 5 feet of it.';
+    }
     if (degree === 'criticalFailure' && o.strike) text = 'No damage.';
     return { degree, label: ATTACK_LABEL[degree], text, hit, crit };
   }
@@ -1247,7 +1255,9 @@
       results: DEGREES.map((d) => {
         const own = resultLine(textOf(o, castRank), d);
         const share = scale ? scale[d] : null;
-        return { degree: d, label: SAVE_LABEL[d], share, text: own || (share !== null ? plain[share] : basic ? '' : 'See the spell.') };
+        // an item whose text has one sentence for the save: that sentence, for the ones who failed it
+        const said = o.item && s.said ? (/fail/i.test(d) || d === 'failure' ? s.said : 'It avoids the effect, unless its text says otherwise.') : 'See the spell.';
+        return { degree: d, label: SAVE_LABEL[d], share, text: own || (share !== null ? plain[share] : basic ? '' : said) };
       })
     };
   }
@@ -1738,7 +1748,7 @@
     const cf = confluxStrike(o);
     if (cf) return { count: cf.count, each: false, mapAdd: cf.count, samePenalty: false, secondPenalty: 0, melee: /\bmelee\b/i.test(cf.words), ranged: /\branged\b/i.test(cf.words), unarmed: false, twoHanded: /\bwith your two-handed weapon\b/i.test(o.text), eachWeapon: false,
       extraDice: 0, rollTwice: false, finisher: false, conflux: true, only: cf.only, hit: sentencesOf(o.text).filter((s) => /^(?:On a success|If the Strike hits)\b/i.test(s)), crit: sentencesOf(o.text).filter((s) => /^On a critical success\b/i.test(s)) };
-    if (!o || o.pet || o.item || o.strike || o.spell || (o.skill && !o.makes) || o.cost === 'reaction' || isAttack(o)) return null;
+    if (!o || o.pet || (o.item && !o.makes) || o.strike || o.spell || (o.skill && !o.makes) || o.cost === 'reaction' || isAttack(o)) return null;
     const text = (o.makes ? o.makes + ' ' : '') + (o.text || ''), hand = o.strikeBy || {}, carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
     if (!m) return null;
     // Spellstrike: one Strike with a spell in it. A melee one, unless the hybrid study or the feat says otherwise.
@@ -2059,10 +2069,21 @@
       }
       else if (h.hands + lo.free < o.strike.hands.strike) reasons.push('Needs both hands: free your other hand.');
     }
+    // Ordinary ammunition, when the player counts it (Settings, Automation)
+    if (o.strike && o.strike.ammo && ctx.countAmmo && !loadedFor({ gear: ctx.gear, turn: ctx.turn }, ctx.character, o)) {
+      const have = plainAmmo({ gear: ctx.gear }, ctx.character, o);
+      if (have.length && !have.some((i) => i.n)) reasons.push('No ' + have[0].name.toLowerCase() + ' left (Gear).');
+      else if (!have.length && ammoKnown(o.strike.ammo)) checks.push('None of its ammunition is in your gear.');
+    }
     // A consumable: some left, and in hand unless it is affixed to something.
     if (o.item) {
       const own = gearFor({ gear: ctx.gear }, ctx.character, 'gear:' + o.item.key), way = own && G.reach(ctx.character, { gear: ctx.gear }, 'gear:' + o.item.key);
       if (!own || !own.n) reasons.push('You have none left (Gear).');
+      else if (o.item.ammo) {
+        if (way.bag) reasons.push('In your ' + way.bag + ': get it out first.');
+        else if (!lo.weapons.some((w) => { const s = ctx.character.options.find((x) => x.id === w.id); return s && shoots(s, own); })) reasons.push('Needs a weapon in hand that shoots it.');
+        else if (ctx.turn && ctx.turn.ammo === o.item.key) reasons.push('Loaded already: Strike with it.');
+      }
       else if (o.item.affixed) { if (way.bag) reasons.push('In your ' + way.bag + ': it has to be affixed to use it.'); }
       else if (!lo.held.some((h) => h.id === 'gear:' + o.item.key)) reasons.push((ctx.dropped || []).includes('gear:' + o.item.key) ? 'On the ground: pick it up first.' : way.bag ? 'In your ' + way.bag + ': get it out first.' : 'Not in hand: draw it first.');
     }
@@ -2227,12 +2248,14 @@
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
     const fx = ON_USE[C.key(o.name)];
     if (fx) fx(tr, { o, ch, pick: more && more.thrallPick });
-    if (o.item && ch && !(more && more.keepItems)) {
+    if (o.item && o.item.ammo) turn.ammo = o.item.key;      // goes with the next shot this turn, and is counted then
+    else if (o.item && ch && !(more && more.keepItems)) {
       const after = usedUp(tr, ch, o.item.key);
       if (after !== tr) Object.assign(tr, { gear: after.gear, held: after.held, dropped: after.dropped }, more && more.useId ? { takenOff: (tr.takenOff || []).slice(-29).concat(more.useId) } : null);      // which uses have come off a count (the log's "Put 1 back"), here so Undo covers it
     }
+    if (ch && weapons.length) Object.assign(tr, spendShots(tr, ch, weapons, more));
     // A thrown weapon (a bola, a javelin) leaves the hand and lands near the target.
-    if (o.strike && o.strike.attackType === 'ranged' && o.traits.some((t) => /^thrown/.test(t)) && (tr.held || []).some((h) => h.id === o.id)) {
+    if (o.strike && !o.strike.bomb && o.strike.attackType === 'ranged' && o.traits.some((t) => /^thrown/.test(t)) && (tr.held || []).some((h) => h.id === o.id)) {
       tr.held = tr.held.filter((h) => h.id !== o.id);
       tr.dropped = (tr.dropped || []).concat(o.id);
     }
@@ -2244,11 +2267,55 @@
 
   const crashSpell = (cr) => (cr && cr.spell ? { id: cr.spell.o.id, rank: cr.spell.rank } : undefined);
 
-  /** For a consumable that only has to be drawn first: { id, hands, cost: the Draw's actions, error: why it can't be, or '' }; else null.
+  /* ---------- Bombs and ammunition ----------
+   * A bomb is a Strike and an item in one: thrown, it is gone. Special ammunition is loaded by its own card (turn.ammo) and goes with the next
+   * shot of the turn; the ordinary kind is counted only when the player wants it (countAmmo). */
+  const shoots = (o, i) => !!(o.strike && o.strike.ammo && i.kind === 'ammo' && U.shotBy(i, o.strike.ammo));
+  const ammoKnown = (a) => !/magazine|^dart$/.test(a);             // a magazine holds several shots, so its count says little
+  const gearList = (tracker, ch) => (ch && ch.gear ? G.itemsOf(ch, tracker) : []);
+  const plainAmmo = (tracker, ch, o) => (ammoKnown(o.strike.ammo) ? gearList(tracker, ch).filter((i) => shoots(o, i) && !U.isSpecialAmmo(i) && (i.per > 1 || /^Rounds \(/.test(i.name)) && !/^in:/.test(i.place)) : []);
+  /** The special ammunition loaded, when this Strike shoots it: its item, or null. */
+  function loadedFor(tracker, ch, o) {
+    const k = tracker.turn && !tracker.turn.ended && tracker.turn.ammo, i = k && gearList(tracker, ch).find((x) => x.key === k);
+    return i && i.n && shoots(o, i) ? i : null;
+  }
+  /** What each of these Strikes uses up, in order: [{ key, name, kind: 'bomb' | 'special' | 'ammo' } | null]. opts: countAmmo. */
+  function shotsOf(tracker, ch, weapons, opts) {
+    const left = {}, has = (i) => (left[i.key] === undefined ? i.n : left[i.key]) > 0, take = (i, kind) => { left[i.key] = (left[i.key] === undefined ? i.n : left[i.key]) - 1; return { key: i.key, name: i.name, kind }; };
+    let loaded = true;
+    return weapons.map((o) => {
+      if (!o.strike) return null;
+      if (o.strike.bomb) { const i = gearList(tracker, ch).find((x) => x.card === o.id); return i ? (has(i) ? take(i, 'bomb') : null) : null; }
+      if (!o.strike.ammo) return null;
+      const s = loaded && loadedFor(tracker, ch, o);
+      if (s) { loaded = false; return take(s, 'special'); }
+      const i = opts && opts.countAmmo && plainAmmo(tracker, ch, o).find(has);
+      return i ? take(i, 'ammo') : null;
+    });
+  }
+  /** The tracker's gear, hands and turn with those Strikes' bombs and ammunition gone: { gear, held, dropped, turn, takenOff }. keepItems: the
+   * player lowers the counts. useId: the log entry's ('…:0' for the first Strike), so each can be put back. */
+  function spendShots(tracker, ch, weapons, more) {
+    const m = more || {}, used = shotsOf(tracker, ch, weapons, m);
+    let tr = tracker, off = tracker.takenOff || [];
+    used.forEach((u, k) => {
+      const w = weapons[k];
+      if (w.strike && w.strike.bomb) tr = Object.assign({}, tr, { held: heldOf(tr, ch).filter((h) => h.id !== w.id) });
+      if (!u) return;
+      if (u.kind === 'special') { tr = Object.assign({}, tr, { turn: Object.assign({}, tr.turn) }); delete tr.turn.ammo; }
+      if (m.keepItems) return;
+      tr = setGearCount(tr, ch, u.key, G.itemsOf(ch, tr).find((i) => i.key === u.key).n - 1);
+      if (m.useId) off = off.slice(-29).concat(m.useId + ':' + k);
+    });
+    return Object.assign({ gear: tr.gear, held: tr.held, dropped: tr.dropped, turn: tr.turn }, off.length ? { takenOff: off } : null);
+  }
+
+  /** For a consumable or a bomb that only has to be drawn first: { id, hands, cost: the Draw's actions, error: why it can't be, or '' }; else null.
    * view: its card's (assess). free: "Change without spending actions" is on. */
   function drawFirst(o, view, ctx, free) {
-    if (!o.item || o.item.affixed || !view || view.reasons.length !== 1 || !/^(?:Not in hand|On the ground|In your )/.test(view.reasons[0])) return null;
-    const id = 'gear:' + o.item.key, thing = itemsOf(ctx.character).find((i) => i.id === id), lo = loadout(ctx.character, ctx.held || defaultLoadout(ctx.character));
+    const bomb = o.strike && o.strike.bomb;
+    if ((!bomb && (!o.item || o.item.affixed)) || !view || view.reasons.length !== 1 || !/^(?:Not in hand|On the ground|In your )/.test(view.reasons[0])) return null;
+    const id = bomb ? o.id : 'gear:' + o.item.key, thing = itemsOf(ctx.character).find((i) => i.id === id), lo = loadout(ctx.character, ctx.held || defaultLoadout(ctx.character));
     if (!thing) return null;
     const down = (ctx.dropped || []).includes(id), way = down ? { bag: null, actions: 1 } : G.reach(ctx.character, { gear: ctx.gear }, id), cost = free ? 0 : way.actions;
     const total = cost + (typeof o.cost === 'number' ? o.cost : 0), left = actionPool(ctx.conditions || []).total - (ctx.turn && !ctx.turn.ended ? ctx.turn.actionsUsed : 0);      // an ended turn: this starts the next
@@ -2349,12 +2416,12 @@
       }
       const o = byId.get(entry.id) || null;
       if (!o || entry.done) return { entry, o, view: null };
-      const view = assess(o, contextOf(sim, ch, castRank, o2.skillPick));
+      const view = assess(o, Object.assign(contextOf(sim, ch, castRank, o2.skillPick), { countAmmo: o2.countAmmo }));
       if (o.strike) { view.lo = loadout(ch, heldOf(sim, ch)); view.sv = strikeView(o, ch, sim, view.lo); }
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
       view.tu = thrallUse(o, ch, sim, (o2.picks || {})[o.id], castRank[o.id]);
-      sim = use(sim, o, entry.actions, { character: ch, keepSlots: o2.keepSlots, keepItems: o2.keepItems, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) || crashSpell(crashUse(o, ch, sim.spells, (o2.picks || {})[o.id])), thrallPick: (o2.picks || {})[o.id] });
+      sim = use(sim, o, entry.actions, { character: ch, keepSlots: o2.keepSlots, keepItems: o2.keepItems, countAmmo: o2.countAmmo, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) || crashSpell(crashUse(o, ch, sim.spells, (o2.picks || {})[o.id])), thrallPick: (o2.picks || {})[o.id] });
       if (o.strike) sim = afterStrike(sim, ch, o, loadout(ch, heldOf(sim, ch)), null);
       return { entry, o, view };
     }
@@ -2697,7 +2764,7 @@
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, OBJECT_ID, setGearCount, drawFirst, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
