@@ -496,5 +496,5 @@
    * description, so PCs imported before this was asked are told apart too. */
   function isJsonSheet(sheet) { return isObj(sheet) && typeof sheet.description === 'string' && sheet.description.includes(JSON_NOTE); }
 
-  return { isPetSheet, isJsonSheet, findBuilds, convertBuild, convertStatBlock, ensureSheet, abilityMod, slug, isGearAbility, GEAR_TRAITS };
+  return { itemBonus, isPetSheet, isJsonSheet, findBuilds, convertBuild, convertStatBlock, ensureSheet, abilityMod, slug, isGearAbility, GEAR_TRAITS };
 });

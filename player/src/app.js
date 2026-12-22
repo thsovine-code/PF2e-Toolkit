@@ -26,7 +26,7 @@
       return 0;
     } catch (e) { return 0; }
   }    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
-  const RL = window.BLReel;
+  const RL = window.BLReel, EF = window.PF2EEffects;
   let hlSeq = 0;                          // keys for the roll highlight's reels
   const OB = window.BLOwlbear, LK = window.BLLink, LINK_RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';
   const LINK_STORE = 'bone-ledger.player.owlbear';   // { code }: the Owlbear link, kept apart from Export
@@ -255,6 +255,8 @@
         panelChoices: PANEL_CHOICES,
         cardMenu: null,        // a card's right-click menu: { o, x, y } while it is open
         portraits: readPortraits(),   // { character id: data: URL }: the background portraits (Settings, Portrait)
+        fxOpen: '',            // the effect whose details show (Hit points panel)
+        fxAdd: null,           // the Add an effect window: { search, form (the custom form's fields, or null) } while it is open
         condPalette: null,     // the + palette of every condition (Hit points panel): its place on screen while open
         quickPick: false,      // the Strike | Stride | Step chip's list of Strikes, while open
         favPick: null,         // the favorite chip whose action count is being picked (a spell cast with 1 to 3)
@@ -554,7 +556,7 @@
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
       ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank, this.skillPick) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -748,13 +750,13 @@
       },
       states() { return this.character ? O.statesFor(this.character) : []; },
       conditionMods() { return this.tracker ? this.tracker.conditions : []; },
-      /** AC, saves and Perception with conditions and the raised shield. */
+      /** AC, saves and Perception with conditions, effects and the raised shield. */
       defenses() {
         if (!this.character) return null;
-        const s = this.character.sheet, conds = this.conditionMods;
+        const s = this.character.sheet, who = O.whoOf(this.character, this.tracker);
         const adj = (base, target, extra) => {
-          const res = R.resolveModifiers(R.conditionModifiers(conds, target).concat(extra || []));
-          return { value: base + res.total, delta: res.total, mods: res.modifiers.filter((m) => m.applied).map((m) => m.label + ' ' + (m.value > 0 ? '+' : '') + m.value).join(', ') };
+          const res = O.statWith(base, target, who, extra);
+          return { value: res.value, delta: res.delta, mods: O.modLine(res.mods), list: res.mods };
         };
         const sh = this.loadoutNow && this.loadoutNow.shield;
         const shield = this.tracker && this.tracker.states.shieldRaised && sh ? [{ label: sh.name + ' raised', type: 'circumstance', value: sh.ac }] : [];
@@ -766,6 +768,24 @@
           perception: adj(s.perception.mod, R.perceptionTarget())
         };
       },
+      /** The switches (Guidance, "against fear") that fit AC, a save or Perception, beside them. */
+      statOffers() {
+        if (!this.character || !this.tracker) return [];
+        const who = O.whoOf(this.character, this.tracker), seen = new Set();
+        return [].concat(...[R.acTarget(), R.saveTarget('fortitude'), R.saveTarget('reflex'), R.saveTarget('will'), R.perceptionTarget()].map((t) => O.offersFor(t, who)))
+          .filter((f) => !seen.has(f.id) && seen.add(f.id));
+      },
+      /** The effects on you, each with what counts and why not (O.effectReport), for the Hit points panel. */
+      fxReport() { return O.effectReport(this.character, this.tracker); },
+      /** The Add an effect window's list, by kind, narrowed by its search. */
+      fxList() {
+        const q = String((this.fxAdd && this.fxAdd.search) || '').trim().toLowerCase();
+        return ['spell', 'action', 'item'].map((kind) => ({ kind, label: EF.KIND_LABEL[kind], entries: EF.LIST.filter((x) => x.kind === kind
+          && (!q || [x.name].concat(x.also || [], x.versions.map((v) => v.mods.map(EF.modText).join(' '))).join(' ').toLowerCase().includes(q))) })).filter((g) => g.entries.length);
+      },
+      fxLasts() { return EF.LASTS; },
+      /** The character with its class DC as conditions and effects leave it: for what is rolled against it. */
+      characterNow() { const d = O.classDc(this.character, this.tracker); return d && d.delta ? Object.assign({}, this.character, { classDc: d.value }) : this.character; },
       hpMax() {
         if (!this.character) return 0;
         return Math.max(1, this.character.sheet.hp - R.drainedHpLoss(this.conditionMods, this.character.level));
@@ -859,7 +879,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.restoreOffer = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
+        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -932,9 +952,9 @@
         const sv = o.spell && o.spell.save;
         if (!sv || !sv.statistic) return null;
         const stat = String(sv.statistic).toLowerCase();
-        const dc = Number.isFinite(o.spell.dc) ? ' DC ' + o.spell.dc : '';
+        const now = O.spellDc(o, this.character, this.shown), dc = now ? ' DC ' + now.value : '', why = now && now.delta ? '\nDC ' + o.spell.dc + ' on your sheet: ' + O.modLine(now.mods) : '';
         return { stat, text: this.cap(stat) + dc + (sv.basic ? ' · basic' : ''),
-          tip: 'The target rolls a ' + (sv.basic ? 'basic ' : '') + this.cap(stat) + ' save' + (dc ? ' against' + dc : '') + (sv.basic ? ': full damage on a failure, half on a success, double on a critical failure, none on a critical success.' : '.') };
+          tip: 'The target rolls a ' + (sv.basic ? 'basic ' : '') + this.cap(stat) + ' save' + (dc ? ' against' + dc : '') + (sv.basic ? ': full damage on a failure, half on a success, double on a critical failure, none on a critical success.' : '.') + why, tone: now ? Math.sign(now.delta) : 0 };
       },
       /** Harm or Heal: whether its card heals or harms: its This turn step's own pick, else the card's. */
       vitalMode(o, step) { return (step && step.mode) || this.spellMode[o.id] || O.vitalKind(o); },
@@ -961,6 +981,7 @@
         let d = o.spell && Array.isArray(o.spell.damage) ? o.spell.damage : [];
         if (at && o.spell.base && at !== Number(o.spell.rank)) d = SP.damageAt(o.spell.base, at);    // heightened in a higher slot
         if (O.vitalKind(o) && this.vitalMode(o, step) === 'heal') return d.map((x) => Dice.merge(x.formula)).join(' + ') + ' healing';
+        if (o.spell) d = O.damageWith(d, O.damageStat(o), O.whoOf(this.character, this.shown)).damage;
         return d.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
       },
       /** "Rank 1 slots 2/3", "Focus Points 0/1", "Once a day: cast" for a spell card. */
@@ -978,7 +999,7 @@
       },
       /** The skills a card can roll with, best first, for its picker (Aid: every trained skill). */
       skillChoices(o) { return O.skillChoices(o, this.character); },
-      skillBonusOf(skill) { const b = C.skillBonus(this.character, skill); return Number.isFinite(b) ? b : 0; },
+      skillBonusOf(skill) { const b = C.skillBonus(this.character, skill); return O.statWith(Number.isFinite(b) ? b : 0, R.skillTarget(skill), O.whoOf(this.character, this.shown)).value; },
       setSkillPick(o, skill) { this.skillPick = Object.assign({}, this.skillPick, { [o.id]: skill }); },
       /** A healing check (Treat Wounds, Battle Medicine) as it stands: O.healingCheck with the bonus now, and the tier
        * rolled for (the DC picked on the card, else the one that heals the most on average). null for other cards. */
@@ -1645,7 +1666,7 @@
         this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
         av.strikes.forEach((s, k) => {
           const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
-          Object.assign(e, { damage: s.damage, attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
+          Object.assign(e, { damage: s.damage, damageWhy: O.modLine(s.damageMods), attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
           if (e.degree) this.attackResult(e, s.weapon, e.degree);
           tr = O.afterStrike(tr, ch, s.weapon, this.loadoutNow, e.degree ? ['success', 'criticalSuccess'].includes(e.degree) : null);
         });
@@ -1677,15 +1698,15 @@
         let roll = null;
         if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
         const castRank = this.castRank[o.id];
-        let tr = O.use(this.tracker, o, actions, { character: this.character, castRank });
+        let tr = O.use(this.tracker, o, actions, { character: this.character, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed });
         if (o.strike) {
           // The damage as it was for this attack goes with the log entry, so Damage there still has a Finisher's dice after
           // the switch goes off. Extras that last until a hit go only when the DC says it hit.
-          if (roll) Object.assign(roll, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true });
+          if (roll) Object.assign(roll, { damage: this.strikeViewsNow[o.id].damage, damageWhy: O.modLine(this.strikeViewsNow[o.id].mods || []), strikeName: o.name, attack: true });
           tr = O.afterStrike(tr, this.character, o, this.loadoutNow, roll && roll.degree ? ['success', 'criticalSuccess'].includes(roll.degree) : null);
         }
         // A spell attack: the damage at the rank it was cast, for the log's buttons.
-        if (roll && O.isSpellAttack(o)) Object.assign(roll, { spellId: o.id, damage: O.spellEntries(o, castRank), attack: true });
+        if (roll && O.isSpellAttack(o)) Object.assign(roll, Object.assign({ spellId: o.id, attack: true }, this.spellDamageNow(o, castRank)));
         if (roll && roll.attack && roll.degree) this.attackResult(roll, o, roll.degree);
         if (roll && opts && opts.planKey) roll.planKey = opts.planKey;   // its This turn step shows the result once done
         // A skill action: what the result does, and on the player what it does to them.
@@ -1708,18 +1729,89 @@
             if (vital.both) e.alsoHeals = this.cap(vital.heals) + ' creatures in the ' + vital.where + ' regain the amount rolled, with no save.';
             else if (vital.heal) e.outcome = { label: 'Healing', cls: 'success', text: 'One willing creature (' + vital.heals + '), ' + (vital.where === 'touch' ? 'by touch' : 'within ' + vital.where) + ', regains ' + vital.heal + ' HP.', applied: [], heal: { formula: vital.heal } };
           }
-          const save = vital && vital.heal && !vital.both ? null : O.saveResults(o);
+          const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(o));
           if (save) {
-            const damage = O.spellEntries(o, castRank);
-            Object.assign(e, { spellId: o.id, save, damage, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
+            // (Harm and Heal in an area: the one roll heals as well, so a damage bonus stays out of it)
+            const { damage, damageWhy } = vital && vital.both ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
+            Object.assign(e, { spellId: o.id, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
             // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
             if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
           }
+          // An effect the card gives: a button on its log entry puts it on you.
+          const fx = O.cardEffect(o, this.character, castRank);
+          if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
+            : { key: fx.entry.key, at: fx.at, text: 'Put on me: ' + fx.entry.versions[fx.at].mods.map(EF.modText).join('; ') };
         } else if (spent) roll.sub += spent;
+      },
+      /** A spell's damage at the rank cast with what conditions and effects add, and what those are. */
+      spellDamageNow(o, castRank) {
+        const r = O.damageWith(O.spellEntries(o, castRank), O.damageStat(o), O.whoOf(this.character, this.tracker));
+        return { damage: r.damage, damageWhy: O.modLine(r.mods) };
+      },
+      /** The card with its spell DC as it is now. */
+      withDcNow(o) { const d = O.spellDc(o, this.character, this.tracker); return d && d.delta ? Object.assign({}, o, { spell: Object.assign({}, o.spell, { dc: d.value }) }) : o; },
+      /** What changes a card's roll (or its first Strike's), in words for its button's tooltip: '' when nothing does. */
+      whyRoll(c) {
+        const av = this.actView(c), r = c.view.roll || (av && av.strikes[0]), line = r ? O.modLine(r.mods) : '';
+        return line ? '\n' + this.signed(r.bonus) + ': ' + line : '';
+      },
+      /** 1 when conditions and effects raise a card's roll, -1 when they lower it (the multiple attack penalty aside). */
+      rollTone(c) {
+        const av = this.actView(c), r = c.view.roll || (av && av.strikes[0]);
+        return r ? Math.sign(r.mods.reduce((n, m) => n + (m.applied && !/^Multiple attack/i.test(m.label) ? m.value : 0), 0)) : 0;
+      },
+      damageWhy(o, view) { const v = o.strike && this.svOf(o, view); return v ? O.modLine(v.mods || []) : ''; },
+
+      /* ---------- Effects ---------- */
+      fxLeft(e, short) { return EF.leftText(e, short); },
+      modText(m) { return EF.modText(m); },
+      fxStateText(s) { return { on: 'Counts', part: 'Counts in part', off: 'Doesn\'t count', switch: 'Switched off' }[s]; },
+      offerText(f) { return this.signed(f.value) + ' ' + f.label + (f.when ? ' (' + f.when + ')' : ''); },
+      offerTip(f) {
+        return (f.on ? 'On: ' : 'Off: ') + this.signed(f.value) + ' ' + f.type + (f.when ? ', ' + f.when : '') + '. ' + (f.once ? 'Switch it on to use it on your next roll it fits; that roll uses it up.' : 'Switch it on when it applies; it goes off after the roll, and the effect stays.')
+          + (f.on && !f.gain ? ' It changes nothing here (something else gives as much), so this roll won\'t use it up.' : '');
+      },
+      toggleFx(id) { this.setTracker(O.toggleEffect(this.tracker, id)); },
+      removeFx(e) { this.setTracker(O.removeEffect(this.tracker, e.id)); this.fxOpen = ''; this.flash(e.label + ' removed. Undo brings it back.'); },
+      openFxAdd(form) {
+        this.fxAdd = { search: '', form: form ? Object.assign(this.blankFx(), form) : null };
+        this.$nextTick(() => { const el = document.querySelector(form ? '.fx-box .fx-name' : '.fx-box .fx-search'); if (el) el.focus(); });
+      },
+      blankFx() { return { label: '', source: '', mods: [this.blankMod()], unit: 'm', count: 1, once: false, error: '' }; },
+      blankMod() { return { type: 'status', value: 1, targets: [], when: '' }; },
+      /** Puts a listed effect on: at is its version (rank or grade). */
+      addListedFx(entry, at, source) { this.putFx(EF.fromList(entry, at, { source, inTurn: O.isMyTurn(this.tracker) })); },
+      putFx(effect) {
+        const had = (this.tracker.effects || []).some((e) => (effect.key ? e.key === effect.key : e.label === effect.label));
+        this.setTracker(O.addEffect(this.tracker, effect));
+        this.fxAdd = null;
+        this.flash(effect.label + (had ? ' started over.' : ' is on you, ' + EF.leftText(effect) + '.'));
+      },
+      addCustomFx() {
+        const f = this.fxAdd.form, counted = EF.LASTS.find((x) => x.key === f.unit && x.count);
+        const count = Math.trunc(Number(f.count));
+        if (counted && !(count >= 1)) { f.error = 'Give the duration a number of 1 or more.'; return; }
+        const made = EF.make(Object.assign({}, f, { lasts: counted ? count + f.unit : f.unit }), { inTurn: O.isMyTurn(this.tracker) });
+        if (made.error) { f.error = made.error; return; }
+        this.putFx(made.effect);
+      },
+      toggleFxTarget(m, t) { m.targets = m.targets.includes(t) ? m.targets.filter((x) => x !== t) : m.targets.concat(t); },
+      targetWord(t) { const w = EF.targetWord(t); return w.charAt(0).toUpperCase() + w.slice(1); },
+      /** The log's Put on me: a listed effect straight on; one read from the card's text opens the form, filled in. */
+      putFromLog(e) {
+        const x = e.effect;
+        if (x.key) { const entry = EF.LIST.find((y) => y.key === x.key); this.addListedFx(entry, x.at, 'Your ' + (entry.kind === 'spell' ? 'spell' : 'action')); x.done = true; return; }
+        const m = /^(\d+)([rmh])$/.exec(x.form.lasts), f = JSON.parse(JSON.stringify(x.form));
+        this.openFxAdd({ label: f.label, source: f.source, mods: f.mods.map((y) => Object.assign(this.blankMod(), y)), unit: m ? m[2] : f.lasts, count: m ? Number(m[1]) : 1 });
+      },
+      /** After a roll outside use(): the switched-on effects it took go. */
+      spendFx(targets) {
+        const tr = O.spendEffects(this.tracker, targets, this.character);
+        if (tr !== this.tracker) this.setTracker(tr);
       },
       /** An attack's result on its log entry: from the DC, or picked when the GM says how it went. */
       attackResult(e, o, degree) {
-        const out = O.attackOutcome(o, degree, this.character);
+        const out = O.attackOutcome(o, degree, this.characterNow);
         const act = e.activityId && this.optionOf(e.activityId);
         e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), hit: out.hit, crit: out.crit, spec: out.spec || null,
           activity: act ? O.activityOutcome(act, degree, this.character) : [] };
@@ -1748,7 +1840,7 @@
         const entries = e.damage, dd = crit && this.critDice(e.offTurnOk);
         return this.rollWith(e.title + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), (rng) => O.rollSpellDamage(entries, crit, Dice, rng, dd), undefined, { ok: e.offTurnOk, src: e }).then((r) => {
           e.dealt = r.total;
-          this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType, src: e.id });
+          this.addLog({ title: e.title + (crit ? ' critical damage' : ' damage'), sub: this.piecesText(r) + (e.damageWhy ? ' (' + e.damageWhy + ')' : '') + (r.dicePlus ? ' · Dice+' : ''), total: r.total, damage: true, parts: r.byType, src: e.id });
         });
       },
       /** A save spell's damage, rolled once: each of the target's results then shows what it takes. With Dice+, the
@@ -1757,7 +1849,7 @@
         const entries = e.damage, sv = e.save;
         const label = e.title + ' · ' + (sv.dc ? 'DC ' + sv.dc + ' ' : '') + this.cap(sv.statistic) + (sv.basic ? ' (basic)' : '');
         return this.rollWith(label, (rng) => O.rollSpellDamage(entries, false, Dice, rng), undefined, { ok: e.offTurnOk, src: e }).then((r) => {
-          e.rolled = { total: r.total, text: this.piecesText(r) + (r.dicePlus ? ' · Dice+' : ''), persistent: r.persistent, byType: r.byType };
+          e.rolled = { total: r.total, text: this.piecesText(r) + (e.damageWhy ? ' (' + e.damageWhy + ')' : '') + (r.dicePlus ? ' · Dice+' : ''), persistent: r.persistent, byType: r.byType };
           e.save.results.forEach((res) => { res.after = O.damageAfterSave(r, res, e.save.onSuccess); });
         });
       },
@@ -1787,8 +1879,9 @@
       },
       rollOnlyNow(card, view, pre) {
         const e = this.rollCheck(card.o.name, view, card.o, true, null, false, pre);
-        if (card.o.strike) Object.assign(e, { damage: this.svOf(card.o, card.view).damage, attack: true });
-        if (O.isSpellAttack(card.o)) Object.assign(e, { spellId: card.o.id, damage: O.spellEntries(card.o, this.castRank[card.o.id]), attack: true });
+        if (card.o.strike) Object.assign(e, { damage: this.svOf(card.o, card.view).damage, damageWhy: this.damageWhy(card.o, card.view), attack: true });
+        if (O.isSpellAttack(card.o)) Object.assign(e, { spellId: card.o.id, attack: true }, this.spellDamageNow(card.o, this.castRank[card.o.id]));
+        this.spendFx(O.rollTargets(card.o, this.ctxNow));     // nothing is spent but a one-use bonus it took
         if (e.attack) { e.rollOnly = true; if (e.degree) this.attackResult(e, card.o, e.degree); }
         const act = O.skillAction(card.o);
         // Roll only: the outcome is told, but nothing is put on the player.
@@ -1928,7 +2021,13 @@
         this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (this.notes.length ? ' · ' + this.notes.join(' ') : ''), divider: true });
         this.recoveryCheck();
       },
-      endEncounter() { this.notes = []; this.setTracker(Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: 0 })); this.addLog({ title: 'Encounter over', divider: true }); },
+      endEncounter() {
+        this.notes = [];
+        const before = this.tracker.effects || [], tr = Object.assign(O.endEncounter(this.tracker, this.character), { turnRound: 0 });
+        const over = before.filter((e) => !tr.effects.some((x) => x.id === e.id)).map((e) => e.label);
+        this.setTracker(tr);
+        this.addLog({ title: 'Encounter over', sub: over.length ? over.join(', ') + ' ended' + (tr.effects.length ? '; ' + tr.effects.map((e) => e.label).join(', ') + ' stayed' : '') : undefined, divider: true });
+      },
       newDay() {
         const tr = O.newDay(this.tracker);
         // A night's rest and full HP: up from 0 if you were down, and wounded ends.
@@ -1961,9 +2060,10 @@
       rollOffTurnNow(s, readied, pre) {
         const o = s.o;
         const e = this.rollCheck(o.name + (readied ? ' (readied Strike)' : ' (reaction)'), s.roll, o, false, null, false, pre);
-        Object.assign(e, { damage: this.strikeViewsNow[o.id].damage, strikeName: o.name, attack: true, offTurnOk: true });
+        Object.assign(e, { damage: this.strikeViewsNow[o.id].damage, damageWhy: O.modLine(this.strikeViewsNow[o.id].mods || []), strikeName: o.name, attack: true, offTurnOk: true });
         if (e.degree) this.attackResult(e, o, e.degree);
-        const tr = JSON.parse(JSON.stringify(this.tracker));
+        let tr = JSON.parse(JSON.stringify(this.tracker));
+        tr = O.spendEffects(tr, O.rollTargets(o, this.ctxNow), this.character);
         tr.turn.reactionUsed = true;
         if (readied) delete tr.readied;
         this.setTracker(tr);
@@ -2324,9 +2424,10 @@
       /* pre: the d20s already rolled, { dice: [d20] or [d20, d20], dicePlus } (withD20s); without it they are rolled here. */
       /** A save or Perception from the header: with Dice+ when it's on, as every other check. */
       rollStat(s) {
-        const title = this.cap(s) + (s === 'perception' ? '' : ' save'), bonus = this.defenses[s].value;
+        const title = this.cap(s) + (s === 'perception' ? '' : ' save'), bonus = this.defenses[s].value, mods = this.defenses[s].list;
         this.withD20s([{ label: title, bonus }], (pre) => {
-          const e = this.rollCheck(title, { bonus, mods: [], skill: null }, null, false, null, false, pre && pre[0]);
+          const e = this.rollCheck(title, { bonus, mods, skill: null }, null, false, null, false, pre && pre[0]);
+          this.spendFx([s === 'perception' ? R.perceptionTarget() : R.saveTarget(s)]);
           if (s !== 'perception') { e.saveStat = s; this.applySaveUps(e); }
         }, { ok: true, hl: true });
       },
@@ -2499,7 +2600,7 @@
       /* A critical hit's specialization effect, put on the target from its log entry: the one it was rolled against, else
        * the picked one. A button, not done by itself: what gives the effect may only cover some weapons. */
       specTarget(e) { return this.targets.find((t) => t.id === e.targetId) || this.target || null; },
-      specEffect(e) { return e.outcome && e.outcome.spec && !e.rollOnly ? O.critSpecEffect(e.outcome.spec.group, this.character) : null; },
+      specEffect(e) { return e.outcome && e.outcome.spec && !e.rollOnly ? O.critSpecEffect(e.outcome.spec.group, this.characterNow) : null; },
       /** The target's Fortitude against your class DC; a failure puts the effect on. */
       rollSpecSave(e) {
         const t = this.specTarget(e), fx = this.specEffect(e), sv = t && fx && O.targetSave(t, fx.save);
@@ -2512,7 +2613,7 @@
       applySpec(e, saveDegree, roll) {
         const t = this.specTarget(e);
         if (!t) return;
-        const r = O.applyCritSpec(this.tracker, t.id, e.outcome.spec.group, this.character, saveDegree);
+        const r = O.applyCritSpec(this.tracker, t.id, e.outcome.spec.group, this.characterNow, saveDegree);
         if (r.tracker !== this.tracker) this.setTracker(r.tracker);
         e.specDone = (roll ? roll + '. ' : '') + (r.resisted ? 'Nothing happens.' : r.applied.length ? 'On ' + t.name + ' now: ' + r.applied.join(', ') : t.name + ' already has it.');
       },
@@ -2526,15 +2627,14 @@
       /* src: the attack's log entry: the damage is kept on it (dealt; a second roll replaces it), for its This turn step
        * and the turn's total. */
       rollStrikeDamage(o, crit, entries, ok, src) {
-        const target = R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType });
-        const res = R.resolveModifiers(R.conditionModifiers(this.conditionMods, target));
-        const list = entries || this.strikeViews[o.id].damage;
+        const list = entries || this.strikeViews[o.id].damage;          // conditions and effects are in it (O.strikeView)
+        const why = src ? src.damageWhy : this.damageWhy(o);
         const dd = crit && this.critDice(ok);
-        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: res.total }, crit, traits: o.traits, rng, dice: Dice, doubleDice: dd });
+        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: 0 }, crit, traits: o.traits, rng, dice: Dice, doubleDice: dd });
         return this.rollWith(o.name + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), run, undefined, { ok, src }).then((out) => {
           const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'));
           if (src) src.dealt = out.total;
-          this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (res.total ? ' (conditions ' + this.signed(res.total) + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
+          this.addLog({ title: o.name + (crit ? ' critical damage' : ' damage'), sub: parts.join(' + ') + (why ? ' (' + why + ')' : '') + (out.dicePlus ? ' · Dice+' : ''), total: out.total, damage: true, parts: out.byType, src: src ? src.id : null });
         });
       },
       /* A roll that may go to Dice+: run(rng) rolls it with no side effects. With Dice+ on, a dry run finds the dice it

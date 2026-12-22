@@ -1188,3 +1188,46 @@ header.top { z-index: 30; }
 .oops-note:empty { display: none; }
 .oops summary { cursor: pointer; color: var(--bone-faint); font-size: 12px; }
 .oops pre { margin: 6px 0 0; padding: 8px; white-space: pre-wrap; word-break: break-word; font-size: 11px; background: var(--surface); border-radius: 6px; user-select: all; }
+
+/* ---------- Effects ----------
+ * Chips under the conditions; green text is a number raised by an effect or condition, red one lowered. */
+.fx-chips .no-conds { font-size: 12px; }
+.cchip.fx { max-width: 100%; text-align: left; }
+.cchip.fx small { flex: 0 0 auto; white-space: nowrap; color: inherit; opacity: .75; font-size: 11px; margin-left: 2px; }
+.cchip.fx-on { border-color: var(--verdigris); background: color-mix(in srgb, var(--verdigris) 20%, transparent); color: var(--bone); }
+.cchip.fx-part { border-color: var(--verdigris); color: var(--bone); }
+.cchip.fx-switch { border-style: dashed; }
+.cchip.fx-off { border-style: dashed; color: var(--bone-faint); }
+.cchip.fx.armed { border-style: solid; border-color: var(--gold); color: var(--gold); }
+.cchip.fx.open { outline: 1px solid var(--bone-faint); outline-offset: 1px; }
+.fx-detail { margin-top: 6px; padding: 7px 9px; border: 1px solid var(--surface-line); border-radius: 6px; font-size: 12.5px; }
+.fx-detail ul { margin: 4px 0; padding: 0; list-style: none; }
+.fx-detail li { padding: 2px 0; }
+.fx-detail li.fx-off, .fx-detail li.fx-switch { color: var(--bone-faint); }
+.fx-detail p { margin: 4px 0; }
+.fx-why { font-size: 12px; color: var(--bone-faint); }
+.fx-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fx-up { color: var(--verdigris); }
+.fx-down { color: var(--garnet); }
+.fx-changed { text-decoration: underline dotted var(--verdigris); text-underline-offset: 3px; }
+.stat-offer { align-self: center; }
+.fx-box { width: min(620px, 94vw); max-height: 88vh; }
+.fx-head { display: flex; align-items: center; gap: 8px; }
+.fx-head h3 { flex: 1; }
+.fx-list { overflow-y: auto; min-height: 0; }
+.fx-list h4 { margin: 10px 0 2px; }
+.fx-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--surface-line); }
+.fx-row .quiet { font-size: 12px; }
+.fx-vers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; max-width: 48%; }
+.fx-form { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; min-height: 0; }
+.fx-form > label:not(.fx-once), .fx-form fieldset > label { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; }
+.fx-form fieldset { margin: 0; padding: 6px 10px 10px; border: 1px solid var(--surface-line); border-radius: 6px; min-width: 0; }
+.fx-form > .mini-btn { align-self: flex-start; }
+.fx-form p { margin: 0; }
+.fx-line { display: flex; align-items: center; gap: 8px; }
+.fx-line input[type=number] { width: 70px; }
+.fx-line select { min-width: 0; flex: 0 1 auto; }
+.fx-form .extras { margin: 8px 0; }
+.fx-skill { font-size: 11.5px; padding: 2px 6px; }
+.fx-once { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 560px) { .fx-row { align-items: flex-start; flex-direction: column; gap: 4px; } .fx-vers { max-width: none; justify-content: flex-start; } }

@@ -559,12 +559,87 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), classChoices, petNames: conv.pets || [], built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, petNames: conv.pets || [], built: BUILD
     };
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 10;
+  const BUILD = 11;
+
+  /* ---------- Item bonuses already in the sheet's numbers ----------
+   * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
+   * doesn't add to those, so the app has to know how much of each number is one. A JSON says. A PDF prints only totals:
+   * what is left after the level and the ability modifier is the proficiency (2, 4, 6 or 8) and the item bonus. An odd
+   * remainder is certain at most levels; an even one can be read two ways once +2 items are about, and then what the
+   * sheet names (armour runes, gear, automatic bonus progression) decides. */
+  const RANK_FROM = { skill: { 2: 1, 4: 2, 6: 7, 8: 15 }, other: { 2: 1, 4: 1, 6: 5, 8: 13 } };   // the lowest level each proficiency can come at
+  const ITEM_FROM = { skill: [0, 1, 8, 15], save: [0, 5, 11, 17], perception: [0, 1, 8, 15], attack: [0, 1, 8, 14] };   // and each item bonus (a few levels early: gear above the character's level turns up)
+  /** The item bonus in a remainder: { value, sure }. hint: what the sheet's gear names for it. */
+  function itemBonusIn(left, level, kind, hint) {
+    const from = RANK_FROM[kind === 'skill' ? 'skill' : 'other'], said = Number(hint) || 0;
+    const fits = ITEM_FROM[kind].map((lv, n) => ({ n, lv })).filter((x) => level >= x.lv && from[left - x.n] <= level).map((x) => x.n);
+    if (!fits.length) return { value: 0, sure: false };
+    const value = fits.slice().sort((a, b) => Math.abs(a - said) - Math.abs(b - said) || a - b)[0];
+    return { value, sure: fits.length === 1 || (said > 0 && fits.includes(said)) };
+  }
+  const RESILIENT = { greater: 2, major: 3 };
+  /** { ac, fortitude, reflex, will, perception, skills: { skill: n }, strikes: { strike id: n }, unsure: ['ac', 'athletics'...] } */
+  function itemBonusesOf(build, sheet, level, gear) {
+    const out = { ac: 0, fortitude: 0, reflex: 0, will: 0, perception: 0, skills: {}, strikes: {}, unsure: [] };
+    const saves = sheet.saves || {}, mods = sheet.abilityMods || {};
+    const strikePot = (st) => {
+      const own = (build.weapons || []).find((w) => w && (key(w.name) === key(st.name) || key(w.display) === key(st.name)));
+      return own ? Number(own.pot) || 0 : Number((/^\+(\d)\b/.exec(String(st.name || '')) || [])[1]) || 0;
+    };
+    if (build.proficiencies && typeof build.proficiencies === 'object') {
+      const given = (name) => PB.itemBonus(build.mods, name);
+      out.ac = Math.max(0, Number((build.acTotal || {}).acItemBonus) || 0);
+      for (const k of ['fortitude', 'reflex', 'will', 'perception']) out[k] = given(k);
+      for (const s of SKILLS) if (Number.isFinite((sheet.skills || {})[s])) out.skills[s] = given(s);
+      for (const st of sheet.strikes || []) out.strikes[st.id] = strikePot(st);
+      return out;
+    }
+    const desc = String(sheet.description || '').split(/\s+Notes?:/)[0];
+    const items = splitTop((/^Items:\s*(.*?)\.?\s*$/m.exec(desc) || ['', ''])[1]);
+    // Armour: what it adds is its own bonus and its potency rune, and a resilient rune is in every save.
+    // Pathbuilder leaves "Armor" off ("+1 Studded Leather").
+    const armour = (n) => [gearRecord(gear, n), gearRecord(gear, n.replace(/\s*\([^)]*\)/g, '') + ' Armor')].find((r) => r && r.kind === 'armor') || null;
+    const worn = items.map((n) => ({ n, rec: armour(n) })).find((x) => x.rec);
+    if (worn) out.ac = (Number(worn.rec.ac) || 0) + (Number((/^\+(\d)\b/.exec(worn.n) || [])[1]) || 0);
+    if (Number.isFinite(sheet.ac) && Number.isFinite(mods.dex)) {
+      const cap = worn && Number.isFinite(worn.rec.dexCap) ? worn.rec.dexCap : Infinity;
+      if (![2, 4, 6, 8].includes(sheet.ac - 10 - level - Math.min(mods.dex, cap) - out.ac)) out.unsure.push('ac');
+    }
+    const rune = worn && /\bresilient\b(?:\s*\((greater|major)\))?/i.exec(worn.n);
+    const read = (name, total, ability, kind, hint) => {
+      if (!Number.isFinite(total) || !Number.isFinite(mods[ability])) return 0;
+      const left = total - level - mods[ability];
+      if (left < 2) return 0;                                   // untrained: no proficiency, and no level in it either
+      const got = itemBonusIn(left, level, kind, hint);
+      if (!got.sure) out.unsure.push(name);
+      return got.value;
+    };
+    // Gear that says "+2 item bonus to Stealth checks", and automatic bonus progression's "1st ABP Skill +1 (Stealth)" (those add up).
+    const texts = items.map((n) => { const r = gearRecord(gear, n); return r && r.kind !== 'consumable' ? String(r.text || '') : ''; });
+    const named = (stat) => {
+      let best = 0, abp = 0;
+      for (const t of texts) for (const m of t.matchAll(new RegExp('\\+(\\d) item bonus to [^.]*?\\b' + stat + '\\b', 'gi'))) best = Math.max(best, Number(m[1]));
+      for (const m of desc.matchAll(new RegExp('\\bABP Skill \\+(\\d) \\(' + stat + '\\)', 'gi'))) abp += Number(m[1]);
+      return Math.max(best, abp);
+    };
+    const saveHint = rune ? RESILIENT[String(rune[1] || '').toLowerCase()] || 1 : 0;
+    for (const [k, ab] of [['fortitude', 'con'], ['reflex', 'dex'], ['will', 'wis']]) out[k] = read(k, saves[k], ab, 'save', saveHint);
+    out.perception = read('perception', (sheet.perception || {}).mod, 'wis', 'perception', named('Perception'));
+    for (const [s, total] of Object.entries(sheet.skills || {})) out.skills[s] = read(s, total, SKILL_ABILITY[s] || 'int', 'skill', named(s));
+    // A potency rune is in the weapon's name; without one there, an odd remainder still gives it away (a double-barrelled
+    // weapon prints without its runes).
+    for (const st of sheet.strikes || []) {
+      const dex = st.attackType === 'ranged' || (st.traits || []).some((t) => key(t) === 'finesse') ? Math.max(mods.dex, st.attackType === 'ranged' ? -9 : mods.str) : mods.str;
+      const left = st.bonus - level - dex;
+      out.strikes[st.id] = strikePot(st) || (left >= 3 && left <= 9 && left % 2 ? 1 : 0);
+    }
+    return out;
+  }
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };
@@ -717,5 +792,5 @@
     return best;
   }
 
-  return { BUILD, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

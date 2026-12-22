@@ -15,12 +15,12 @@
   /**
    * mods: [{ label, type, value }]
    * Returns { total, modifiers: [{label, type, value, applied, reason}] }
-   * "applied: false" entries are the ones lost to the stacking rule.
+   * "applied: false" entries are the ones lost to the stacking rule. fx: which effect a modifier came from (effects.js), kept.
    */
   function resolveModifiers(mods) {
     const list = (mods || [])
       .filter((m) => m && Number.isFinite(m.value) && m.value !== 0)
-      .map((m) => ({
+      .map((m) => Object.assign(m.fx ? { fx: m.fx } : {}, {
         label: m.label,
         type: MODIFIER_TYPES.includes(m.type) ? m.type : 'untyped',
         value: m.value,
@@ -73,7 +73,7 @@
 
   /* ---------- Targets and abilities ----------
    * A "target" describes what is being rolled so conditions and effects know whether they apply:
-   *   { kind: 'ac'|'save'|'perception'|'skill'|'strike'|'spellAttack'|'spellDC'|'damage',
+   *   { kind: 'ac'|'save'|'perception'|'skill'|'strike'|'spellAttack'|'spellDC'|'classDC'|'damage',
    *     key: 'fortitude'|'athletics'|..., ability: 'str'|'dex'|'con'|'int'|'wis'|'cha'|'mental' }
    */
   const SKILL_ABILITY = {
@@ -94,7 +94,8 @@
     if (strike.spellAttack) return { kind: 'strike', key: strike.id, ability: 'mental' };          // a thrall's: made with a spell attack modifier
     const ranged = strike.attackType === 'ranged';
     const finesse = (strike.traits || []).includes('finesse');
-    return { kind: 'strike', key: strike.id, ability: ranged || finesse ? 'dex' : 'str' };
+    const unarmed = (strike.traits || []).includes('unarmed');
+    return Object.assign({ kind: 'strike', key: strike.id, ability: ranged || finesse ? 'dex' : 'str' }, unarmed ? { unarmed } : null);
   }
   function damageTarget(strike) {
     // Only Strength-based (non-finesse melee) damage is affected by enfeebled.
@@ -104,10 +105,12 @@
   }
   function spellAttackTarget() { return { kind: 'spellAttack', key: 'spellAttack', ability: 'mental' }; }
   function spellDcTarget() { return { kind: 'spellDC', key: 'spellDC', ability: 'mental' }; }
+  /** ability: the class's key ability, so clumsy lowers a rogue's class DC. */
+  function classDcTarget(ability) { return { kind: 'classDC', key: 'classDC', ability: ability || null }; }
 
   const ATTACK_KINDS = ['strike', 'spellAttack'];
   // "Checks and DCs" for frightened/sickened: everything except damage rolls.
-  const CHECK_OR_DC_KINDS = ['ac', 'save', 'perception', 'skill', 'strike', 'spellAttack', 'spellDC'];
+  const CHECK_OR_DC_KINDS = ['ac', 'save', 'perception', 'skill', 'strike', 'spellAttack', 'spellDC', 'classDC'];
 
   function abilityMatches(conditionAbility, targetAbility) {
     if (!targetAbility) return false;
@@ -243,7 +246,9 @@
 
   /* ---------- Custom effects (spells, auras, story adjustments, future templates) ----------
    * effect = { id, label, type, value, targets: ['attack','ac','saves','fortitude','reflex','will',
-   *            'perception','skills','spell','damage','all'] }
+   *            'perception','skills','skill:<name>','spell','damage','all'] }
+   * The Bone Ledger's effects also use the narrower ones: 'strikes' (weapon and unarmed attacks, not spell attacks),
+   * 'unarmed', 'dexattack', 'lore', 'spelldc' and 'dcs' (spell and class DCs).
    */
   const EFFECT_TARGETS = {
     all: 'All checks and DCs',
@@ -256,7 +261,8 @@
     will: 'Will',
     perception: 'Perception',
     skills: 'All skills',
-    spell: 'Spell attack and DC'
+    spell: 'Spell attack and DC',
+    dcs: 'Spell and class DCs'
   };
 
   function effectApplies(effectTarget, t) {
@@ -269,6 +275,12 @@
       case 'fortitude': case 'reflex': case 'will': return t.kind === 'save' && t.key === effectTarget;
       case 'perception': return t.kind === 'perception';
       case 'skills': return t.kind === 'skill';
+      case 'lore': return t.kind === 'skill' && /\blore\b/.test(t.key);
+      case 'strikes': return t.kind === 'strike' && t.ability !== 'mental';
+      case 'unarmed': return t.kind === 'strike' && !!t.unarmed;
+      case 'dexattack': return t.kind === 'strike' && t.ability === 'dex';
+      case 'spelldc': return t.kind === 'spellDC';
+      case 'dcs': return t.kind === 'spellDC' || t.kind === 'classDC';
       default:
         if (String(effectTarget).indexOf('skill:') === 0) return t.kind === 'skill' && t.key === String(effectTarget).slice(6);
         return false;
@@ -608,9 +620,9 @@
   return {
     levelDc, recallKnowledge,
     MODIFIER_TYPES, resolveModifiers, degreeOfSuccess, DEGREE_LABELS,
-    skillTarget, saveTarget, acTarget, perceptionTarget, strikeTarget, damageTarget, spellAttackTarget, spellDcTarget,
+    SKILL_ABILITY, skillTarget, saveTarget, acTarget, perceptionTarget, strikeTarget, damageTarget, spellAttackTarget, spellDcTarget, classDcTarget,
     CONDITIONS, flatCheckFor, addCondition, dropBrought, conditionLabel, conditionModifiers, drainedHpLoss, condValue, dyingOnDown, deathAt, recoveryDc, afterRecovery,
-    EFFECT_TARGETS, effectModifiers, templateModifiers, levelModifiers, evaluate,
+    EFFECT_TARGETS, effectApplies, effectModifiers, templateModifiers, levelModifiers, evaluate,
     multipleAttackPenalty, rollCheck, rollDamage, critTraits, rollWeaponDamage,
     DAMAGE_TYPES, defenseMatches, immuneTo, immuneToCrits, doubledFormula, applyDefenses,
     creatureXp, xpFor, stanceXp, STANCE_XP_FACTOR, encounterBudgets, classifyEncounter

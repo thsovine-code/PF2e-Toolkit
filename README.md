@@ -330,7 +330,31 @@ Below HP are your conditions, as the GM Aid's bars show them:
 - **+** opens a palette of every condition, the common ones first. The ones you have are picked out in red, with
   their value. Click one to put it on or raise it, right-click (or long-press) to lower it. A click outside, Esc or a
   scroll closes it.
-- Each badge has a ⏱ for its timer (below).
+- Each badge has a ⏱ for its timer (above).
+
+**Effects.** Under the conditions are the effects on you: Bless, a mutagen's bonus, cover, or one of your own. Every
+number an effect touches changes: attacks, damage, AC, saves, skills, Perception, and your spell and class DCs. Hover
+over a number to see what is in it.
+- **+** opens the common ones, with a search by name or by what they help ("stealth"). Heroism has a button per rank, a
+  mutagen one per grade. **Make your own** opens a form: name, source, one or more bonuses or penalties with their type
+  and what they apply to, "only when" (against fear), and how long it lasts.
+- **Casting a spell** offers its effect in the log: **Put on me**. For a spell that isn't on the list but gives a typed
+  bonus, the button opens the form, filled in from its text as well as it can be: check it. Spells cast at enemies don't
+  offer theirs; add Bane or Malediction by hand when one is on you.
+- **Stacking:** only the highest bonus and the worst penalty of each type count, together with your conditions. A green
+  chip counts, an outlined one counts for some numbers, a dashed one doesn't. **Click** it to see why ("Heroism +2 status
+  counts instead"). Right-click (or long-press) removes it.
+- **One-use bonuses** (Guidance, Aid) count only when you say so: a **+1 Guidance** switch sits on every card it fits, and
+  beside your saves. Switch it on, and the next roll it helps uses it up. Leave it off, and it stays until its time runs
+  out. A bonus for some rolls only ("against fear") has the same switch, but stays afterwards.
+- **Time:** rounds and minutes count down as your turns start (a minute is 10 of them); outside a fight nothing counts
+  down. The same effect again starts its time over. **End encounter** ends what lasts under 10 minutes; Heroism, an elixir
+  or Mystic Armor stay, and so does anything set to last until you remove it. **New day** ends the rest.
+- **Item bonuses** only add what is above what your gear gives. The app works out that part at import: a JSON export says
+  it, a PDF's is worked out from its totals, runes and armor. Where a PDF can be read two ways (some skills from about
+  level 9), the effect's details say to check your sheet.
+- **Not counted yet:** Speed, resistances, temporary Hit Points, extra damage dice (Runic Weapon), Drakeheart Mutagen, the
+  Serene Mutagen's damage penalty, and your animal companion's numbers. The effect's details say what is left to you.
 
 **Finding cards.**
 - **Search** looks in names, traits and sources.
@@ -565,8 +589,8 @@ Each spell card says what it draws on:
   encounter's first turn always starts, even when its round number matches the last turn you had. Without a
   turn order, it starts the first time you use a card (not a reaction) after End turn. If you skip End turn, it is
   done for you when the next turn starts.
-- **End encounter:** per-minute uses come back; panache, rage and timed conditions end.
-- **New day:** every use comes back and HP goes to full.
+- **End encounter:** per-minute uses come back; panache, rage, timed conditions and effects under 10 minutes end.
+- **New day:** every use comes back, HP goes to full, and effects end (except those that last until you remove them).
 - **Undo** (Ctrl+Z) takes back the last change. A spent action pip can be clicked to give it back.
 
 **Rolling.**
@@ -714,7 +738,8 @@ To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run im
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
 - Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept.
-- Timers on effects that aren't conditions (a spell's bonus for 1 minute, Demoralize immunity for 10 minutes).
+- Effects, still to come: sharing them with the GM Aid, putting them on allies, and timers for immunities (Demoralize's
+  10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.
 - A single-file build for sharing with players who won't run a server.
 - Pointing the GM Aid at `shared/` instead of its own copies.

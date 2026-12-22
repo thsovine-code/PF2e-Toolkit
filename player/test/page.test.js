@@ -95,3 +95,14 @@ test('page: the header (and the Settings panel in it) stays above the bar in lay
   const bar = [...css.matchAll(/\n\.foot-bar\.top \{[^}]*z-index: (\d+)/g)].map((m) => Number(m[1]));
   assert.ok(z('header.top') > Math.max(...bar), 'header.top z-index ' + z('header.top') + ' vs the Top bar\'s ' + bar.join(', '));
 });
+
+test('page: effects have their section, their switches on every card style, the add window and the log\'s button', () => {
+  assert.match(html, /<script src="\.\.\/shared\/src\/effects\.js[^"]*"><\/script>\s*<script src="src\/character\.js/);
+  assert.match(html, /<div class="cchips fx-chips"/);
+  assert.equal((html.match(/v-if="c\.view\.offers && c\.view\.offers\.length"/g) || []).length, 3, 'full, line and row');
+  assert.match(html, /v-for="f in statOffers"/);
+  assert.match(html, /@click="putFromLog\(e\)"/);
+  // damage carries its conditions and effects already: nothing adds them again as it is rolled
+  assert.match(app, /evaluation: \{ modifierTotal: 0 \}/);
+  assert.doesNotMatch(app, /R\.conditionModifiers\(/);
+});

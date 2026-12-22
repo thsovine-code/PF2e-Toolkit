@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=07d6088b">
+<link rel="stylesheet" href="src/styles.css?v=6609daf9">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -183,6 +183,56 @@
 
   <p class="store-error" v-if="storeError">{{ storeError }}</p>
   <!-- A backup file from Import, while the browser already has characters: add its characters, or replace everything. -->
+  <!-- Add an effect: the common ones, by kind, with their ranks or grades; or your own -->
+  <div class="restore-veil" v-if="fxAdd" @click.self="fxAdd = null">
+    <div class="restore-box fx-box" role="dialog" aria-modal="true" aria-labelledby="fx-title">
+      <div class="fx-head"><h3 id="fx-title">{{ fxAdd.form ? 'Your own effect' : 'Add an effect' }}</h3>
+        <button class="btn small" v-if="!fxAdd.form" @click="openFxAdd({})">Make your own</button>
+        <button class="btn small" v-else @click="openFxAdd()">Common effects</button>
+        <button class="mini" @click="fxAdd = null" aria-label="Close" title="Close">&times;</button></div>
+      <template v-if="!fxAdd.form">
+        <input type="search" class="fx-search" v-model="fxAdd.search" placeholder="Search by name or what it helps: heroism, stealth, AC" aria-label="Search the common effects">
+        <div class="fx-list">
+          <template v-for="g in fxList" :key="g.kind">
+            <h4>{{ g.label }}</h4>
+            <div class="fx-row" v-for="x in g.entries" :key="x.key">
+              <div><b>{{ x.name }}</b><span class="quiet" v-if="x.also"> ({{ x.also.join(', ') }})</span>
+                <div class="quiet">{{ x.versions[x.start || 0].mods.map(modText).join('; ') }}</div></div>
+              <span class="fx-vers">
+                <button class="mini-btn" v-for="(v, i) in x.versions" :key="i" @click="addListedFx(x, i)" :title="v.mods.map(modText).join('; ')" :aria-label="'Add ' + x.name + ' ' + v.label">{{ v.label || 'Add' }}</button>
+              </span>
+            </div>
+          </template>
+          <p class="quiet" v-if="!fxList.length">None of the common ones match. <button class="mini-btn" @click="openFxAdd({ label: fxAdd.search })">Make your own</button></p>
+        </div>
+      </template>
+      <form v-else class="fx-form" @submit.prevent="addCustomFx()">
+        <label>Name <input type="text" class="fx-name" v-model="fxAdd.form.label" placeholder="Potion of the bear"></label>
+        <label>Source <input type="text" v-model="fxAdd.form.source" placeholder="Who or what gave it (optional)"></label>
+        <fieldset v-for="(m, i) in fxAdd.form.mods" :key="i">
+          <legend>{{ fxAdd.form.mods.length > 1 ? 'Modifier ' + (i + 1) : 'Bonus or penalty' }}</legend>
+          <div class="fx-line">
+            <input type="number" v-model.number="m.value" step="1" min="-20" max="20" aria-label="Value: negative for a penalty" title="Negative for a penalty">
+            <select v-model="m.type" aria-label="Type"><option value="status">status</option><option value="circumstance">circumstance</option><option value="item">item</option><option value="untyped">untyped</option></select>
+            <button type="button" class="mini" v-if="fxAdd.form.mods.length > 1" @click="fxAdd.form.mods.splice(i, 1)" :aria-label="'Remove modifier ' + (i + 1)">&times;</button>
+          </div>
+          <div class="extras">
+            <button type="button" v-for="t in ['attack', 'damage', 'ac', 'saves', 'fortitude', 'reflex', 'will', 'perception', 'skills', 'dcs']" :key="t" class="extra" :class="{ on: m.targets.includes(t) }" :aria-pressed="m.targets.includes(t)" @click="toggleFxTarget(m, t)">{{ targetWord(t) }}</button>
+            <button type="button" v-for="t in m.targets.filter((x) => x.startsWith('skill:'))" :key="t" class="extra on" @click="toggleFxTarget(m, t)" title="Click to take it off">{{ targetWord(t) }}</button>
+            <select class="fx-skill" value="" @change="$event.target.value && toggleFxTarget(m, 'skill:' + $event.target.value); $event.target.value = ''" aria-label="One skill"><option value="">One skill…</option><option v-for="s in Object.keys(character.sheet.skills)" :key="s" :value="s">{{ cap(s) }}</option></select>
+          </div>
+          <label>Only when <input type="text" v-model="m.when" placeholder="Always. Or: against fear"></label>
+        </fieldset>
+        <button type="button" class="mini-btn" @click="fxAdd.form.mods.push(blankMod())">Another modifier</button>
+        <div class="fx-line"><label for="fx-unit">Lasts</label>
+          <input type="number" v-if="['r', 'm', 'h'].includes(fxAdd.form.unit)" v-model.number="fxAdd.form.count" min="1" max="999" aria-label="How many">
+          <select id="fx-unit" v-model="fxAdd.form.unit"><option v-for="l in fxLasts" :key="l.key" :value="l.key">{{ l.label }}</option></select></div>
+        <label class="fx-once"><input type="checkbox" v-model="fxAdd.form.once"> Used up by one roll, when I choose it</label>
+        <p class="why blocked" v-if="fxAdd.form.error" role="alert">{{ fxAdd.form.error }}</p>
+        <div class="restore-foot"><button type="button" class="btn ghost" @click="fxAdd = null">Cancel</button><button type="submit" class="btn gold">Put it on me</button></div>
+      </form>
+    </div>
+  </div>
   <div class="restore-veil" v-if="restoreOffer" @click.self="restoreOffer = null">
     <div class="restore-box" role="dialog" aria-modal="true" aria-labelledby="restore-title">
       <h3 id="restore-title">Restore a backup</h3>
@@ -392,6 +442,7 @@
               <span class="quiet" v-else>{{ e.sentTo }}: {{ e.sendNote }}</span>
             </div>
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
+            <div class="lb" v-if="e.effect"><button class="mini-btn primary" v-if="!e.effect.done" @click="putFromLog(e)">{{ e.effect.text }}</button><span class="quiet" v-else>On you now</span></div>
             <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
               <div><b>{{ e.outcome.label }}:</b> {{ e.outcome.text }}</div>
               <div class="act-out" v-for="(t, i) in e.outcome.activity || []" :key="'a' + i">{{ t }}</div>
@@ -732,6 +783,28 @@
             <ul class="timed" v-if="timedConds.length">
               <li v-for="c in timedConds" :key="c.key">{{ conditionLabel(c) }}: {{ c.until.from ? c.until.from + ', ' : '' }}{{ untilText(c.until) }}</li>
             </ul>
+            <!-- Effects (Bless, Guidance, a mutagen): a chip each with its time left; a click opens what it does, what of it
+                 counts and why the rest doesn't. + adds one. -->
+            <div class="cchips fx-chips" role="group" aria-label="Effects on you: click for details, right-click or long-press to remove">
+              <button type="button" v-for="r in fxReport" :key="r.effect.id" class="cchip fx" :class="['fx-' + r.state, { open: fxOpen === r.effect.id, armed: r.effect.armed }]" :aria-expanded="fxOpen === r.effect.id"
+                :title="r.effect.label + ': ' + fxStateText(r.state).toLowerCase() + ', ' + fxLeft(r.effect) + '. Click for details, right-click or long-press to remove.'"
+                @click="fxOpen = fxOpen === r.effect.id ? '' : r.effect.id" v-hold="(e) => { e.preventDefault(); removeFx(r.effect); }">{{ r.effect.label }}<small v-if="fxLeft(r.effect, true)">{{ fxLeft(r.effect, true) }}</small></button>
+              <span class="quiet no-conds" v-if="!fxReport.length">No effects</span>
+              <button type="button" class="cchip add" @click.stop="openFxAdd()" aria-haspopup="dialog" title="Add an effect: Bless, Guidance, a mutagen, or your own" aria-label="Add an effect">+</button>
+            </div>
+            <template v-for="r in fxReport" :key="r.effect.id">
+            <div class="fx-detail" v-if="fxOpen === r.effect.id">
+              <div class="fx-about"><b>{{ r.effect.label }}</b><span class="quiet"><template v-if="r.effect.source"> &middot; {{ r.effect.source }}</template> &middot; {{ fxLeft(r.effect) }}<template v-if="r.effect.once && r.effect.until"> or until used</template></span></div>
+              <ul>
+                <li v-for="(m, i) in r.mods" :key="i" :class="'fx-' + m.state">{{ m.text }}<div class="fx-why" v-if="m.why">{{ m.why }}</div><div class="fx-why" v-if="m.unsure && m.state !== 'switch'">Your sheet doesn't say how much of that number is already an item bonus: check it.</div></li>
+              </ul>
+              <p class="quiet" v-if="r.effect.note">{{ r.effect.note }}</p>
+              <div class="fx-btns">
+                <button class="mini-btn" v-if="r.mods.some((m) => m.state === 'switch') || r.effect.armed" :class="{ primary: r.effect.armed }" :aria-pressed="!!r.effect.armed" @click="toggleFx(r.effect.id)">{{ r.effect.armed ? 'On for the next roll' : r.effect.once ? 'Use on the next roll' : 'Switch on for the next roll' }}</button>
+                <button class="mini-btn" @click="removeFx(r.effect)">Remove</button>
+              </div>
+            </div>
+            </template>
             </div>
           </section>
       </teleport>
@@ -842,6 +915,7 @@
       :title="'Roll Perception' + (defenses.perception.mods ? ' (' + defenses.perception.mods + ')' : '')" @click="rollStat('perception')">
       <span class="k">Perc</span><span class="v">{{ signed(defenses.perception.value) }}</span>
     </button>
+    <button v-for="f in statOffers" :key="f.id" class="extra stat-offer" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click="toggleFx(f.id)">{{ offerText(f) }}</button>
   </div>
 </template>
 
@@ -902,7 +976,7 @@
       <span class="cost sr-cost" v-else>{{ glyph(c.o.cost) }}</span>
       <button class="sr-name" @click="toggle(c.o.id)" :title="isOpen(c.o.id) ? 'Hide the rules text' : 'Show the rules text'">{{ c.o.name }}</button>
       <span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span>
-      <span class="save-badge" v-if="saveBadge(c.o)" :class="'sv-' + saveBadge(c.o).stat" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</span>
+      <span class="save-badge" v-if="saveBadge(c.o)" :class="['sv-' + saveBadge(c.o).stat, { 'fx-up': saveBadge(c.o).tone > 0, 'fx-down': saveBadge(c.o).tone < 0 }]" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</span>
       <span class="sr-meta">{{ spellLine(c.o) }}</span>
       <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
@@ -918,9 +992,12 @@
         <template v-if="c.o.costs">
           <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
         </template>
-        <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle('Cast it and roll the spell attack')">{{ planning ? 'Plan' : 'Cast' }} {{ signed(c.view.roll.bonus) }}</button>
+        <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle('Cast it and roll the spell attack') + whyRoll(c)">{{ planning ? 'Plan' : 'Cast' }} {{ signed(c.view.roll.bonus) }}</button>
         <button v-else class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle('Cast it')">{{ planning ? 'Plan' : 'Cast' }}</button>
       </span>
+    </div>
+    <div class="extras fx-offers" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
+      <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
     <p class="why blocked" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
@@ -945,9 +1022,12 @@
         <template v-if="c.o.costs">
           <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
         </template>
-        <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll')">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
+        <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll') + whyRoll(c)">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
         <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">{{ planning ? 'Plan' : c.o.spell ? 'Cast' : 'Use' }}</button>
       </span>
+    </div>
+    <div class="extras fx-offers cl-rem" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
+      <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
     <p class="why third cl-third" v-if="prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
     <div class="rem-chips cl-rem" v-if="prefs.reminders && prefs.reminderChips && cardReminders(c).length">
@@ -975,7 +1055,7 @@
       <button class="collapse" v-if="lined" @click.stop="expand(c.o.id)" title="Back to one line" aria-label="Back to one line">&#8963;</button>
     </header>
     <div class="src" v-if="!prefs.cardStyle === 'compact'">{{ c.o.source }}<span v-if="c.view.roll && c.view.roll.skill"> &middot; {{ cap(c.view.roll.skill) }}</span><span v-if="versus(c.o)">&nbsp;{{ versus(c.o) }}</span></div>
-    <p class="save-badge" v-if="saveBadge(c.o)" :class="'sv-' + saveBadge(c.o).stat" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</p>
+    <p class="save-badge" v-if="saveBadge(c.o)" :class="['sv-' + saveBadge(c.o).stat, { 'fx-up': saveBadge(c.o).tone > 0, 'fx-down': saveBadge(c.o).tone < 0 }]" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</p>
     <ul class="traits" v-if="c.o.traits.length && prefs.traits">
       <li v-for="t in c.o.traits" :key="t" :title="traitTip(t) || null" :class="{ tip: traitTip(t) }">{{ t.replace(/-/g, ' ') }}</li>
     </ul>
@@ -986,7 +1066,7 @@
     <p class="meta" v-if="c.o.trigger"><b>Trigger</b> {{ c.o.trigger }}</p>
     <p class="meta" v-if="c.o.requirements && !prefs.cardStyle === 'compact' && !c.view.checks.includes(c.o.requirements) && c.view.unlockedBy !== c.o.requirements"><b>Requirements</b> {{ c.o.requirements }}</p>
     <p class="meta" v-if="c.o.frequency"><b>Frequency</b> {{ c.o.frequency }}<span v-if="c.view.frequency && tracker.uses[c.o.id]"> &middot; used {{ tracker.uses[c.o.id] }}/{{ c.view.frequency.limit }}</span></p>
-    <p class="meta" v-if="c.o.strike"><b>Damage</b> {{ damageText(c.o, c.view) }}<span class="grip" v-if="gripNote(c.o, c.view)"> · {{ gripNote(c.o, c.view) }}</span></p>
+    <p class="meta" v-if="c.o.strike" :title="damageWhy(c.o, c.view) || null"><b>Damage</b> <span :class="{ 'fx-changed': damageWhy(c.o, c.view) }">{{ damageText(c.o, c.view) }}</span><span class="grip" v-if="gripNote(c.o, c.view)"> · {{ gripNote(c.o, c.view) }}</span></p>
     <div class="extras" v-if="c.o.strike && svOf(c.o, c.view) && svOf(c.o, c.view).extras.length">
       <button v-for="x in svOf(c.o, c.view).extras" :key="x.id" class="extra" :class="{ on: x.on, auto: x.auto }"
         :title="x.tip + (x.auto ? ' On ' + x.auto + '.' : '')" @click="toggleExtra(x)">{{ x.label }}</button>
@@ -1054,15 +1134,18 @@
       <span class="quiet">heals {{ healFormula(healNow(c.o).tier, false) }}, critical {{ healFormula(healNow(c.o).tier, true) }}</span>
     </label>
 
+    <div class="extras fx-offers" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
+      <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
+    </div>
     <div class="actions" v-if="c.o.group !== 'passive'">
       <template v-if="c.o.costs">
         <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
       </template>
-      <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll')">
-        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : c.o.strike ? 'Attack' : 'Roll' }} {{ signed(c.view.roll.bonus) }}
+      <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll') + whyRoll(c)">
+        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : c.o.strike ? 'Attack' : 'Roll' }} <span :class="{ 'fx-up': rollTone(c) > 0, 'fx-down': rollTone(c) < 0 }">{{ signed(c.view.roll.bonus) }}</span>
       </button>
-      <button v-else-if="actView(c) && actView(c).strikes.length" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll its Strikes')">
-        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Attack' }} {{ signed(actView(c).strikes[0].bonus) }}<template v-if="actView(c).strikes.length > 1"> &times;{{ actView(c).strikes.length }}</template>
+      <button v-else-if="actView(c) && actView(c).strikes.length" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll its Strikes') + whyRoll(c)">
+        <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Attack' }} <span :class="{ 'fx-up': rollTone(c) > 0, 'fx-down': rollTone(c) < 0 }">{{ signed(actView(c).strikes[0].bonus) }}</span><template v-if="actView(c).strikes.length > 1"> &times;{{ actView(c).strikes.length }}</template>
       </button>
       <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">
         <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Use' }}
@@ -1084,11 +1167,11 @@
 <script src="../shared/vendor/vue.global.prod.js?v=4feb36fc"></script>
 <script src="../shared/src/dice.js?v=d90bb441"></script>
 <script src="../shared/src/remote-dice.js?v=1b0483c3"></script>
-<script src="../shared/src/rules.js?v=d8db05fa"></script>
+<script src="../shared/src/rules.js?v=0a251c1e"></script>
 <script src="../shared/src/search.js?v=dda09bb2"></script>
 <script src="../shared/src/spells.js?v=5fa14232"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
-<script src="../shared/src/pathbuilder.js?v=eff2adda"></script>
+<script src="../shared/src/pathbuilder.js?v=f5944ac3"></script>
 <script src="../shared/src/pdf-text.js?v=dc2a59d8"></script>
 <script src="../shared/src/damage-text.js?v=e6dba3b0"></script>
 <script src="../shared/src/combat.js?v=bedf207b"></script>
@@ -1096,13 +1179,14 @@
 <script src="../shared/src/strike-extras.js?v=ad8bb1f8"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="src/character.js?v=9f40d160"></script>
-<script src="src/options.js?v=509d54a2"></script>
+<script src="../shared/src/effects.js?v=cc82e116"></script>
+<script src="src/character.js?v=285d5b65"></script>
+<script src="src/options.js?v=91d04099"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=cfb94ee7"></script>
 <script src="src/owlbear.js?v=e0f3b369"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=0601d27d"></script>
+<script src="src/app.js?v=90919131"></script>
 </body>
 </html>

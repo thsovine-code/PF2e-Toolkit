@@ -186,6 +186,22 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   a skill's bonus and vs, a spell's save, range, damage, slots); `open['x:' + id]` (`isExpanded`/`expand`) shows the
   whole card, with a ⌃ in its header to go back. `.grid.lines` is the narrower grid; an expanded card stays in its
   column (it grows down).
+- Effects: `shared/src/effects.js` (`PF2EEffects`, `O.EF`), kept in `tracker.effects` (older trackers have none: use `|| []`).
+  - Record: `{ id, key?, label, source, mods: [{ type, value, targets, when? }], once?, armed?, until?: { at, left, length },
+    day?, encounter?, note? }`. Targets are the GM Aid's names (rules.js `effectApplies`; the narrower strikes, unarmed,
+    dexattack, lore, spelldc, dcs are only here). `flatten(e)` gives the GM Aid's one-modifier records, for syncing.
+    A `once` effect or a `when` modifier counts only while `armed`; `spend` takes it after a roll it counted on.
+    `length` (the whole duration, in rounds) of 100 or more outlives endEncounter.
+  - `LIST` is the built-in ones (versions by rank or grade); its test reads the values against spells.json and gear.json.
+  - Every number of the character's own goes through `O.statWith(base, target, { character, conditions, effects }, extra)`
+    (rollFor, defenses, `spellDc`, `classDc`, `damageWith`): don't call `R.conditionModifiers` for the player elsewhere.
+    `strikeView`'s damage already has conditions and effects in it (`mods` says what); never add them at roll time.
+  - `O.use` spends switched-on effects (not with `more.fixed`), so planTurn shows it; Roll only, rollStat and off-turn
+    Strikes call `spendFx` / `spendEffects` with `O.rollTargets`. `assess` gives `offers` (the switches); `effectReport` is
+    the panel's (state on / part / off / switch, with why). `O.cardEffect` is the log's Put on me (`e.effect`).
+  - Item bonuses: `ch.itemBonuses` (character.js `itemBonusesOf`, BUILD 11): what gear already put in each number, and
+    `unsure`. statWith counts only what an item effect gives above it.
+  - App: `fxReport`, `fxList`, `fxAdd` (the window: { search, form }), `fxOpen`, `putFx`, `statOffers`.
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
   Hit points box shows them; the header's HP stat only shows with the side panel and the bottom bar off.
 - Panels (prefs.panels 'side' | 'bottom' | 'none'; computeds `sideOn`, `footOn`): Hit points, States, Hands and
