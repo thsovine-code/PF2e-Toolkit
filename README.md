@@ -492,6 +492,15 @@ beside a page means something on it is changed from the default.
 - **Reminders as chips** (Settings, Cards): only the names show, as small chips under the card ("Titan Wrestler",
   "Assurance (Athletics)", a See also's dashed). Click one for what it says, and again to fold it.
 
+**What you do by hand.** Some abilities do more than the app works out so far. Such a card says so, **✎ By hand:
+conditions** (or damage, healing, bonuses, the spell), and pointing at it shows the sentence it means. The card still
+works as before: its actions are spent and its text is there to read. On one-line cards and spell rows it is just the
+✎. The basic actions everyone has aren't marked. The marks come from reading the rules text, so one can be missing or
+too many. Settings, Cards, **Mark what I do by hand** turns them off.
+
+Numbers that grow with your level or a spell's rank read as numbers in the rules text and the log ("3d10 piercing
+damage"), not as a formula.
+
 **Roll highlight** (Settings, Your turn). A panel at the right of This turn (the Reactions column moves to its left),
 as wide as the Targets and Rolls column, with your latest attack or check, big:
 - The d20 tumbles like a slot reel, blurred, while the roll is out (with Dice+, until Owlbear answers), then slows over
@@ -741,7 +750,11 @@ check that app's own page and installer, not the rules (a note in `combat.test.j
 To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run import-spells`, `import-reference`,
 `import-spell-slots`, `import-classes`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
 (about 290 MB; the GM Aid holds them), so name the folder, for example
-`npm run import-spells -- "..\pf2e-master Data\pf2e-master\packs"`.
+`npm run import-spells -- "..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e"`. (`pf2e-master` beside it is an older version,
+without the Necromancer and other newer classes.)
+
+`npm run coverage` counts, for every class, the abilities that do something the app leaves to the player;
+`npm run coverage -- magus bard` lists those classes' abilities, each with the sentence it means.
 
 ## What comes next
 

@@ -11,6 +11,7 @@
     "import-reference": "node shared/scripts/import-reference.js",
     "import-spell-slots": "node shared/scripts/import-spell-slots.js",
     "import-classes": "node shared/scripts/import-classes.js",
-    "stamp": "node player/stamp.js"
+    "stamp": "node player/stamp.js",
+    "coverage": "node player/coverage.js"
   }
 }

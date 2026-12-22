@@ -826,7 +826,7 @@
       if (ct.deadly) text = text.replace(/\.$/, '') + ', plus ' + ct.deadly.count + 'd' + ct.deadly.sides + ' (deadly).';
     }
     // a spell attack with result lines of its own (Ignition, Spiritual Armament) says what they are
-    const own = o.spell ? resultLine(o.text, degree) : '';
+    const own = o.spell ? resultLine(textOf(o), degree) : '';
     if (own) text = own;
     if (degree === 'criticalFailure' && o.strike) text = 'No damage.';
     return { degree, label: ATTACK_LABEL[degree], text, hit, crit };
@@ -902,9 +902,13 @@
     return { base: roll.bonus - mods.reduce((n, m) => n + (m.applied ? m.value : 0), 0), mods };
   }
 
+  /** A card's rules text, with a spell's numbers as cast at a rank (its own when none is given): "(@item.rank)d6" reads "4d6". */
+  function textOf(o, castRank) { return o && o.spell ? SP.atRank(o.text, Number(castRank) || o.spell.castRank || o.spell.rank || 1) : (o && o.text) || ''; }
+
   /** What each of the target's save results does: { basic, statistic, dc, onSuccess, results: [{ degree, label, text, share }] }
-   *  share: the part of the damage taken (0, 0.5, 1, 2); null when the spell deals none. Null when the spell has no save. */
-  function saveResults(o) {
+   *  share: the part of the damage taken (0, 0.5, 1, 2); null when the spell deals none. Null when the spell has no save.
+   *  castRank: the slot it was cast from, for the numbers its lines give. */
+  function saveResults(o, castRank) {
     const s = o && o.spell;
     if (!s || !s.save || isSpellAttack(o)) return null;
     // The text names the dice of the spell's lowest rank, so its result lines are read against those, not the heightened ones.
@@ -917,7 +921,7 @@
     return {
       basic, statistic: s.save.statistic, dc: s.dc, onSuccess: SP.persistentOnSuccess(sp),
       results: DEGREES.map((d) => {
-        const own = resultLine(o.text, d);
+        const own = resultLine(textOf(o, castRank), d);
         const share = scale ? scale[d] : null;
         return { degree: d, label: SAVE_LABEL[d], share, text: own || (share !== null ? plain[share] : basic ? '' : 'See the spell.') };
       })
@@ -2121,7 +2125,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, vitalKind, vitalCast, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

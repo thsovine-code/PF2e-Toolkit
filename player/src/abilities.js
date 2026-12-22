@@ -1,0 +1,123 @@
+/* What an ability's text does (damage, healing, conditions, bonuses), and which of it the app leaves to the player. It is
+ * the base of the ability framework: a card whose text does something the app can't is marked, and coverage.js counts
+ * them by class. It reads what the engine already knows (options.js: Strike activities, healing spells, Harm and Heal,
+ * skill actions, effects, strike extras), and keeps no list of its own beside it. Works in Node (require) and in the
+ * browser (window.BLAbilities). */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./character'), require('./options'), require('../../shared/src/strike-extras'), require('../../shared/src/spells'));
+  else root.BLAbilities = factory(root.BLCharacter, root.BLOptions, root.PF2EStrikeExtras, root.PF2ESpells);
+})(typeof self !== 'undefined' ? self : this, function (C, O, SE, SP) {
+  const KINDS = [{ key: 'damage', label: 'damage' }, { key: 'healing', label: 'healing' }, { key: 'condition', label: 'conditions' }, { key: 'bonus', label: 'bonuses' }, { key: 'spell', label: 'the spell' }];
+  /* A Strike that carries a spell (Spellstrike, and what builds on it). */
+  const CARRIES = /\bYou cast a spell that takes\b|\bYou Spellstrike\b|\bMake a Spellstrike\b/;
+  /* An attack the feat gives is a Strike card of its own, and a changed damage die is in that card's numbers. */
+  const OWN_STRIKE = /\bunarmed attacks? that deals?\b|\bdamage die\b/i;
+
+  /* A die, also one worked out from the level: "(ternary(...))d10". */
+  const DICE = /(?:\d|\))d(?:4|6|8|10|12|20)\b/;
+  const TYPES = 'acid|bludgeoning|cold|electricity|fire|force|mental|piercing|poison|slashing|sonic|spirit|vitality|void|bleed|persistent|precision|holy|unholy';
+  const FLAT = new RegExp('\\b(?:deals?|dealing|takes?|taking)\\b[^.]*?(?:\\d|\\))\\s+(?:(?:additional|extra)\\s+)?(?:' + TYPES + ')\\b[^.]*\\bdamage', 'i');
+  const HEALS = /\b(?:regains?|restores?|recovers?|heals?)\b[^.]*\b(?:Hit Points|HP)\b|\bgains?\b[^.]*\btemporary (?:Hit Points|HP)\b/i;
+  const COND = 'blinded|clumsy|concealed|confused|controlled|dazzled|deafened|doomed|drained|enfeebled|fascinated|fatigued|fleeing|frightened|grabbed|hidden|immobilized|invisible|off-guard|flat-footed|paralyzed|petrified|prone|quickened|restrained|sickened|slowed|stunned|stupefied|unconscious|undetected';
+  /* Someone gets a condition ("becomes frightened 1", "is off-guard to you", "knocked prone"). */
+  const GETS = new RegExp('\\b(?:becomes?|becoming|is|are|falls?|knock(?:s|ed)?|makes?|making|remains?|also|and|or|be)\\b(?:\\s+(?:also|then|instead|it|them|the target|both|either|only|automatically|and))*\\s+(?:' + COND + ')\\b', 'i');
+  /* ...unless the sentence only asks whether someone has it. */
+  const ASKS = new RegExp('\\b(?:if|when|whenever|while|against|unless|who|that|which|until|already|must be|following conditions?|requirements?|trigger)\\b[^,.;]*\\b(?:' + COND + ')\\b', 'ig');
+  const NEGATED = new RegExp('\\b(?:not|never|no longer|isn\'t|aren\'t|can\'t be|don\'t become)\\s+(?:' + COND + ')\\b', 'ig');
+  const BONUS = /\b(?:gains?|gets?|grants?|granting|giving|gives?|takes?|taking|gaining|have|has|provides?|imposes?|with)\b[^.]*?[+\-–−]\s?\d+ (?:status|circumstance|item) (?:bonus|penalty)/i;
+
+  const sentences = (text) => String(text || '').split(/(?<=[.!?])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
+  /* Foundry's texts write a condition that counts with a capital ("becomes Frightened 1"); without one it can be a figure of speech. */
+  const CAPITAL = new RegExp('\\b(?:' + COND.replace(/(^|\||-)([a-z])/g, (m, a, b) => a + b.toUpperCase()) + ')\\b');
+  /** What the text does: { damage: sentence, healing, condition, bonus, spell }, only the kinds it does. Heightened
+   * lines are left out: they say how the rest grows. */
+  function does(text) {
+    const out = {};
+    const put = (k, s) => { if (!out[k]) out[k] = s; };
+    for (const s of sentences(text)) {
+      if (/^(?:Heightened|Amp)\b/.test(s)) continue;
+      const heals = HEALS.test(s) && !/\bcan't regain\b/i.test(s), dice = DICE.test(s);
+      if (heals) put('healing', s);
+      if (!OWN_STRIKE.test(s) && (FLAT.test(s) || (dice && !heals && (/\bdamage\b/i.test(s) || new RegExp('\\)?d\\d+\\s+(?:' + TYPES + ')\\b', 'i').test(s))))) put('damage', s);
+      if (GETS.test(s.replace(ASKS, ' ').replace(NEGATED, ' ')) && (!out.condition || (CAPITAL.test(s) && !CAPITAL.test(out.condition)))) out.condition = s;
+      if (BONUS.test(s)) put('bonus', s);
+      if (CARRIES.test(s)) put('spell', s);
+    }
+    return out;
+  }
+
+  /* Features whose dice the character's cards or switches already have, under another name or worked out on import. */
+  const COUNTED = { damage: ['harming hands', 'healing hands', 'precision', 'exploit vulnerability', 'thralls'], healing: ['healing hands', 'medic dedication'] };
+  /* Actions whose effect the app keeps as a state of its own (options.js ON_USE). */
+  const STATES = { condition: ['drop prone', 'stand'], bonus: ['raise a shield', 'aid', 'prepare to aid', 'rage'] };
+  const inList = (map, kind, name) => (map[kind] || []).includes(name);
+
+  /** Whether the app does this kind of thing for a card. */
+  function handles(o, ch, kind) {
+    const name = C.key(o.name);
+    if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
+    // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
+    if (kind === 'spell') return false;
+    if (o.strike) return kind !== 'healing';
+    if (kind === 'damage') {
+      if (o.spell && (o.spell.damage || []).length) return true;
+      if (O.healingCheck(o, ch, 0)) return true;
+      const a = O.strikeActivity(o, ch);
+      if (a && a.extraDice) return true;
+      if (SE.known((ch && ch.sheet) || {}, (ch && ch.companions) || []).some((x) => C.key(x.name) === name)) return true;
+    }
+    if (kind === 'healing' && (O.vitalKind(o) || O.healSpell(o, ch, {}) || O.healingCheck(o, ch, 0))) return true;
+    if (O.skillAction(o)) return true;
+    if (kind === 'bonus' && O.cardEffect(o, ch || {}, o.spell && o.spell.rank)) return true;
+    return false;
+  }
+
+  /** What the player does by hand on a card: [{ kind, label, text (the sentence that says it) }]. A passive is only asked about damage and
+   * healing: its bonuses are in Pathbuilder's numbers, or in the reminders. Two sorts of card are left out: the basic
+   * actions everyone has, and a companion's, whose text is its stat block. */
+  function gaps(o, ch) {
+    if (!o || o.pet || !o.text || /^core:/.test(o.id)) return [];
+    const found = does(O.textOf(o)), passive = o.cost === null && !o.spell;
+    return KINDS.filter((k) => found[k.key] && !(passive && (k.key === 'condition' || k.key === 'bonus')) && !handles(o, ch, k.key))
+      .map((k) => ({ kind: k.key, label: k.label, text: found[k.key] }));
+  }
+
+  /* ---------- The report by class ---------- */
+
+  /** A card from a reference record, with no character behind it. */
+  function recordCard(rec) {
+    const parts = C.splitText(rec.text);
+    return { id: 'rec:' + rec.name, name: rec.name, cost: C.costOf(rec), traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
+      frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) };
+  }
+  /** A spell of the spell list as a card. */
+  function spellCard(sp) {
+    const parts = C.splitText(sp.text), time = String(sp.time || ''), range = /^([123]) (?:to|or) ([123])$/.exec(time), base = { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
+    return { id: 'rec:' + sp.name, name: sp.name, cost: Number(time[0]) || time || null, costs: range ? [Number(range[1]), Number(range[2])] : null, traits: (sp.traits || []).map(C.key),
+      trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text, level: sp.rank, source: '', group: 'spell',
+      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } };
+  }
+  /** Every class's abilities (feats, features, actions such as Spellstrike, and its own spells): [{ name, total, does, done, gaps: [{ name, level, type: feat|feature|action|spell,
+   * gaps }] }]. total: all of them; does: those whose text does something; done: those with nothing left by hand. */
+  function coverage(libs) {
+    const once = (list) => [...new Map(list.map((r) => [C.key(r.name), r])).values()];
+    const feats = once(C.pcRecords(libs.feats).filter((f) => f.category === 'class')), features = once(C.pcRecords(libs.features).filter((f) => f.category === 'classfeature'));
+    const actions = once(C.pcRecords(libs.actions));
+    return libs.classes.map((c) => {
+      const trait = c.name.toLowerCase(), names = new Set((c.features || []).map((f) => C.key(f.name)));
+      for (const x of c.choices || []) for (const n of x.options || []) names.add(C.key(n));
+      const mine = (r) => (r.traits || []).includes(trait);
+      const items = feats.filter(mine).map((r) => ({ type: 'feat', o: recordCard(r) }))
+        .concat(features.filter((r) => mine(r) || names.has(C.key(r.name))).map((r) => ({ type: 'feature', o: recordCard(r) })))
+        .concat(actions.filter((r) => mine(r) && !feats.some((f) => f.name === r.name)).map((r) => ({ type: 'action', o: recordCard(r) })))
+        .concat(once(libs.spells).filter((s) => mine(s)).map((r) => ({ type: 'spell', o: spellCard(r) })));
+      // someone of the class at level 20, for the strike extras its class features give
+      const ch = { level: 20, options: [], passives: [], sheet: { level: 20, description: c.name + ' 20', abilities: [], abilityMods: { int: 4 } } };
+      const doing = items.filter((x) => { const d = does(x.o.text); return x.o.cost === null ? d.damage || d.healing : Object.keys(d).length; });
+      const left = items.map((x) => ({ name: x.o.name, level: x.o.level, type: x.type, gaps: gaps(x.o, ch) })).filter((x) => x.gaps.length);
+      return { name: c.name, total: items.length, does: doing.length, done: doing.length - left.length, gaps: left.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)) };
+    });
+  }
+
+  return { KINDS, does, gaps, handles, recordCard, spellCard, coverage };
+});

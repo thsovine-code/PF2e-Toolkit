@@ -15,6 +15,7 @@ npm test           # node --test over shared/test, player/test and relay/test. M
 npm run serve      # player/serve.js: static server for the toolkit folder, http://localhost:8770/player/
 npm run relay      # relay/dev-server.js: the Owlbear link's relay on ws://localhost:8771
 npm run stamp      # player/stamp.js: version stamps (?v=<hash>) on the pages' own scripts and stylesheets
+npm run coverage   # player/coverage.js [-- <class> ...]: abilities the app leaves to the player, by class
 ```
 
 After changing any script or stylesheet a page loads, run `npm run stamp` before committing (`npm test` fails
@@ -42,6 +43,16 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   reaction, skill, utility, exploration, passive. The app's `GROUPS` are its sections: a section's `has` lists the card groups it
   shows, in order (Offense is strike then offense; `sectionOf(group)`). `liveEncounter` (Owlbear turn order or a live
   target) hides the exploration section and tab (a search still finds them).
+- Ability framework, part 1: `player/src/abilities.js` (`BLAbilities`, on top of character.js and options.js). `does(text)` reads
+  what a text does ({ damage, healing, condition, bonus, spell }: the sentence); `handles(o, ch, kind)` asks the engine
+  whether the app does it (**when a feature starts doing a kind of thing, make handles say so**, and the mark goes);
+  `gaps(o, ch)` is the card's mark (app `cardGaps`, `gapsOf`, prefs.gapMarks); `coverage(libs)` is the report. Decided
+  with the user: costs, slots, recharge and thrall counts change by themselves, with a small way to change them by
+  hand; healing, damage and conditions are one click; no positions on the map; one simple thrall count.
+- Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps
+  `@item.rank`, since saveResults reads it at the lowest rank: show it through `O.textOf(o, castRank)`.
+- Foundry's source for the data is `..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e` (29 classes). `pf2e-master`
+  beside it is an older version with no Necromancer.
 - Skill picks: `O.skillChoices(o, ch)` (core-actions skill 'trained' = every trained skill, as Aid; `alt` = more
   skills, as Escape), best first. `ctx.skillPick` ({ option id: skill }, the app's `skillPick`, in ROOT_DATA) goes to
   rollFor through contextOf and planTurn's opts. Aid: character.js adds a `core:prepare-to-aid` card (1 action) when

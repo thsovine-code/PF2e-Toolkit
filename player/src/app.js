@@ -26,6 +26,7 @@
       return 0;
     } catch (e) { return 0; }
   }    // from the last word from the companion: Dice+ gets 30 s, and dice tumble for a few
+  const AB = window.BLAbilities;
   const RL = window.BLReel, EF = window.PF2EEffects, GS = window.BLGmSync, PS = window.PF2EPcSync;
   const GM_WAIT = 8000;          // how long the GM Aid has to take a change to your conditions and effects
   let hlSeq = 0;                          // keys for the roll highlight's reels
@@ -116,13 +117,13 @@
    * rather than the total, so the table sees the total that counts. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
    * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
-   * panels just above This turn. */
+   * panels just above This turn. gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
   const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false,
-    favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true };
+    favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
   /** Saved settings brought up to date: the side panel and bottom bar switches became one choice (panels), and the card
@@ -203,6 +204,7 @@
       { key: 'spellRows', label: 'Spells as rows, not cards', needs: 'spells' },
       { key: 'reminders', label: 'Reminders from my feats', hint: 'What your other feats say about a card, under it.' },
       { key: 'reminderChips', label: 'Reminders as chips', hint: 'Only the feats\' names under a card ("Titan Wrestler", "Assurance (Athletics)"): click one to read what it says.', needs: 'reminders' },
+      { key: 'gapMarks', label: 'Mark what I do by hand', hint: 'A card whose text deals damage, heals, or gives a condition or bonus the app doesn\'t work out yet says so: "By hand: conditions".' },
       { key: 'traits', label: 'Traits' },
       { key: 'showText', label: 'Rules text open on every card' }
     ] },
@@ -594,6 +596,15 @@
       /** What the character's other feats say about each card: { optionId: [reminders] }. */
       // (worked out without the pets' cards: your feats are about your own actions, not your companion's Stride)
       reminders() { return this.character ? C.reminders(Object.assign({}, this.character, { options: this.character.options.filter((o) => o.group !== 'companion') })) : {}; },
+      /** The marks on the cards whose text does something the app doesn't, by card id. */
+      cardGaps() {
+        const out = {}, ch = this.character;
+        for (const o of ch ? ch.options.concat(ch.passives) : []) {
+          const list = AB.gaps(o, ch);
+          if (list.length) out[o.id] = { text: list.map((g) => g.label).join(', '), tip: 'The app doesn\'t do this part yet:\n' + list.map((g) => '• ' + g.text).join('\n') };
+        }
+        return out;
+      },
       /** The features that change a save's result (Evasion, Juggernaut, Bravery...): { fortitude, reflex, will }. */
       saveUps() { return C.saveUpgrades(this.character); },
       spellUse() { return this.character && this.tracker ? O.spellUse(this.character, this.tracker.spells) : { tracked: [], byOption: {} }; },
@@ -1782,7 +1793,7 @@
             e.outcome = { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : mends.many ? 'Each target regains ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } };
           }
           if (this.hlOn && (e.outcome && e.outcome.heal || e.alsoHeals)) this.hl = { key: ++hlSeq, checks: [], damage: null, cast: e.id };
-          const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(o));
+          const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(o), castRank);
           if (save) {
             // (Harm and Heal in an area: the one roll heals as well, so a damage bonus stays out of it)
             const { damage, damageWhy } = vital && vital.both ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
@@ -1879,6 +1890,9 @@
         return a && o.skill && Number.isFinite(a[o.skill]) ? a[o.skill] : null;
       },
       /** A card's reminders; Assurance's only where its button can't show (a PDF that doesn't give the skill's rank). */
+      /** What a card leaves to the player, for its mark: { text: "damage, healing", tip } or null. */
+      gapsOf(o) { return (this.prefs.gapMarks && this.cardGaps[o.id]) || null; },
+      textOf(o) { return O.textOf(o, this.castRank[o.id]); },
       cardReminders(c) {
         const list = this.reminders[c.o.id] || [];
         return list.filter((r) => r.kind !== 'assurance' || !(c.view.roll && this.assuranceFor(c.o)));

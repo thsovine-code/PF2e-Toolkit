@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=34ebb3e9">
+<link rel="stylesheet" href="src/styles.css?v=0bb307cb">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -1045,6 +1045,7 @@
       <button class="sr-name" @click="toggle(c.o.id)" :title="isOpen(c.o.id) ? 'Hide the rules text' : 'Show the rules text'">{{ c.o.name }}</button>
       <span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span>
       <span class="save-badge" v-if="saveBadge(c.o)" :class="['sv-' + saveBadge(c.o).stat, { 'fx-up': saveBadge(c.o).tone > 0, 'fx-down': saveBadge(c.o).tone < 0 }]" :title="saveBadge(c.o).tip">{{ saveBadge(c.o).text }}</span>
+      <span class="gap-dot" v-if="gapsOf(c.o)" :title="'By hand: ' + gapsOf(c.o).text + '\n' + gapsOf(c.o).tip" :aria-label="'By hand: ' + gapsOf(c.o).text">&#9998;</span>
       <span class="sr-meta">{{ spellLine(c.o) }}</span>
       <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
@@ -1069,7 +1070,7 @@
     </div>
     <p class="why blocked" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
-      <p v-for="(p, i) in paragraphs(c.o.text)" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
+      <p v-for="(p, i) in paragraphs(textOf(c.o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
     </div>
   </div>
   <!-- The Line card style: cost, name | the numbers that matter (traits), and the button; reminders under it. The name
@@ -1080,6 +1081,7 @@
       <span class="cost cl-cost" v-else>{{ glyph(c.o.cost) }}</span>
       <span class="cl-body">
         <button class="cl-name" @click="expand(c.o.id)"><span class="paw-wrap" v-if="c.o.group === 'companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}</button><span class="fav-star" v-if="isFav(c.o.id)" title="One of your favorites">&#9733;</span><template v-if="cardSummary(c)"><span class="cl-sep" aria-hidden="true">|</span><span class="cl-sum">{{ cardSummary(c) }}</span></template>
+        <span class="gap-dot" v-if="gapsOf(c.o)" :title="'By hand: ' + gapsOf(c.o).text + '\n' + gapsOf(c.o).tip" :aria-label="'By hand: ' + gapsOf(c.o).text">&#9998;</span>
         <span class="cl-traits" v-if="prefs.traits && c.o.traits.length">({{ c.o.traits.map(t => t.replace(/-/g, ' ')).join(', ') }})</span>
       </span>
       <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
@@ -1161,6 +1163,7 @@
         <template v-else><b class="rfrom">{{ r.from }}:</b> {{ r.text }}</template>
       </li>
     </ul>
+    <p class="gap" v-if="gapsOf(c.o)" :title="gapsOf(c.o).tip"><span aria-hidden="true">&#9998;</span> By hand: {{ gapsOf(c.o).text }}</p>
     <p class="spell-count" v-if="c.view.spell" :class="{ out: c.view.spell.left <= 0 }">
       <span>{{ spellCount(c.view) }}</span>
       <select v-if="castRanks(c.o).length" class="rank-pick" :value="castRank[c.o.id] || c.o.spell.rank" @change="setCastRank(c.o, $event.target.value)" title="Cast it in a higher slot (signature spells, or a spell you know at that rank)">
@@ -1230,7 +1233,7 @@
     </div>
 
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
-      <p v-for="(p, i) in paragraphs(c.o.text)" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
+      <p v-for="(p, i) in paragraphs(textOf(c.o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
     </div>
     <button class="more" v-if="c.o.text" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Rules text' }}</button>
   </article>
@@ -1252,8 +1255,9 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=42972317"></script>
-<script src="src/character.js?v=285d5b65"></script>
-<script src="src/options.js?v=e38670ce"></script>
+<script src="src/character.js?v=46b5e4a8"></script>
+<script src="src/options.js?v=f754cbb4"></script>
+<script src="src/abilities.js?v=b24b1421"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1261,6 +1265,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=734c95dc"></script>
+<script src="src/app.js?v=cbf02b79"></script>
 </body>
 </html>
