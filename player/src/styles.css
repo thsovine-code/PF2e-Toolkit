@@ -118,6 +118,8 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .clock-total { color: var(--bone-dim); }
 .clock-total b { font: 600 22px/1.2 var(--font-mono); color: var(--bone); margin-right: 4px; }
 .clock-what { flex: 1 1 160px; min-width: 0; padding: 6px 10px; border: 1px solid var(--surface-line); border-radius: 6px; background: var(--ink); color: var(--bone); font: inherit; font-size: 13px; }
+.clock-gm { flex: 1 1 200px; font-size: 13px; color: var(--bone-dim); }
+.clock-gm b { color: var(--bone); }
 .clock-add { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .wind { display: inline-flex; align-items: stretch; border: 1px solid var(--surface-line); border-radius: 6px; overflow: hidden; font-size: 12.5px; }
 .wind > span { padding: 5px 8px; color: var(--bone-dim); white-space: nowrap; }

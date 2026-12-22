@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=c464d6bc">
+<link rel="stylesheet" href="src/styles.css?v=ed8e3a8c">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -456,12 +456,20 @@
         <section class="planbar clock" v-if="exploring" aria-label="Exploration clock">
           <div class="clock-head">
             <span class="clock-total" title="The time your activities have taken. It starts over with a new day."><b>{{ timeText(clock.total) }}</b> exploring</span>
-            <input type="text" class="clock-what" v-model="clockWhat" maxlength="80" placeholder="What for? (optional)" aria-label="What the time was for" @keydown.enter="addTime(10, clockWhat)">
-            <span class="clock-add">
+            <span class="clock-gm" v-if="gmRuns" title="The GM adds time in the GM Aid. It comes here for your activities to fill.">The GM runs the clock: <b>{{ timeText(partyClock.total) }}</b> for the party<template v-if="gmAhead">. You are <b>{{ timeText(gmAhead) }}</b> ahead of it, which the next time they add covers</template></span>
+            <input v-if="!gmRuns" type="text" class="clock-what" v-model="clockWhat" maxlength="80" placeholder="What for? (optional)" aria-label="What the time was for" @keydown.enter="addTime(10, clockWhat)">
+            <span class="clock-add" v-if="!gmRuns">
               <span class="wind" v-for="m in [10, 30, 60]" :key="m" role="group" :aria-label="timeText(m)"><span>{{ timeText(m) }}</span>
                 <button type="button" @click="addTime(m, clockWhat)" :title="'Add ' + timeText(m)" :aria-label="'Add ' + timeText(m)">+</button>
                 <button type="button" :disabled="!clock.total" @click="windBack(m)" :title="'Take ' + timeText(Math.min(m, clock.total) || m) + ' back: what is on you gets that time again. Rolls and healing stay.'" :aria-label="'Take back ' + timeText(m)">&minus;</button></span>
             </span>
+          </div>
+          <!-- the GM's time, waiting for you: it would end something long, or you don't follow their clock by yourself -->
+          <div class="clock-ask" v-if="partyDue && !partyDue.first && (partyDue.ask || !prefs.autoPartyClock)" role="alert">
+            <span>The GM {{ partyDue.d < 0 ? 'took back' : partyDue.d ? 'added' : 'started the clock over' }}{{ partyDue.d ? ' ' + timeText(Math.abs(partyDue.d)) : '' }}.<template v-if="partyDue.ask">{{ ' It would end ' }}<b>{{ partyDue.long.join(', ') }}</b>.</template></span>
+            <button type="button" class="btn small gold" @click="followParty(false, true)">{{ partyDue.ask ? 'End ' + (partyDue.long.length === 1 ? 'it' : 'them') : 'Do the same here' }}</button>
+            <button type="button" class="btn small" v-if="partyDue.ask" @click="followParty(true, true)" title="The time is taken, and it stays with the time it had left">Keep {{ partyDue.long.length === 1 ? 'it' : 'them' }}</button>
+            <button type="button" class="btn small ghost" v-if="!prefs.autoPartyClock" @click="skipParty" title="Your own clock stays as it is">Ignore</button>
           </div>
           <div class="clock-ask" v-if="clockAsk" role="alert">
             <span>{{ timeText(clockAsk.min) }} more would end <b>{{ clockAsk.names.join(', ') }}</b>.</span>
@@ -479,7 +487,7 @@
           <label class="clock-share" v-if="shareable && prefs.autoActivityTime && !prefs.planExplore"><input type="checkbox" v-model="clockShare"> Do the next activity in the same {{ timeText(shareable.min) }} as {{ shareable.what }}</label>
           <ul class="clock-log" v-if="clockRows.length || clock.total">
             <li v-for="(x, i) in clockRows" :key="i"><b>{{ timeText(x.min) }}</b> {{ x.what || 'Exploring' }}</li>
-            <li class="clock-clear"><button type="button" class="mini-btn" @click="clearClock" title="The total and this list back to nothing. Effects keep their time.">Start over</button></li>
+            <li class="clock-clear" v-if="!gmRuns"><button type="button" class="mini-btn" @click="clearClock" title="The total and this list back to nothing. Effects keep their time.">Start over</button></li>
           </ul>
           <ul class="clock-log treated" v-if="waiting.length" aria-label="Treated">
             <li v-for="t in waiting" :key="t.id"><b>{{ t.name }}</b> {{ t.what }} {{ waitText(t.left) }} <button type="button" class="mini-btn" @click="untreat(t.id)" :title="'They can be treated now: take this off'" :aria-label="'Take ' + t.name + ' off the treated'">&times;</button></li>
@@ -740,7 +748,8 @@
             <div class="lb" v-for="(p, i) in putsShown(e)" :key="'put' + i"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">{{ putText(p) }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
             <div class="lb" v-if="e.item"><span class="quiet">{{ itemLeft(e) === null ? '' : itemLeft(e) + ' left.' }}</span> <button class="mini-btn" v-if="itemTaken(e) || itemLeft(e)" @click="itemBack(e)" :title="'Changes the count of ' + e.item.name + ' in Gear'">{{ itemTaken(e) ? 'Put 1 back' : 'Take 1 off' }}</button></div>
             <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="(e.effect.key || e.item) && !(e.effect.form && e.effect.form.bare) && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
-            <div class="ls quiet" v-if="e.allySend">GM Aid: {{ e.sendNote }}</div>
+            <div class="ls quiet" v-if="e.allySend || e.initSend">GM Aid: {{ e.sendNote }}</div>
+            <div class="ls" v-else-if="e.initOffer && partyState"><button class="mini-btn primary" @click="sendInit(e)">Send {{ e.total }} to the GM</button></div>
             <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
               <div><b>{{ e.outcome.label }}:</b> {{ e.outcome.text }}</div>
               <div class="act-out" v-for="(t, i) in e.outcome.activity || []" :key="'a' + i">{{ t }}</div>
@@ -1629,15 +1638,15 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/character.js?v=cb236f92"></script>
 <script src="src/gear.js?v=83b8031e"></script>
-<script src="src/options.js?v=990aa2e1"></script>
+<script src="src/options.js?v=15ca0147"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
-<script src="../shared/src/pc-sync.js?v=8285b962"></script>
-<script src="src/owlbear.js?v=bb7c96cc"></script>
-<script src="src/gm-sync.js?v=00562294"></script>
+<script src="../shared/src/pc-sync.js?v=e4718d0d"></script>
+<script src="src/owlbear.js?v=13c158eb"></script>
+<script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=ec81ed04"></script>
+<script src="src/app.js?v=efe0d0d6"></script>
 </body>
 </html>

@@ -139,7 +139,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -234,6 +234,9 @@
       { key: 'autoUses', label: 'Uses come back with the exploration clock', hint: 'What you can do once every 10 minutes or once an hour. Off: a button in the rolls.' },
       { key: 'autoActivityTime', label: 'Activities take their time', hint: 'While exploring, Treat Wounds, Refocus, Repair and the like move the clock 10 minutes, or fill time you added. Off: a button in the rolls.' },
       { key: 'autoOngoing', label: 'Defend raises your shield when a fight starts', hint: 'Until your first turn, with a shield in hand. Off: the app reminds you when you roll initiative.' },
+      { key: 'autoPartyClock', label: 'Follow the GM\'s clock', hint: 'Time the GM adds in the GM Aid comes to you to fill with activities, and runs your durations down. Off: a button takes it, and your own clock stays.' },
+      { key: 'autoDoing', label: 'Tell the GM what I do while exploring', hint: 'What you do while travelling, your activities and what you plan, for the GM Aid.' },
+      { key: 'autoInitSend', label: 'Send my initiative to the GM', hint: 'To the GM Aid, as you roll it. Off: a button in the rolls.' },
       { key: 'autoTreated', label: 'Remember who was treated', hint: 'And when they can be again: Treat Wounds and Battle Medicine. Off: a button in the rolls.' },
       { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC, saves, skills and Speed follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
@@ -553,6 +556,21 @@
       },
       /** What the GM Aid says of your character, off your token (OB.pcOf), or null. */
       gmPc() { return this.linkStatus.level === 'ok' && this.myToken ? OB.pcOf(this.myToken) : null; },
+      /** The GM's exploration clock and whether they take initiative, off your token (OB.exploreOf), or null. */
+      partyState() { return this.linkStatus.level === 'ok' && this.myToken ? OB.exploreOf(this.myToken) : null; },
+      partyClock() { return this.partyState && this.partyState.clock; },
+      /** The GM runs the clock: they have started theirs, and you follow it. */
+      gmRuns() { return !!(this.partyClock && this.partyClock.at > 0 && this.prefs.autoPartyClock); },
+      gmAhead() { const g = this.tracker && this.tracker.gmClock; return (this.gmRuns && g && g.ahead) || 0; },
+      /** What of the GM's clock isn't taken in here yet: O.partyDue's, with ask (effects of 10 minutes or more would end). */
+      partyDue() {
+        const due = this.tracker && this.partyClock ? O.partyDue(this.tracker, this.partyClock, this.partySkip()) : null;
+        return due && Object.assign(due, { ask: due.long.length > 0 && this.prefs.autoDurations && !this.prefs.autoClockEnd });
+      },
+      /** Watched: something of it to take in, as after an Undo (time the GM gave isn't undone). */
+      partyKey() { const d = this.partyDue; return d ? [this.activeId, this.partyClock.id, this.partyClock.at, this.partyClock.total, d.d, d.over, d.first, d.ask, this.prefs.autoPartyClock].join(' ') : ''; },
+      /** Watched: what the GM hears of your exploring. */
+      doingKey() { return this.partyClock && this.prefs.autoDoing && this.tracker && this.character ? this.myToken.id + ' ' + this.partyClock.id + JSON.stringify(O.doingNow(this.tracker, this.character)) : ''; },
       gmSynced() { return !!(this.gmPc && this.gmPc.sync); },
       /** The GM Aid runs down your effects' rounds: it has your PC in a live encounter. */
       gmCounts() { return !!(this.gmSynced && this.gmPc.counts && this.turn.state); },
@@ -1153,6 +1171,8 @@
         }
       },
       gmSignature() { this.sendToGm(); },
+      partyKey(v) { if (v) this.followParty(); },
+      doingKey: { immediate: true, handler(v) { clearTimeout(this._doing); if (v) this._doing = setTimeout(() => this.sendDoing({ kind: 'doing' }, O.doingNow(this.tracker, this.character)), 600); } },
       hpSignature(sig) {
         if (!sig || !this.linker) return;
         const tok = this.myToken, last = this.linkSynced[tok.id];
@@ -2632,7 +2652,7 @@
         const start = O.clockOf(tr).at;
         if (!min) return { tr, start, entry: {} };
         if (!this.prefs.autoActivityTime) return { tr, start, entry: { timeDue: { min, what: name } } };
-        const r = O.spendActivity(tr, this.character, name, min, Object.assign({ share: this.clockShare }, this.timeSwitches(keep)));
+        const r = O.spendActivity(tr, this.character, name, min, Object.assign({ share: this.clockShare, party: this.gmRuns }, this.timeSwitches(keep)));
         this.clockShare = false;
         const note = r.shared ? 'In the same time as ' + r.shared + '.' : r.add < min ? 'Filled ' + O.timeText(min - r.add) + ' of your open time' + (r.add ? ', and ' + r.add + ' min more' : '') + '.' : 'Took ' + O.timeText(min) + '.';
         return { tr: r.tracker, start: r.start, entry: { took: [note, this.timeSub(r)].filter(Boolean).join(' '), clock: this.timeByHand(r.add) } };
@@ -2641,7 +2661,7 @@
       addDue(e, keep) {
         const d = e.timeDue, fit = O.fitTime(this.tracker, d.min, this.clockShare);
         if (keep === undefined && this.askTime(fit.add, d.what, (k) => this.addDue(e, k))) return;
-        const r = O.spendActivity(this.tracker, this.character, d.what, d.min, Object.assign({ share: this.clockShare }, this.timeSwitches(keep)));
+        const r = O.spendActivity(this.tracker, this.character, d.what, d.min, Object.assign({ share: this.clockShare, party: this.gmRuns }, this.timeSwitches(keep)));
         this.clockShare = false;
         this.setTracker(r.tracker);
         Object.assign(e, { timeDue: null, took: ['Time added.', this.timeSub(r)].filter(Boolean).join(' '), clock: this.timeByHand(r.add) });
@@ -2711,7 +2731,8 @@
         const i = this.initNow;
         this.withD20s([{ label: 'Initiative', bonus: i.bonus }], (pre) => {
           const e = this.rollCheck('Initiative', { bonus: i.bonus, mods: i.mods, skill: i.skill, noDc: true }, null, false, null, false, pre && pre[0]);
-          Object.assign(e, { initiative: true, took: i.notes.join(' ') });
+          Object.assign(e, { initiative: true, initSkill: this.cap(i.skill), took: i.notes.join(' ') });
+          if (this.partyState && this.partyState.init) { if (this.prefs.autoInitSend) this.sendInit(e); else e.initOffer = true; }
           this.spendFx([i.target]);
           this.notes = [];
           this.setTracker(this.exploring ? Object.assign(O.startEncounter(this.tracker, { character: this.character, carry: this.prefs.autoOngoing, total: e.total }), { liveSeen: this.liveEncounter })
@@ -3360,6 +3381,7 @@
           this.hlLand(e);                           // the highlight's reel tumbles again to the new total
           this.setHeroPoints(this.heroPoints - 1);
           if (e.initiative && this.tracker.init) this.setInit({ total });
+          if (e.initSend) this.sendInit(e);
           if (!degree) { e.outcome = null; return; }                  // no DC: the GM says how it went, as before
           if (was.degree === degree) return;
           const o = this.optionOf(e.strikeId || e.spellId);
@@ -3519,10 +3541,14 @@
         }
         // the picked creature died (mergeLive let it go): say so, or rolls would quietly stop being judged
         const was = this.tracker.targetId && !tr.targetId && (tr.targets || []).find((t) => t.id === this.tracker.targetId && t.dead);
+        // the GM's clock before their count of your effects, so what you had used already is squared first
+        const took = this.partyDue && (this.partyDue.first || (this.prefs.autoPartyClock && !this.partyDue.ask)) ? this.takeParty(tr) : null;
+        if (took) tr = took.tracker;
         const gm = this.syncGm(tr);
         const diedNow = gm.tracker !== tr && this.dying < R.deathAt(this.tracker.conditions) && R.condValue(gm.tracker.conditions, 'dying') >= R.deathAt(gm.tracker.conditions);
         tr = gm.tracker;
         if (JSON.stringify(tr) !== JSON.stringify(this.tracker)) this.writeTracker(tr);
+        if (took) this.logParty(took);
         if (gm.on.length || gm.off.length) this.addLog({ title: 'From the GM Aid', sub: [gm.on.join(', '), gm.off.length ? 'gone: ' + gm.off.join(', ') : ''].filter(Boolean).join(' · ') });
         if (diedNow) this.flash(this.character.name + ' has died.');
         this.sendToGm();
@@ -3530,6 +3556,42 @@
         if (log) this.logLife(log.entry, log.life);
         for (const e of petLogs) this.addLog(e);
       },
+      /* ---------- The GM's exploration clock (O.partyTime) ---------- */
+      /** Which effects the GM Aid ran down with its clock, so they aren't run down here too: a function, or null for none. */
+      partySkip() {
+        const c = this.partyClock, seen = this.tracker.gmClock, base = this.gmBase[this.activeId];
+        return c && seen && seen.id === c.id && this.gmSynced && base && c.at !== seen.at && c.ran - (seen.ran || 0) === c.at - seen.at ? (e) => !!base.state.effects[e.id] : null;
+      },
+      takeParty(tr, keep, late) { return O.partyTime(tr, this.character, this.partyClock, Object.assign(this.timeSwitches(keep), { skip: this.partySkip(), late })); },
+      logParty(r) {
+        if (r.back) { this.addLog({ title: 'The GM took back ' + O.timeText(r.back), sub: r.again.length ? r.again.join(', ') + (r.again.length === 1 ? ' is' : ' are') + ' on you again.' : undefined }); return; }
+        if (!r.add) return;
+        this.addLog({ title: 'The GM\'s clock: ' + O.timeText(r.add), sub: this.timeSub({ ended: r.ended, back: r.uses }) || undefined, clock: this.timeByHand(r.add) });
+        this.flash('The GM gave ' + O.timeText(r.add) + '.');
+      },
+      /** Taken in outside a room message: after an Undo, a switch, or your answer about what it would end (keep). Not an Undo step. */
+      followParty(keep, asked) {
+        const due = this.partyDue;
+        if (!due || (!asked && !due.first && (!this.prefs.autoPartyClock || due.ask))) return;
+        const r = this.takeParty(this.tracker, keep, true);
+        if (!r) return;
+        this.writeTracker(r.tracker);
+        this.logParty(r);
+      },
+      /** The GM's time let go by: noted, with nothing of yours changed. */
+      skipParty() { const g = this.tracker.gmClock, c = this.partyClock; this.writeTracker(Object.assign({}, this.tracker, { gmClock: { id: c.id, at: c.at, total: c.total, ran: c.ran, ahead: g.ahead || 0 } })); },
+      /** Tells the GM Aid what you do, or your initiative (PS.DOING). Returns the message's id, or '' when it can't go. */
+      sendDoing(kind, what) {
+        const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        return this.partyState && this.linker && this.linker.send(Object.assign({ type: 'doing', id, tokenId: this.myToken.id, from: this.character.name }, kind, what)) ? id : '';
+      },
+      /** The initiative on this line of the rolls, to the GM. */
+      sendInit(e) {
+        const id = this.sendDoing({ kind: 'init' }, { total: e.total, skill: e.initSkill });
+        Object.assign(e, { initSend: true, sendId: id || null, sendNote: id ? 'sending...' : 'Not linked just now: tell the GM.' });
+        if (id) setTimeout(() => { if (e.sendId === id && e.sendNote === 'sending...') e.sendNote = 'No answer: tell the GM.'; }, GM_WAIT);
+      },
+
       /* ---------- Your conditions and effects in the GM Aid (gm-sync.js) ---------- */
       /** The GM Aid's state off your token, merged into tr: { tracker, on, off }. While a change of yours is on its way the
        * token is still behind it, so it waits until the token says the change is in (ack). Undo's older states get the GM's
@@ -3558,6 +3620,8 @@
         if (!d) return;
         const id = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         if (!this.linker.send(Object.assign({ type: 'pc-change', id, tokenId: this.myToken.id, from: this.character.name }, d))) return;
+        const sent = GS.sent(base.state, d, this.tracker);
+        if (sent !== this.tracker) this.writeTracker(sent);
         this.gmPending = { id, state: Object.assign(GS.stateOf(this.tracker), base.state.shield === null ? { shield: null } : null) };
         setTimeout(() => {
           if (!this.gmPending || this.gmPending.id !== id) return;

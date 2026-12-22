@@ -16,12 +16,20 @@
  *   by and byName (the PC who cast it: its rounds run down on their turns).
  * CHANGE (broadcast): { id, tokenId, key, conditions: [{ key, value }] (0: off), put: [record], drop: [group], shield?, gear?, from }
  * ALLY (broadcast): { id, by, kind: 'heal' | 'effect' | 'end', targets: [{ tokenId, key }], amount | put | group, title, from }
- * Both are answered on the GM Aid's damage-result channel. */
+ * EXPLORE (metadata on a linked PC's token, bridge 20 and later): { v, clock: { id, at, total, ran } or null, init }
+ *   The party's exploration clock, which the GM advances. at: every minute it ever counted (less what was wound back), total:
+ *   since it was last started over, ran: of those in at, the minutes the GM Aid also ran the PCs' effects down by. id: another
+ *   campaign's clock has another. init: the GM takes initiative from players.
+ * DOING (broadcast): { id, tokenId, key, kind: 'doing', ongoing: [text], did: [{ what, min }], plan: [{ what, min }], open, ahead, from }
+ *   what a player's PC does: while travelling, with the time given, and still to do; open: minutes not used yet, ahead: minutes
+ *   used before the GM gave them. Or { ..., kind: 'init', total, skill }: the initiative they rolled.
+ * All are answered on the GM Aid's damage-result channel. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.PF2EPcSync = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const PC = 'com.pf2e-gm-aid/pc', CHANGE = 'com.pf2e-gm-aid/pc-change', ALLY = 'com.pf2e-gm-aid/ally';
+  const EXPLORE = 'com.pf2e-gm-aid/explore', DOING = 'com.pf2e-gm-aid/doing', MAX_MINUTES = 1e7;
   const V = 1, MAX_RECORDS = 60, MAX_CONDITIONS = 30, MAX_TARGETS = 12, MAX_ROUNDS = 24 * 600;
   const ID_RE = /^[\w-]{1,64}$/, REC_RE = /^[\w:.-]{1,80}$/, KEY_RE = /^(c|pc):[\w-]{1,64}$/, TOKEN_RE = /^[\w-]{1,80}$/;
   const COND_RE = /^[a-z][a-z-]{0,39}$/, TARGET_RE = /^(skill:)?[a-z][a-z0-9' -]{0,50}$/;
@@ -102,5 +110,23 @@
     return out.put.length ? out : null;
   }
 
-  return { PC, CHANGE, ALLY, V, record, records, groupOf, conditions, gear, pcState, changeRequest, allyRequest };
+  /** The party clock and what goes with it, as on a PC's token, checked; null when there is none. */
+  function exploreState(d) {
+    if (!isObj(d) || (d.v !== undefined && d.v !== V)) return null;
+    const c = d.clock, min = (n) => whole(n, 0, MAX_MINUTES);
+    const clock = isObj(c) && ID_RE.test(String(c.id)) && min(c.at) && min(c.total) && min(c.ran) ? { id: String(c.id), at: c.at, total: c.total, ran: c.ran } : null;
+    return clock || d.init === true ? { v: V, clock, init: d.init === true } : null;
+  }
+
+  /** What a player's PC is doing, or the initiative they rolled, checked, or null. */
+  function doingRequest(d) {
+    if (!isObj(d) || !ID_RE.test(String(d.id)) || !TOKEN_RE.test(String(d.tokenId)) || !KEY_RE.test(String(d.key)) || !String(d.key).startsWith('pc:')) return null;
+    const out = { id: String(d.id), tokenId: String(d.tokenId), key: String(d.key), kind: d.kind, from: text(d.from, 60), player: text(d.player, 60) };
+    if (d.kind === 'init') return whole(d.total, -20, 200) ? Object.assign(out, { total: d.total, skill: text(d.skill, 40) }) : null;
+    if (d.kind !== 'doing') return null;
+    const line = (x) => (isObj(x) && text(x.what, 80) && whole(x.min, 0, 1440) ? { what: text(x.what, 80), min: x.min } : null), n = (v) => (whole(v, 0, MAX_MINUTES) ? v : 0);
+    return Object.assign(out, { ongoing: listOf(d.ongoing, 4, (x) => (typeof x === 'string' ? text(x, 40) : '')), did: listOf(d.did, 12, line), plan: listOf(d.plan, 12, line), open: n(d.open), ahead: n(d.ahead) });
+  }
+
+  return { EXPLORE, DOING, exploreState, doingRequest, PC, CHANGE, ALLY, V, record, records, groupOf, conditions, gear, pcState, changeRequest, allyRequest };
 });

@@ -2711,22 +2711,22 @@
   /** The minutes after which a card's uses come back, or 0 (sooner, or at daily preparations). */
   function clockPeriod(o) { const f = frequencyOf(o && o.frequency); return !f ? 0 : /10 minutes$/i.test(f.label) ? 10 : /hour$/i.test(f.label) ? 60 : 0; }
   /** What would run out in this many minutes: { long, short } by name. long: what lasts 10 minutes or more, worth asking about. */
-  function timeEnds(tracker, minutes) {
+  function timeEnds(tracker, minutes, skip) {
     const over = (x) => x.until && x.until.left <= minutes * 10, out = { long: [], short: [] };
-    for (const e of (tracker.effects || []).filter(over)) out[lastsLong(e) ? 'long' : 'short'].push(e.label);
+    for (const e of (tracker.effects || []).filter((x) => over(x) && !(skip && skip(x)))) out[lastsLong(e) ? 'long' : 'short'].push(e.label);
     for (const c of (tracker.conditions || []).filter(over)) out[lastsLong(c) ? 'long' : 'short'].push(conditionLabel(c));
     return out;
   }
   /** Durations run down by this many minutes. keep: what lasts 10 minutes or more and would run out stays, with the time it had.
    * Frightened goes too (1 less each turn), and so do thralls, Rage, a hymn's healing (a minute)
-   * and a raised shield (a round). Returns { tracker, ended: [names], gone: [{ effect } or { condition }, as it was] }. */
-  function passTime(tracker, minutes, keep) {
+   * and a raised shield (a round). skip(effect): not run down here (the GM Aid does). Returns { tracker, ended: [names], gone: [{ effect } or { condition }, as it was] }. */
+  function passTime(tracker, minutes, keep, skip) {
     const tr = JSON.parse(JSON.stringify(tracker)), rounds = minutes * 10, had = tr.conditions || [];
     const stays = (x) => !!keep && lastsLong(x) && x.until.left <= rounds;
     tr.conditions = tick(had, 'any', rounds, stays).conditions.map((c) => { const was = c.until && had.find((x) => x.key === c.key); return !was || !was.until || was.until.left === c.until.left ? c : Object.assign({}, c, { until: Object.assign({}, c.until, { ahead: (c.until.ahead || 0) + rounds }) }); });
     if (minutes >= 10) tr.conditions = removeCondition(tr.conditions, 'frightened');
-    const fx = EF.pass(tr.effects, rounds, stays), ended = fx.ended.map((e) => e.label).concat(had.filter((c) => !tr.conditions.some((x) => x.key === c.key)).map(conditionLabel));
-    tr.effects = fx.effects;
+    const left = (tr.effects || []).filter((e) => !skip || !skip(e)), fx = EF.pass(left, rounds, stays), now = new Map(fx.effects.map((e) => [e.id, e])), ended = fx.ended.map((e) => e.label).concat(had.filter((c) => !tr.conditions.some((x) => x.key === c.key)).map(conditionLabel));
+    tr.effects = (tr.effects || []).map((e) => (skip && skip(e) ? e : now.get(e.id))).filter(Boolean);
     if (tr.thralls) { tr.thralls = 0; ended.push('Your thralls'); }
     delete tr.fast;
     for (const [k, name] of [['shieldRaised', 'Your raised shield'], ['rage', 'Rage']]) if (tr.states && tr.states[k]) { tr.states[k] = false; ended.push(name); }
@@ -2754,7 +2754,7 @@
     const c = clockOf(tr);
     tr.clock = { total: c.total + min, at: c.at + min, log: c.log.concat({ min, what: String(o.what || '').trim().slice(0, 80) }).slice(-CLOCK_LOG) };
     let gone = [];
-    if (o.durations) { const r = passTime(tr, min, o.keep); tr = r.tracker; ended = r.ended; gone = r.gone; }
+    if (o.durations) { const r = passTime(tr, min, o.keep, o.skip); tr = r.tracker; ended = r.ended; gone = r.gone; }
     if (o.uses) {
       const r = usesBack(tr, ch), was = tr;
       gone = gone.concat(Object.keys(was.uses || {}).filter((id) => !(id in r.tracker.uses)).map((id) => ({ use: id, n: was.uses[id], used: was.usedAt[id] })));
@@ -2785,7 +2785,7 @@
       return Object.assign({}, x, { until });
     };
     if (o.durations) {
-      tr.effects = (tr.effects || []).map((e) => wound(e, min * 10));
+      tr.effects = (tr.effects || []).map((e) => (o.skip && o.skip(e) ? e : wound(e, min * 10)));
       tr.conditions = (tr.conditions || []).map((x) => wound(x, min * 10));
     }
     for (const g of tr.clockGone || []) {
@@ -2875,13 +2875,14 @@
     const open = minutesIn(c.log.slice(i));
     return { add: Math.max(0, min - open), start: c.at - open, shared: null };
   }
-  /** An activity done: its time on the clock. opts: { share } and addTime's. Returns { tracker, add, start, shared, ended, back }. */
+  /** An activity done: its time on the clock. opts: { share, party (the GM runs the clock) } and addTime's. Returns { tracker, add, start, shared, ended, back }. */
   function spendActivity(tracker, ch, name, min, opts) {
     const o = opts || {}, fit = fitTime(tracker, min, o.share), log = clockOf(tracker).log, i = openFrom(log), open = minutesIn(log.slice(i));
     const r = fit.add ? addTime(tracker, ch, fit.add, Object.assign({}, o, { what: name })) : { tracker, ended: [], back: [] };
     const mine = fit.shared ? log.slice(0, i - 1).concat({ min: Math.max(min, log[i - 1].min), what: (fit.shared + ' + ' + name).slice(0, 80) }, log.slice(i))
       : log.slice(0, i).concat({ min, what: name, act: true }, open > min ? { min: open - min, what: '' } : []);
     const tr = Object.assign({}, r.tracker, { clock: Object.assign({}, clockOf(r.tracker), { log: mine.slice(-CLOCK_LOG) }) });
+    if (o.party && tr.gmClock && fit.add) tr.gmClock = Object.assign({}, tr.gmClock, { ahead: (tr.gmClock.ahead || 0) + fit.add });
     return Object.assign({ tracker: tr, ended: r.ended, back: r.back }, fit);
   }
 
@@ -3014,6 +3015,50 @@
       .filter((t) => t.left === 'day' || t.left > 0);
   }
   function untreat(tracker, id) { const treated = Object.assign({}, tracker.treated); delete treated[id]; return Object.assign({}, tracker, { treated }); }
+
+  /* ---------- The party's clock ----------
+   * With the GM Aid linked the GM runs the clock (PS.EXPLORE): its minutes open here, for your activities to fill. tracker.gmClock:
+   * { id, at, total, ran: what was last taken from it, ahead: minutes you used before the GM gave them }. */
+  /** The GM's clock as it is now, c: { id, at, total }, taken in. The first time only its place is noted. opts: addTime's, and
+   * skip(effect): the ones the GM Aid runs down itself (late: its new count of them is in here already). Time given covers what you are ahead by first; time taken back comes off
+   * what is still open, then puts you ahead. Returns null for no change, else { tracker, add, back, ended, uses, again }. */
+  function partyTime(tracker, ch, c, opts) {
+    const o = opts || {}, seen = tracker.gmClock, mark = (tr, ahead) => Object.assign({}, tr, { gmClock: { id: c.id, at: c.at, total: c.total, ran: c.ran || 0, ahead } }), none = { add: 0, back: 0, ended: [], uses: [], again: [] };
+    if (!seen || seen.id !== c.id) return Object.assign(none, { tracker: mark(tracker, 0) });
+    const d = c.at - seen.at, over = c.total !== Math.max(0, seen.total + d);
+    if (!d && !over) return null;
+    const tr = over ? clearClock(tracker) : tracker, had = over ? 0 : seen.ahead || 0;      // the GM started it over
+    // the GM Aid's own count of an effect has caught up with what your clock took (or fallen behind it) by this many minutes
+    const settle = (t, min) => (!min || !o.skip ? t : Object.assign({}, t, { effects: (t.effects || []).map((e) => {
+      if (!e.until || !o.skip(e)) return e;
+      const until = Object.assign({}, e.until, { ahead: Math.max(0, (e.until.ahead || 0) - min * 10) });
+      if (o.late) until.left += (e.until.ahead || 0) - until.ahead;
+      if (!until.ahead) delete until.ahead;
+      return Object.assign({}, e, { until });
+    }) }));
+    if (d >= 0) {
+      const used = Math.min(d, had), r = addTime(settle(tr, over ? seen.ahead || 0 : used), ch, d - used, o);
+      return Object.assign(none, { tracker: mark(r.tracker, had - used), add: d, ended: r.ended, uses: r.back });
+    }
+    const open = Math.min(openTime(tr), -d), r = windBack(tr, ch, open, o), rest = -d - open;
+    return Object.assign(none, { tracker: mark(settle(r.tracker, -rest), had + rest), back: -d, again: r.again });
+  }
+  /** What the GM's clock would do now, before it is taken in: null when nothing changed, else { d, over, first, long: [the effects of 10
+   * minutes or more it would end] }. first: this clock is new here, so only its place is noted. */
+  function partyDue(tracker, c, skip) {
+    const seen = tracker.gmClock;
+    if (!c) return null;
+    if (!seen || seen.id !== c.id) return { d: 0, over: false, first: true, long: [] };
+    const d = c.at - seen.at, over = c.total !== Math.max(0, seen.total + d), min = d - (over ? 0 : seen.ahead || 0);
+    return !d && !over ? null : { d, over, first: false, long: min > 0 ? timeEnds(tracker, min, skip).long : [] };
+  }
+  /** What the GM hears of your exploring (PS.DOING, without its id): what goes on, what filled the time, and what is planned. */
+  function doingNow(tracker, ch) {
+    const names = new Map((ch.tactics || []).map((t) => [t.key, t.name])), byId = new Map(ch.options.map((o) => [o.id, o])), log = clockOf(tracker).log;
+    return { ongoing: (tracker.ongoing || []).map((k) => names.get(k)).filter(Boolean), did: log.filter((x) => x.what).slice(-12).map((x) => ({ what: x.what, min: Math.min(1440, x.min) })),
+      plan: (tracker.explorePlan || []).filter((p) => !p.done && byId.get(p.id)).slice(0, 12).map((p) => ({ what: byId.get(p.id).name, min: minutesOf(byId.get(p.id), ch, p.min) })),
+      open: openTime(tracker), ahead: (tracker.gmClock && tracker.gmClock.ahead) || 0 };
+  }
 
   /** The clock back to nothing. What was used keeps its time. */
   function clearClock(tracker) { return Object.assign({}, tracker, { clock: { total: 0, at: clockOf(tracker).at, log: [] }, clockGone: [] }); }
@@ -3234,7 +3279,7 @@
 
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
-    timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, windBack, clearClock,
+    timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, windBack, clearClock, partyTime, partyDue, doingNow,
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,
     isActivity, toldTime, minutesOf, isDowntime, activityChips, timeNote, planExplore, togetherBy, toggleOngoing, scoutBonus, initiativeBonuses, initiative,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,

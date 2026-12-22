@@ -152,6 +152,17 @@
         reply(true, 'sent', ally ? 'Sent to the GM Aid.' : '');
       } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
     }
+    /* What the player's PC is doing while exploring, or the initiative they rolled: passed on when their token says the GM
+     * Aid takes it. */
+    async function sendDoing(raw) {
+      const reply = (ok, status, message) => link && link.send({ type: 'damage-result', id: raw && String(raw.id || '').slice(0, 64), ok, status, message });
+      if (!obr.broadcast || typeof raw.tokenId !== 'string') return reply(false, 'refused', 'This Owlbear page cannot pass that on.');
+      let item;
+      try { item = (await obr.items.get([raw.tokenId]))[0]; } catch (e) { return reply(false, 'refused', 'The map is not open.'); }
+      const at = item && OB.exploreOf(item), msg = PS.doingRequest(Object.assign({}, raw, { key: item && OB.linkOf(item), player: (player && player.name) || '' }));
+      if (!at || !msg || !(msg.kind === 'init' ? at.init : at.clock)) return reply(false, 'refused', 'The GM Aid isn\'t taking that.');
+      try { remember(msg.id); await obr.broadcast.send(PS.DOING, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
+    }
     function onMessage(msg) {
       if (msg.type === 'hello') sendRoom(true);
       else if (msg.type === 'hp') putHp(msg);
@@ -161,6 +172,7 @@
       else if (msg.type === 'end-turn') endTurn(msg);
       else if (msg.type === 'pc-change') sendShared(msg, false);
       else if (msg.type === 'ally') sendShared(msg, true);
+      else if (msg.type === 'doing') sendDoing(msg);
       else if (msg.type === 'peers') {
         const had = ledgers;
         ledgers = msg.ledger | 0;

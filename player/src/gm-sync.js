@@ -127,5 +127,13 @@
   /** An effect's records to give to allies: not switched on, whatever it is here. */
   function gift(effect) { const e = Object.assign({}, effect); delete e.armed; delete e.gm; delete e.by; delete e.byName; return pack(e); }
 
-  return { pack, unpack, stateOf, theirState, merge, diff, signature, gift };
+  /** The tracker once these changes (diff's) are sent. An effect the GM Aid gets for the first time goes with the time it has left
+   * now, so nothing the clock took before counts against it. */
+  function sent(base, d, tracker) {
+    const fresh = new Set(d.put.map(PS.groupOf).filter((g) => !(base && base.effects[g])));
+    if (!(tracker.effects || []).some((e) => fresh.has(e.id) && e.until && e.until.ahead)) return tracker;
+    return Object.assign({}, tracker, { effects: tracker.effects.map((e) => { if (!fresh.has(e.id) || !e.until) return e; const until = Object.assign({}, e.until); delete until.ahead; return Object.assign({}, e, { until }); }) });
+  }
+
+  return { sent, pack, unpack, stateOf, theirState, merge, diff, signature, gift };
 });
