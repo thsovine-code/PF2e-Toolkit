@@ -1240,8 +1240,19 @@ header.top { z-index: 30; }
 .gm-differs { font-style: normal; font-size: .6em; margin-left: 4px; color: var(--garnet-text); cursor: help; }
 .fx-gm { color: var(--gold); }
 .tchip.given { font: inherit; font-size: 11.5px; line-height: 1.4; border-color: var(--verdigris-dim); background: transparent; color: var(--bone); cursor: pointer; }
-.allies .tname { flex: 1; cursor: default; }
 .give-box { width: min(420px, 94vw); }
 .give-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
 .give-list label { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-top: 1px solid var(--surface-line); cursor: pointer; }
 .give-list label .quiet { margin-left: auto; }
+.heal-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 5px; font-size: 12px; }
+.heal-row { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11.5px; }
+.heal-row input { width: 56px; }
+.heal-for { align-items: center; }
+.roll-parts { list-style: none; margin: 5px 0 0; padding: 0; font-size: 11.5px; line-height: 1.45; color: var(--bone-dim); }
+.roll-parts b { display: inline-block; min-width: 2.2em; font-family: var(--font-mono); }
+.roll-parts .fx-up b { color: var(--verdigris); }
+.roll-parts .fx-down b { color: var(--garnet-text); }
+.roll-parts .fx-up, .roll-parts .fx-down { color: var(--bone); }
+.roll-parts .off { opacity: .65; }
+.roll-parts .off b, .roll-parts .off .rp-l { text-decoration: line-through; }
+.dr-mods { flex: 1 0 100%; font-size: 11px; color: var(--bone-faint); }

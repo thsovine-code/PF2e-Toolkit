@@ -214,6 +214,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - Effects gain `gm`, `by`, `byName`. Only `R.CONDITIONS` keys are sent; EXTRA_CONDITIONS stay here.
   - Allies: `OB.allies`, `allyRows`, `openGive` / `giveNow` / `sendAlly` / `endGiven`; LIST's `many` starts everyone ticked. The
     companion fills in the keys from the tokens (`sendShared`), never from the page.
+- Healing: `O.healSpell(o, ch, { castRank, actions })` is every healing spell but Harm and Heal (`vitalCast`). `healFor` (data,
+  in ROOT_DATA: 'me' or an ally's id) is who it is for, picked in Allies or on a card (`healsOne`). `healAmountOf(e)` is what an
+  entry's roll came to; the `heal-btns` component gives it out (`healPicked`, `healMe`, `openGive`). `hl.cast` puts a healing
+  spell just cast in the highlight (row kind 'cast').
+- What went into a check: `O.rollParts(roll, effects)` → `{ base, mods: [{ label, value, type, from, applied, why }] }`; rollCheck
+  keeps `base`, `mods` and `against` (a target's DC lowered by its conditions) on the entry. Shown by the `roll-parts` component
+  in the highlight and by `partsLine` on done This turn steps.
 - Hit points: `O.parseHp(text)` ("-7", "+5", "30", "=30", "t5") and `O.applyHp(hp, max, kind, n)`. The side panel's
   Hit points box shows them; the header's HP stat only shows with the side panel and the bottom bar off.
 - Panels (prefs.panels 'side' | 'bottom' | 'none'; computeds `sideOn`, `footOn`): Hit points, States, Hands and

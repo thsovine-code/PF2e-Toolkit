@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=21230995">
+<link rel="stylesheet" href="src/styles.css?v=34ebb3e9">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -189,7 +189,7 @@
       <h3 id="give-title">{{ give.kind === 'heal' ? 'Heal ' + give.amount + ' HP' : 'Give ' + give.effect.label }}</h3>
       <p class="quiet" v-if="give.kind === 'effect'">{{ give.effect.mods.map(modText).join('; ') }}, {{ fxLeft(give.effect) }}.</p>
       <div class="give-list">
-        <label v-if="!give.mine && !(give.kind === 'heal' && give.entry.healedMe)"><input type="checkbox" :checked="give.picked.includes('me')" @change="toggleGive('me')"> <b>You</b><span class="quiet">{{ hpNow }}/{{ hpMax }} HP</span></label>
+        <label v-if="!give.mine && !(give.kind === 'heal' && (give.entry.healedMe || !give.entry.canHealMe))"><input type="checkbox" :checked="give.picked.includes('me')" @change="toggleGive('me')"> <b>You</b><span class="quiet">{{ hpNow }}/{{ hpMax }} HP</span></label>
         <label v-for="a in allies" :key="a.id"><input type="checkbox" :checked="give.picked.includes(a.id)" @change="toggleGive(a.id)"> <b>{{ a.name }}</b><span class="quiet" v-if="a.hp !== null">{{ a.hp }}/{{ a.maxHp }} HP</span></label>
       </div>
       <p class="quiet">Check they are in range: the app doesn't measure it.<template v-if="allies.some(a => a.mode === 'ask')"> The GM confirms it first.</template></p>
@@ -481,8 +481,7 @@
               <div class="quiet" v-if="e.outcome.notApplied">Roll only: nothing was put on you.</div>
               <button class="mini-btn primary" v-if="e.outcome.heal && e.healed === undefined" @click="rollHealing(e)">Roll healing {{ e.outcome.heal.formula }}</button>
               <span class="quiet" v-else-if="e.outcome.heal">Healed {{ e.healed }} HP</span>
-              <button class="mini-btn" v-if="e.outcome.heal && e.canHealMe && e.healed > 0 && !e.healedMe" @click="healMe(e, e.healed)" title="It was for you: your HP goes up by this much">Heal me {{ e.healed }}</button>
-              <button class="mini-btn" v-if="e.outcome.heal && e.healed > 0 && !e.healSent && allies.length" @click="openGive({ kind: 'heal', amount: e.healed, title: e.title, entry: e })">Heal an ally&hellip;</button>
+              <heal-btns v-if="e.outcome.heal && e.healed > 0" :e="e" :n="e.healed" :many="!!e.healMany"></heal-btns>
               <button class="mini-btn" v-if="e.outcome.damage" @click="rollOutcomeDamage(e)">Roll {{ e.outcome.damage.formula }} {{ e.outcome.damage.type }}{{ e.heal ? ' (to the patient)' : '' }}</button>
             </div>
             <div class="lb pick" v-else-if="e.skillAction && !e.degree">
@@ -525,8 +524,7 @@
                 <span class="quiet" v-if="e.rolled">{{ e.rolled.total }} rolled: {{ e.rolled.text }}</span>
               </div>
               <div class="also-heals" v-if="e.alsoHeals">{{ e.alsoHeals }}<template v-if="e.rolled">{{ ' ' }}<b>{{ e.rolled.total }} HP</b></template>
-                <button class="mini-btn" v-if="e.rolled && e.canHealMe && !e.healedMe" @click="healMe(e, e.rolled.total)" title="You are in the area: your HP goes up by this much">Heal me {{ e.rolled.total }}</button>
-                <button class="mini-btn" v-if="e.rolled && e.alsoHeals && !e.healSent && allies.length" @click="openGive({ kind: 'heal', amount: e.rolled.total, title: e.title, entry: e })">Heal allies&hellip;</button>
+                <heal-btns v-if="e.rolled" :e="e" :n="e.rolled.total" many></heal-btns>
               </div>
             </div>
           </li>
@@ -578,7 +576,8 @@
                       <span class="dr" v-for="r in stepRolls(s.entry.key)" :key="r.id" :class="'t-' + r.tone">
                         <span class="dr-die" v-if="r.natural !== null" :title="'d20 ' + r.natural"><svg class="d20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2 20.6 7.1v9.8L12 21.8l-8.6-4.9V7.1z"/><path d="M12 7.4 16.6 15.3H7.4zM12 2.2v5.2M3.4 7.1l4 8.2M20.6 7.1l-4 8.2M7.4 15.3 12 21.8l4.6-6.5"/></svg>{{ r.natural }}</span>
                         <b v-if="r.total !== null">{{ r.total }}</b><span class="dr-res" v-if="r.result">{{ r.result }}</span>
-                        <span class="dr-dmg" v-if="r.dmg !== null">{{ r.dmg }} damage</span></span>
+                        <span class="dr-dmg" v-if="r.dmg !== null">{{ r.dmg }} damage</span><span class="dr-dmg" v-if="r.heal !== null">{{ r.heal }} healed</span>
+                        <span class="dr-mods" v-if="r.mods">{{ r.mods }}</span></span>
                     </div>
                     <span class="quiet" v-else>Done this turn</span></div>
                   <div class="card done-card" v-else><span class="quiet">No longer on this character</span></div>
@@ -651,6 +650,7 @@
                   <roll-reel :value="s.total" :mod="s.mod" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" @landed="s.slot.landed = true"></roll-reel>
                   <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.result }}<span class="sr-only"> {{ s.total }}</span></b><span v-if="s.slot.landed && s.note">{{ s.note }}</span></div>
                 </div>
+                <roll-parts v-if="s.slot.landed && s.parts" :e="s.entry"></roll-parts>
                 <!-- its damage: the result's button lit; dimmed (still there) once it missed -->
                 <div class="hl-dmg-btns" v-if="s.dmg && s.slot.landed" :class="{ dim: s.dmg.missed }" role="group" :aria-label="'Damage for ' + s.label">
                   <button type="button" :class="{ lit: s.dmg.hit }" @click="hlDamage(s.entry, false)" :title="s.dmg.missed ? 'It missed: roll its damage anyway' : 'Roll its damage'">Damage</button>
@@ -661,6 +661,13 @@
                   <button type="button" class="lit" @click="hlOut(s.entry)" :title="s.out.heal ? 'Roll the healing (with Dice+ when it is on)' : 'Roll it'">{{ s.out.text }}</button>
                 </div>
               </div>
+              <!-- a healing spell just cast: its healing to roll, and who gets it -->
+              <div class="hl-check heal" v-else-if="s.kind === 'cast'">
+                <div class="hl-label">{{ s.entry.title }}</div>
+                <div class="hl-res" v-if="s.amount"><b>{{ s.amount }} HP healed</b></div>
+                <heal-btns v-if="s.amount" :e="s.entry" :n="s.amount" :many="!!(s.entry.healMany || s.entry.alsoHeals)"></heal-btns>
+                <div class="hl-dmg-btns heal" v-else><button type="button" class="lit" @click="hlCast(s.entry)">{{ s.text }}</button></div>
+              </div>
               <!-- damage: once sent (or applied) it folds to one thin line -->
               <div class="hl-check hl-dmg hl-thin" v-else-if="s.done" :class="{ under: s.under, heal: s.heal }" :title="s.brk">
                 <b>{{ s.total }}</b> {{ s.heal ? 'HP healed' : 'damage' }}<span class="hl-brk" v-if="s.brk"> {{ s.brk }}</span><span class="hl-done">{{ s.done }}</span>
@@ -669,8 +676,9 @@
                 <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
                   <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.heal ? 'hit' : 'dmg'" @landed="s.slot.landed = true"></roll-reel>
-                  <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.heal ? 'HP healed' : 'damage' }}<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span></div>
+                  <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.heal ? 'HP healed' : 'damage' }}<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span><span class="hl-brk" v-if="s.slot.landed && s.why">with {{ s.why }}</span></div>
                 </div>
+                <heal-btns v-if="s.slot.landed && s.from" :e="s.from" :n="healAmountOf(s.from)" :many="!!(s.from.healMany || s.from.alsoHeals)"></heal-btns>
                 <div class="hl-send" v-if="s.slot.landed && s.act">
                   <button type="button" v-if="s.act === 'send'" @click="sendDamage(s.target, s.entry.total, s.entry, s.entry.parts)" :title="'Send ' + s.entry.total + ' damage to ' + s.target.name + ' in the GM Aid' + (s.target.damage === 'ask' ? ' (the GM confirms it)' : '') + ': its resistances and weaknesses are worked out there'">Send {{ s.entry.total }} to {{ s.target.name }}</button>
                   <button type="button" v-else-if="s.act === 'apply'" @click="hurtTarget(s.target, s.entry.total, 'damage', s.entry)" :title="'Take ' + s.entry.total + ' off ' + s.target.name + '\'s HP'">Apply {{ s.entry.total }} to {{ s.target.name }}</button>
@@ -753,8 +761,13 @@
         <!-- Allies: the other PCs and creatures on your side, from the GM Aid. What you gave them can be ended here. -->
         <section class="panel targets allies" v-if="allyRows.length">
           <h4 class="t-head">Allies<button type="button" class="t-add" @click="fxAdd = { allies: true }; openFxAdd()" title="Give allies an effect (Aid, Guidance, your own...)" aria-label="Give allies an effect">+</button></h4>
-          <ul class="tlist"><li v-for="a in allyRows" :key="a.id" class="live ally" :class="{ down: a.hp === 0 }">
-            <div class="tline"><span class="tname">{{ a.name }}</span><span class="thp" v-if="a.hp !== null">{{ a.hp }}<template v-if="a.maxHp !== null">/{{ a.maxHp }}</template> HP</span></div>
+          <ul class="tlist"><li v-for="a in allyRows" :key="a.id" class="live ally" :class="{ down: a.hp === 0, on: healFor === a.id }">
+            <div class="tline"><button type="button" class="tname" :aria-pressed="healFor === a.id" @click="pickHeal(a.id)" :title="healFor === a.id ? 'Your healing is for ' + a.name + '. Click to pick nobody.' : 'Pick ' + a.name + ' for your healing'">{{ a.name }}</button><span class="thp" v-if="a.hp !== null">{{ a.hp }}<template v-if="a.maxHp !== null">/{{ a.maxHp }}</template> HP</span></div>
+            <form class="heal-row" v-if="healFor === a.id" @submit.prevent="healPicked(Number(healAmount), null)">
+              <input type="number" min="1" max="999" v-model="healAmount" placeholder="HP" :aria-label="'HP to heal ' + a.name">
+              <button class="mini-btn" type="submit" :disabled="!(healAmount > 0)" title="For healing you didn't roll here: a potion, say">Heal</button>
+              <span class="quiet">or roll a healing spell or check</span>
+            </form>
             <div class="tchips" v-if="a.conditions.length || a.given.length">
               <span v-for="c in a.conditions" :key="c.key" class="tchip gm" :title="conditionTip(c.key)">{{ conditionLabel(c) }}</span>
               <button type="button" v-for="g in a.given" :key="g.group" class="tchip given" @click="endGiven(g.group, g.label, (tracker.effects || []).some(e => e.id === g.group))" :title="'From you. Click to end ' + g.label + ' for everyone who has it from you.'">{{ g.label }} &times;</button>
@@ -927,6 +940,27 @@
 
   <div class="toast" v-if="message" @click="message = ''">{{ message }}</div>
 </div>
+
+<!-- Who gets the healing just rolled (heal-btns): the one picked straight away, or anyone else -->
+<template id="heal-btns">
+  <div class="heal-btns">
+    <span class="quiet" v-if="e.healedMe">You healed {{ n }}. </span>
+    <span class="quiet" v-if="e.healSent">Sent to {{ e.healedWho }}.</span>
+    <template v-if="many || !(e.healSent || e.healedMe)">
+      <button type="button" class="mini-btn primary" v-if="!many && healTo && (healTo.id !== 'me' || e.canHealMe)" @click="healPicked(n, e)">Heal {{ healTo.name }} {{ n }}</button>
+      <button type="button" class="mini-btn" v-if="e.canHealMe && !e.healedMe && (many || healFor !== 'me')" @click="healMe(e, n)" title="Your HP goes up by this much">Heal me {{ n }}</button>
+      <button type="button" class="mini-btn" v-if="allies.length && !e.healSent" @click="openGive({ kind: 'heal', amount: n, title: e.title, entry: e, many })">{{ many ? 'Heal allies' : healTo ? 'Someone else' : 'Heal an ally' }}&hellip;</button>
+    </template>
+  </div>
+</template>
+<!-- A check's bonus taken apart (roll-parts). One that didn't count is struck through, with why. -->
+<template id="roll-parts">
+  <ul class="roll-parts" aria-label="What went into it">
+    <li><b>{{ signed(e.base) }}</b> on your sheet</li>
+    <li v-for="(m, i) in e.mods" :key="i" :class="{ off: !m.applied, 'fx-up': m.applied && m.value > 0, 'fx-down': m.applied && m.value < 0 }"><b>{{ signed(m.value) }}</b> <span class="rp-l">{{ m.label }}</span> <span class="quiet">{{ [m.type, m.from, m.why].filter(Boolean).join(', ') }}</span></li>
+    <li v-if="e.against" class="quiet">{{ e.against }}</li>
+  </ul>
+</template>
 
 <!-- AC, the three saves as one joined chip, and Perception (the stat-chips component): in the header, or in the bottom
      bar's Hit points panel. hp: the HP stat as well. -->
@@ -1167,6 +1201,10 @@
       </select>
       <span class="quiet">heals {{ healFormula(healNow(c.o).tier, false) }}, critical {{ healFormula(healNow(c.o).tier, true) }}</span>
     </label>
+    <!-- a card that heals: who it is for (the same pick as clicking them in Allies) -->
+    <div class="extras heal-for" v-if="healsOne(c.o, step)" role="group" aria-label="Who it heals"><span class="quiet">Heals</span>
+      <button v-for="a in [{ id: 'me', name: 'You' }].concat(allies)" :key="a.id" class="extra" :class="{ on: healFor === a.id }" :aria-pressed="healFor === a.id" @click.stop="pickHeal(a.id)">{{ a.name }}</button>
+    </div>
 
     <div class="extras fx-offers" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
@@ -1215,7 +1253,7 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=42972317"></script>
 <script src="src/character.js?v=285d5b65"></script>
-<script src="src/options.js?v=b7d73c4f"></script>
+<script src="src/options.js?v=e38670ce"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1223,6 +1261,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=f4143665"></script>
+<script src="src/app.js?v=734c95dc"></script>
 </body>
 </html>

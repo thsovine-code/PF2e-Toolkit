@@ -1135,3 +1135,26 @@ test('healing checks: Medic Dedication adds 5, 10 or 15 HP at DC 20, 30 or 40', 
   assert.deepStrictEqual(hc.tiers.map((t) => t.medic), [0, 5, 10, 15]);
   assert.strictEqual(O.healFormula(O.healTier(hc, 40), false), '2d8+65');
 });
+
+test('healing spells: what they heal, by rank and actions; and who they can be for', () => {
+  const list = require('../../shared/data/spells.json'), ch = {};
+  const card = (name, rank) => { const s = list.find((x) => x.name === name); return { name, text: s.text, traits: s.traits, costs: / or | to /.test(s.time) ? [1, 2] : null,
+    spell: { rank: s.rank, save: s.save, area: s.area, target: s.target, damage: Object.values(s.damage || {}), base: s, castRank: rank } }; };
+  const h = (name, rank, actions) => O.healSpell(card(name, rank), ch, { castRank: rank, actions });
+  assert.deepStrictEqual(h('Soothe', 1), { heal: '1d10+4', many: false, self: true, only: false });
+  assert.match(h('Soothe', 3).heal, /^3d10\+12$/);
+  assert.strictEqual(h('Lay on Hands', 4).heal, '24');
+  assert.deepStrictEqual([h('Heal Animal', 2, 1).heal, h('Heal Animal', 2, 2).heal, h('Heal Animal', 2, 2).self], ['2d8', '2d8+16', false]);
+  assert.strictEqual(h('Soothing Ballad', 7).many, true);
+  assert.strictEqual(h('Harmonize Self', 2).only, true);
+  assert.strictEqual(h('Life Link', 1).self, false);
+  for (const n of ['Heal', 'Restoration', 'Cloak of Light', 'Life Siphon']) assert.strictEqual(h(n, 4), null, n);
+});
+
+test('roll parts: the sheet\'s number, then each modifier with its source, and the ones that didn\'t count', () => {
+  const effects = [{ id: 'g', label: 'Guidance', byName: 'Val', source: 'Spell' }, { id: 'c', label: 'Curse', gm: true }, { id: 'b', label: 'Bless', source: 'Spell' }];
+  const p = O.rollParts({ bonus: 8, mods: [{ label: 'Guidance', type: 'status', value: 1, fx: 'g', applied: true }, { label: 'Bless', type: 'status', value: 1, fx: 'b', applied: false, reason: 'Only the highest status bonus applies' },
+    { label: 'Curse', type: 'untyped', value: -2, fx: 'c', applied: true }, { label: 'Frightened 1', type: 'status', value: -1, applied: true }] }, effects);
+  assert.strictEqual(p.base, 10);
+  assert.deepStrictEqual(p.mods.map((m) => [m.label, m.type, m.from, m.why]), [['Guidance', 'status', 'from Val', ''], ['Bless', 'status', 'Spell', 'Only the highest status bonus applies'], ['Curse', '', 'from the GM', ''], ['Frightened 1', 'status', '', '']]);
+});

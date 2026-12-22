@@ -867,6 +867,41 @@
       self: isUndead(ch) ? kind === 'harm' : kind === 'heal' || invert };
   }
 
+  /* More healing with two actions, per spell rank (their text). */
+  const TWO_ACTION_HEAL = { 'heal animal': 8, 'heal companion': 8 };
+  /**
+   * The other healing spells (Soothe, Lay on Hands): { heal: formula at the rank cast, many (an area's, or several
+   * targets), self (it can be you), only (it is always you) }. Null for Harm and Heal (vitalCast), a spell with a save,
+   * and one whose text doesn't restore its dice as Hit Points in one go.
+   */
+  function healSpell(o, ch, opts) {
+    const s = o && o.spell, p = opts || {}, key = o ? SP.nameKey(o.name) : '';
+    if (!s || s.save || vitalKind(o) || isSpellAttack(o) || !o.traits.includes('healing') || key === 'life siphon') return null;
+    const rank = Number(p.castRank) || Number(s.castRank) || Number(s.rank) || 1, text = String(o.text || '');
+    const entries = spellEntries(o, p.castRank);
+    if (key === 'lay on hands') return { heal: String(6 * rank), many: false, self: true, only: false };
+    if (!entries.length || !/Hit Points|\bHP\b/.test(text)) return null;
+    const more = TWO_ACTION_HEAL[key] && p.actions === 2 ? '+' + TWO_ACTION_HEAL[key] * rank : '';
+    const target = String(s.target || '');
+    return { heal: entries.map((d) => d.formula).join('+') + more, many: !!s.area || /up to|creatures|allies/.test(target),
+      self: !/other than you|your animal companion|animal|thrall/.test(target), only: !target && !s.area && /\byou regain\b/i.test(text) };
+  }
+
+  /* ---------- What went into a check ---------- */
+  /**
+   * A roll's bonus taken apart, for its result: { base (the sheet's number), mods: [{ label, value, type, from, applied, why }] }.
+   * roll: { bonus, mods }; effects: the tracker's as the roll was made, which say where a bonus came from ("from Val").
+   * A modifier that didn't count (a second status bonus) stays in, with why.
+   */
+  function rollParts(roll, effects) {
+    const mods = (roll.mods || []).map((m) => {
+      const e = m.fx ? (effects || []).find((x) => x.id === m.fx) : null;
+      const from = !e ? '' : e.byName ? 'from ' + e.byName : e.gm ? 'from the GM' : e.source || '';
+      return { label: m.label, value: m.value, type: m.type && m.type !== 'untyped' ? m.type : '', from, applied: !!m.applied, why: m.applied ? '' : m.reason || 'not counted' };
+    });
+    return { base: roll.bonus - mods.reduce((n, m) => n + (m.applied ? m.value : 0), 0), mods };
+  }
+
   /** What each of the target's save results does: { basic, statistic, dc, onSuccess, results: [{ degree, label, text, share }] }
    *  share: the part of the damage taken (0, 0.5, 1, 2); null when the spell deals none. Null when the spell has no save. */
   function saveResults(o) {
@@ -2089,5 +2124,5 @@
     CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, vitalKind, vitalCast, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
-    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage };
+    targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };
 });

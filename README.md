@@ -447,7 +447,7 @@ beside a page means something on it is changed from the default.
   Dismiss, High Jump and Drop Prone leave the cards. A search still finds them, and a favorite stays.
 - **This turn's height:** the line under the This turn row (This turn, the Reactions column and the roll highlight) is
   a divider: drag it for the row's height, double-click for the default. It's there whichever of them are on.
-- **Done steps** in This turn keep what they rolled, dimmed: the d20, the total and result, and the damage once
+- **Done steps** in This turn keep what they rolled, dimmed: the d20, the total and result, what went into it, and the damage once
   rolled.
 - **Cards:** hide what you can't use; hide untrained skills; spells as rows; feat reminders, and **reminders as chips**
   (only the feats' names, below); traits; rules text open on
@@ -498,8 +498,11 @@ as wide as the Targets and Rolls column, with your latest attack or check, big:
   about a second and lands on the die. The modifier pops up beside it ("+10"), and the number bounces to the total.
   It flashes green for a hit or success, gold for a critical, red for a miss; then the result shows, and **needs 9+**
   once the target's numbers are known. The reel's window is the dark of your colours (a dark sepia with Parchment).
+- Under the result is what went into it: the number on your sheet, then each bonus and penalty with its type and where it
+  came from ("+1 Guidance status, from Kyra", "-1 Frightened 1 status"). One that didn't count is struck through, with
+  why ("Only the highest status bonus applies"). If the target's conditions lowered its DC, that is there too.
 - **Damage | Crit** under an attack rolls its damage, the result's button lit; after a miss both stay, dimmed.
-- A skill check's own roll goes under it: **Roll healing** after Treat Wounds or Battle Medicine (it lands green), or a
+- A healing spell puts its **Roll healing** there, then who gets it. A skill check's own roll goes under it: **Roll healing** after Treat Wounds or Battle Medicine (it lands green), or a
   result's damage (a critical Trip's 1d6).
 - The Strikes of one activity (Double Slice, Flurry of Blows) land side by side. An attack's damage tumbles right
   under it (each Strike of a Double Slice its own) and lands with a white flash; damage from elsewhere (a save spell)
@@ -639,7 +642,10 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
 - **A small ≠ beside your AC** means the GM Aid has another total for you; point at it to see both. Most often one of
   the two has older numbers for your character.
 - **Allies.** Under Targets: the other characters, and living creatures on your side in a live encounter, with their HP
-  where the GM shows it. After a healing roll, **Heal an ally** lets you tick who gets it. After casting Bless, Guidance
+  where the GM shows it. **To heal one**, click their name in Allies, or under **Heals** on the healing card (Heal,
+  Soothe, Lay on Hands, Battle Medicine...). Once the healing is rolled, **Heal Kyra 14** in the roll highlight, or in
+  Rolls, sends it; **Someone else** lets you change your mind, and an area's healing lets you tick everyone in it. For a
+  potion, type the HP in the picked ally's row. After casting Bless, Guidance
   or an anthem, **Give to allies** does the same (an area's starts with everyone ticked); so does **+** in Allies, or an
   effect of your own once you open it. The GM Aid puts it on, at once or after asking the GM. Distance isn't checked. It
   runs down on your turns. Click a chip under an ally, or **Remove from everyone** on yours, to end it early for all.

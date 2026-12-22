@@ -311,6 +311,8 @@
         gmBase: saved.gmBase || {},
         gmPending: null,
         gmSilent: false,       // the last change got no answer: said once, tried again with the next
+        healFor: '',           // who your next healing is for, picked in Allies or on a healing card: 'me', an ally's id, or ''
+        healAmount: '',        // the HP typed in the picked ally's row
         give: null,            // the window that gives healing or an effect to allies: { kind, effect | amount, title, picked, entry }
         linkRelay: LINK_RELAY,
         rolling: 0,            // rolls out with Dice+
@@ -436,6 +438,12 @@
       },
       /** The allies you can heal or give an effect to through the GM Aid (OB.allies). */
       allies() { return this.gmPc && this.gmPc.ally ? OB.allies(this.room.tokens, this.myToken.id) : []; },
+      /** The one picked for your healing: { id, name }, or null (nobody, or no longer there). */
+      healTo() {
+        if (this.healFor === 'me') return { id: 'me', name: 'you' };
+        const a = this.allies.find((x) => x.id === this.healFor);
+        return a ? { id: a.id, name: a.name } : null;
+      },
       /** Each with the effects it has from you: [{ ...ally, given: [{ group, label }] }]. */
       allyRows() {
         const me = this.myToken && OB.linkOf(this.myToken);
@@ -504,8 +512,9 @@
           if (e && e.needs) bits.push('needs ' + (e.needs >= 21 ? 'a 20' : e.needs + '+'));
           else if (e && e.dcHidden && e.targetName) bits.push('vs ' + e.targetName);
           // mod: the check's modifier, so the reel lands on the d20 first (none for Assurance, which has no die)
+          const parts = e && e.mods ? { base: e.base, mods: e.mods, against: e.against } : null;
           const mod = e && Number.isFinite(e.natural) && Number.isFinite(e.total) ? e.total - e.natural : null;
-          return { slot: s, key: s.key, label: s.label, lo: s.lo, hi: s.hi, n: s.n, entry: e, total: e ? e.total : null, mod,
+          return { parts, slot: s, key: s.key, label: s.label, lo: s.lo, hi: s.hi, n: s.n, entry: e, total: e ? e.total : null, mod,
             tone: e ? this.hlTone(e.degree) : 'plain', result: e ? ((e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '') : '', note: bits.join(' · '),
             // an attack with damage: Damage | Crit under it (dimmed once it missed)
             dmg: e && e.attack && e.damage && e.damage.length ? { hit: !!(e.outcome && e.outcome.hit && !e.outcome.crit), crit: !!(e.outcome && e.outcome.crit), missed: !!(e.outcome && !e.outcome.hit) } : null,
@@ -515,6 +524,10 @@
         // what shows, in order: each check with its own damage under it, then damage from elsewhere, then the turn's total
         const rows = [];
         checks.forEach((c) => { rows.push(Object.assign({ kind: 'check' }, c)); if (c.slot.damage) rows.push(this.hlDamageRow(c.slot.damage, true)); });
+        // a healing spell just cast: its healing to roll, then (a set amount, or a save spell's area) who gets it
+        const c = h.cast ? entry(h.cast) : null;
+        if (c && !h.damage) rows.push({ kind: 'cast', key: 'c' + c.id, entry: c, amount: this.healAmountOf(c),
+          text: c.outcome && c.outcome.heal ? (/^\d+$/.test(c.outcome.heal.formula) ? 'Heal ' : 'Roll healing ') + c.outcome.heal.formula : 'Roll it' });
         if (h.damage) rows.push(this.hlDamageRow(h.damage, false));
         return { key: h.key, checks, rows, turn: h.turn || null };
       },
@@ -863,7 +876,7 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.linkSynced = {}; this.gmPending = null; this.give = null; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
       'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
@@ -1010,6 +1023,8 @@
         const at = this.castRank[o.id];
         let d = o.spell && Array.isArray(o.spell.damage) ? o.spell.damage : [];
         if (at && o.spell.base && at !== Number(o.spell.rank)) d = SP.damageAt(o.spell.base, at);    // heightened in a higher slot
+        const mends = O.healSpell(o, this.character, { castRank: at });
+        if (mends) return Dice.merge(mends.heal) + ' healing';
         if (O.vitalKind(o) && this.vitalMode(o, step) === 'heal') return d.map((x) => Dice.merge(x.formula)).join(' + ') + ' healing';
         if (o.spell) d = O.damageWith(d, O.damageStat(o), O.whoOf(this.character, this.shown)).damage;
         return d.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
@@ -1760,6 +1775,13 @@
             if (vital.both) e.alsoHeals = this.cap(vital.heals) + ' creatures in the ' + vital.where + ' regain the amount rolled, with no save.';
             else if (vital.heal) e.outcome = { label: 'Healing', cls: 'success', text: 'One willing creature (' + vital.heals + '), ' + (vital.where === 'touch' ? 'by touch' : 'within ' + vital.where) + ', regains ' + vital.heal + ' HP.', applied: [], heal: { formula: vital.heal } };
           }
+          // The other healing spells: the same healing to roll.
+          const mends = vital ? null : O.healSpell(o, this.character, { actions, castRank });
+          if (mends) {
+            Object.assign(e, { canHealMe: mends.self, healMany: mends.many });
+            e.outcome = { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : mends.many ? 'Each target regains ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } };
+          }
+          if (this.hlOn && (e.outcome && e.outcome.heal || e.alsoHeals)) this.hl = { key: ++hlSeq, checks: [], damage: null, cast: e.id };
           const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(o));
           if (save) {
             // (Harm and Heal in an area: the one roll heals as well, so a damage bonus stays out of it)
@@ -1954,9 +1976,11 @@
       rollHealing(e) {
         const h = e.outcome && e.outcome.heal;
         if (!h) return Promise.resolve(null);
-        return this.rollWith(e.title + ' healing', (rng) => Dice.roll(h.formula, rng), undefined, { ok: e.offTurnOk, src: e, heal: true }).then((r) => {
+        if (/^\d+$/.test(h.formula)) { e.healed = Number(h.formula); return Promise.resolve(null); }   // Lay on Hands: nothing to roll
+        const title = /\bheal/i.test(e.title) ? e.title : e.title + ' healing';
+        return this.rollWith(title, (rng) => Dice.roll(h.formula, rng), undefined, { ok: e.offTurnOk, src: e, heal: true }).then((r) => {
           e.healed = r.total;
-          this.addLog({ title: e.title + ' healing', sub: h.formula + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, healing: true, src: e.id });
+          this.addLog({ title, sub: h.formula + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, healing: true, src: e.id });
           return r;
         });
       },
@@ -2040,9 +2064,9 @@
       stepRolls(key) {
         return this.log.filter((e) => e.planKey === key).reverse().map((e) => {
           const d = O.dealtDamage([e], (x) => this.saveRowFor(x));
-          return { id: e.id, natural: Number.isFinite(e.natural) ? e.natural : null, total: Number.isFinite(e.total) ? e.total : null,
+          return { id: e.id, mods: e.mods ? this.partsLine(e) : '', heal: this.healAmountOf(e) || null, natural: Number.isFinite(e.natural) ? e.natural : null, total: Number.isFinite(e.total) ? e.total : null,
             tone: this.hlTone(e.degree), result: (e.attack && e.outcome && e.outcome.label) || e.degreeLabel || '', dmg: d.count ? d.total : null };
-        }).filter((r) => r.natural !== null || r.total !== null || r.dmg !== null);
+        }).filter((r) => r.natural !== null || r.total !== null || r.dmg !== null || r.heal !== null);
       },
       /** round: the GM Aid's round, when it sent one. */
       newTurn(round) {
@@ -2504,9 +2528,27 @@
         if (!this.allies.length) { this.flash('No allies to help: they need tokens linked in the GM Aid, and the GM to allow it.'); return; }
         const mine = what.kind === 'effect' && (this.tracker.effects || []).some((e) => e.id === what.effect.id);
         this.give = Object.assign({ picked: what.many ? ['me'].concat(this.allies.map((a) => a.id)) : [], mine }, what);
-        if (mine) this.give.picked = this.give.picked.filter((x) => x !== 'me');
+        if (mine || (what.kind === 'heal' && (what.entry.healedMe || !what.entry.canHealMe))) this.give.picked = this.give.picked.filter((x) => x !== 'me');
       },
       toggleGive(id) { const p = this.give.picked; this.give.picked = p.includes(id) ? p.filter((x) => x !== id) : p.concat(id); },
+      /** Picks who your healing is for (again: nobody). */
+      pickHeal(id) { this.healFor = this.healFor === id ? '' : id; this.healAmount = ''; },
+      /** Whether a card heals someone you can pick here (an area's spell asks once it is rolled), so it shows who. */
+      healsOne(o, step) {
+        if (!this.allies.length) return false;
+        if (O.vitalKind(o)) return this.vitalMode(o, step) === 'heal';
+        const h = O.healSpell(o, this.character);
+        return h ? !h.many && !h.only : !!this.healNow(o);
+      },
+      /** Healing sent to the one picked: n HP, from a log entry (null: typed in by hand). */
+      healPicked(n, e) {
+        const to = this.healTo;
+        if (!to || !(n > 0)) return;
+        if (to.id === 'me') { this.healMe(e, n); return; }
+        if (!this.sendAlly({ kind: 'heal', amount: n, targets: [to.id], title: e ? e.title : 'Healing' }, n + ' healing to ' + to.name)) return;
+        if (e) { e.healSent = true; e.healedWho = to.name; }
+        this.healAmount = '';
+      },
       giveNow() {
         const g = this.give, others = this.allies.filter((a) => g.picked.includes(a.id)), me = g.picked.includes('me');
         if (!others.length && !me) return;
@@ -2518,7 +2560,7 @@
         this.give = null;
         if (me && g.kind === 'heal') this.healMe(g.entry, g.amount);
         if (me && g.kind === 'effect') this.putFx(g.effect);
-        if (g.entry && g.kind === 'heal') g.entry.healSent = true;
+        if (g.entry && g.kind === 'heal' && others.length) Object.assign(g.entry, { healSent: true, healedWho: others.map((a) => a.name).join(', ') });
         if (g.entry && g.entry.effect && g.kind === 'effect') g.entry.effect.done = me ? 'On you now' : 'Sent';
       },
       /** Sends it, with a line in the rolls that says what the GM Aid did with it. False when it couldn't go. */
@@ -2604,7 +2646,8 @@
         // A live creature whose GM hasn't revealed its numbers: the result shows, its AC or DC doesn't (nor what was needed).
         const heal = against && against.heal;
         const hidden = !!degree && !heal && !this.manualDc() && O.numbersHidden(this.target);
-        const entry = { title, sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (pre && pre.dicePlus && !fixed ? ' · Dice+' : '') + (rollOnly ? ' · not spent' : ''),
+        const parts = fixed ? null : O.rollParts(roll, this.tracker.effects);
+        const entry = { title, base: parts ? parts.base : undefined, mods: parts ? parts.mods : null, against: degree && !hidden && !heal && against.why || '', sub: (roll.skill ? this.cap(roll.skill) + ' ' : '') + how + (pre && pre.dicePlus && !fixed ? ' · Dice+' : '') + (rollOnly ? ' · not spent' : ''),
           total, natural, degree, degreeLabel: degree ? DEGREE_LABEL[degree] : '', dc: degree ? dc : null, strikeId: o && o.strike ? o.id : null,
           vsText: degree && against.label ? (against.name + ' ' + against.label) : '', dcHidden: hidden,
           needs: degree && !fixed && !hidden ? O.needed(roll.bonus, dc).hit : null,
@@ -2621,6 +2664,11 @@
         return e;
       },
 
+      /** A check's modifiers in one line: "sheet +9, Guidance +1 (from Val)". */
+      partsLine(e) {
+        return ['sheet ' + this.signed(e.base)].concat(e.mods.filter((m) => m.applied).map((m) => m.label + ' ' + this.signed(m.value) + (/^from /.test(m.from) ? ' (' + m.from + ')' : ''))).join(', ');
+      },
+
       /* ---------- Targets ---------- */
       manualDc() { const n = Number(this.dc); return Number.isFinite(n) && n > 0 && this.dc !== '' && this.dc !== null ? n : null; },
       /** The DC a roll with option o is made against: the DC typed at the top, else the picked target's for it (its AC
@@ -2631,7 +2679,7 @@
         const typed = this.manualDc();
         if (typed) return { dc: typed, name: '', label: '' };
         const d = O.targetDc(this.target, O.vsOf(o));
-        return d ? { dc: d.dc, name: this.target.name, label: d.label } : null;
+        return d ? { dc: d.dc, name: this.target.name, label: d.label, why: d.mods.length ? d.label + ' ' + d.dc + ': ' + d.base + ', ' + O.modLine(d.mods.map((m) => Object.assign({ applied: true }, m))) : '' } : null;
       },
       /** A card's line about its target: "vs Ogre AC 13 (17, off-guard, frightened 2): hit on 7+, critical on 17+". */
       targetLine(c) {
@@ -2907,14 +2955,19 @@
        * (when the GM takes it), Apply to a target typed in, or tell the GM; once sent or applied, one thin line. */
       hlDamageRow(slot, under) {
         const e = slot.logId === null ? null : this.log.find((x) => x.id === slot.logId) || null;
-        const t = this.target, n = e ? e.total : 0;
+        const t = this.target, n = e ? e.total : 0, src = slot.srcId ? this.log.find((x) => x.id === slot.srcId) || null : null;
         const act = !e || !(n > 0) || !t || slot.heal || slot.ally ? '' : t.live ? (t.damage ? 'send' : 'tell') : t.hp !== null ? 'apply' : '';
         const done = e && e.sentTo ? e.sentTo + ': ' + e.sendNote : e && e.appliedTo ? 'applied to ' + e.appliedTo : '';
-        return { kind: 'dmg', key: slot.key, slot, under, entry: e, label: slot.label, lo: slot.lo, hi: slot.hi, n: slot.n, total: slot.total, brk: slot.brk, act, done, target: t, heal: slot.heal };
+        return { kind: 'dmg', key: slot.key, slot, under, entry: e, label: slot.label, lo: slot.lo, hi: slot.hi, n: slot.n, total: slot.total, brk: slot.brk, act, done, target: t, heal: slot.heal,
+          // healing: the entry it came from, for who gets it; damage: the conditions and effects in it
+          from: src && this.healAmountOf(src) > 0 ? src : null, why: slot.heal || !src ? '' : src.damageWhy || '' };
       },
       /** Damage or Crit under a check in the highlight: as the log's buttons. */
       hlDamage(e, crit) { if (e.strikeId) this.damageFromLog(e, crit); else this.spellAttackDamage(e, crit); },
       /** The roll under a check that isn't an attack: a healing check's healing, or what its result deals. */
+      /** The healing an entry's roll came to, to give out: 0 until it is rolled. */
+      healAmountOf(e) { return e.healed > 0 ? e.healed : e.alsoHeals && e.rolled ? e.rolled.total : 0; },
+      hlCast(e) { if (e.outcome && e.outcome.heal) this.rollHealing(e); else if (e.save) this.rollSaveDamage(e); },
       hlOut(e) { if (e.outcome && e.outcome.heal) this.rollHealing(e); else if (e.outcome && e.outcome.damage) this.rollOutcomeDamage(e); },
       /** End turn: the damage rolled this turn, tumbling to its total in the highlight. */
       hlTurnEnd(sum) {
@@ -2985,7 +3038,7 @@
   /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
    * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
    * the step. */
-  const ROOT_DATA = ['open', 'castRank', 'spellMode', 'skillPick', 'healPick', 'prefs', 'activityPick'];
+  const ROOT_DATA = ['open', 'healFor', 'castRank', 'spellMode', 'skillPick', 'healPick', 'prefs', 'activityPick'];
   const forwarded = { computed: {}, methods: {} };
   for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
   for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };
@@ -3024,6 +3077,21 @@
   app.component('stat-chips', {
     template: '#stat-chips',
     props: { hp: { type: Boolean, default: false } },
+    computed: forwarded.computed,
+    methods: forwarded.methods
+  });
+  /* Who gets the healing just rolled: under its log entry and in the roll highlight. e: the log entry; n: the HP;
+   * many: an area's, so everyone in it can be ticked. */
+  app.component('heal-btns', {
+    template: '#heal-btns',
+    props: { e: { type: Object, required: true }, n: { type: Number, required: true }, many: { type: Boolean, default: false } },
+    computed: forwarded.computed,
+    methods: forwarded.methods
+  });
+  /* A check's bonus taken apart: the sheet's number, then each modifier with where it came from. */
+  app.component('roll-parts', {
+    template: '#roll-parts',
+    props: { e: { type: Object, required: true } },
     computed: forwarded.computed,
     methods: forwarded.methods
   });
