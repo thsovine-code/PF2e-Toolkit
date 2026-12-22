@@ -4,9 +4,9 @@
  * spends actions, counts attacks for the multiple attack penalty, and resets at the start of a turn, an encounter's end
  * and a new day. No screen in it, so it is tested in Node. Works in Node (require) and in the browser (window.BLOptions). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'));
-  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects);
-})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'));
+  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear);
+})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G) {
   /* Conditions that change what a player can do but carry no numbers, so the shared rules do not list them.
    * Numbers for the rest (frightened, clumsy, prone's -2 to attacks...) come from R.CONDITIONS. */
   const EXTRA_CONDITIONS = {
@@ -678,7 +678,14 @@
   /** The generic object every character can draw: OBJECT_ID in tracker.held, like a weapon's id. */
   const OBJECT_ID = 'item:object';
   const OBJECT_ITEM = Object.freeze({ id: OBJECT_ID, name: 'Object', kind: 'object', hold: 1, strike: 0, traits: [] });
-  /** Everything the character can hold: weapons (not fists or claws), shields, and an object. */
+  /** The rest of the gear as things to hold (gear.js), by how it is used: worked out once for each import. Armor is worn, never held. */
+  const heldGear = new WeakMap();
+  function gearItems(ch) {
+    if (!ch.gear) return [];
+    if (!heldGear.has(ch.gear)) heldGear.set(ch.gear, ch.gear.items.filter((i) => !i.card && i.kind !== 'armor').map((i) => ({ id: G.idOf(i), name: i.name, kind: 'item', hold: /two hands/.test(i.usage || '') && !/one/.test(i.usage) ? 2 : 1, strike: 0, traits: i.traits || [], gear: i.key })));
+    return heldGear.get(ch.gear);
+  }
+  /** Everything the character can hold: weapons (not fists or claws), shields, the rest of their gear (kind 'item'), and an object. */
   function itemsOf(ch) {
     const out = [];
     for (const o of ch.options || []) {
@@ -688,9 +695,8 @@
     // A character saved before shields were listed has only ch.shield.
     const shields = ch.shields || (ch.shield ? [Object.assign({ id: 'shield:0', buckler: /buckler/i.test(ch.shield.name) }, ch.shield)] : []);
     for (const s of shields) out.push({ id: s.id, name: s.name, kind: 'shield', hold: s.buckler ? 0 : 1, strike: 0, buckler: !!s.buckler, ac: s.ac, hardness: s.hardness, hp: s.hp, traits: [] });
-    // Anything else taken in hand (a potion, a scroll, a tool): one hand, so it fills a hand as a weapon would.
-    out.push(OBJECT_ITEM);
-    return out;
+    // Anything the list doesn't have, taken in hand: one hand, so it fills a hand as a weapon would.
+    return out.concat(gearItems(ch), OBJECT_ITEM);
   }
   /** What the hands hold now: { items, held, free, weapons, shield, buckler, twoHanded }. shield is the one that can be
    * raised: one in hand, or a buckler whose hand is free of weapons. twoHanded: names of weapons gripped in both hands. */
@@ -1450,7 +1456,7 @@
   /* hand: { what: 'draw' | 'stow', id } for a Draw or Stow, which can make a Swap: a Draw straight after a Stow (or a
    * Stow straight after a Draw) of another item, with nothing done in between, is the same Interact (Player Core: Swap),
    * so it costs nothing more. turn.lastHand remembers the last Draw or Stow and the action count after it. */
-  function interact(tr, free, hand) {
+  function interact(tr, free, hand, actions) {
     if (free) return null;
     const last = tr.turn.lastHand;
     if (hand && last && !last.swapped && last.what !== hand.what && last.id !== hand.id && last.at === tr.turn.actionsUsed && tr.turn.last === 'core:interact') {
@@ -1459,16 +1465,28 @@
     }
     const pool = actionPool(tr.conditions);
     if (pool.cantAct) return 'You can\'t act.';
-    if (pool.total - tr.turn.actionsUsed < 1) return 'No actions left for Interact.';
-    tr.turn.actionsUsed += 1;
+    const cost = actions || 1;
+    if (pool.total - tr.turn.actionsUsed < cost) return cost > 1 ? 'Needs ' + cost + ' actions: your backpack has to come off first.' : 'No actions left for Interact.';
+    tr.turn.actionsUsed += cost;
     tr.turn.used.push('core:interact');
-    if (Array.isArray(tr.turn.spent)) tr.turn.spent.push(1);
+    if (Array.isArray(tr.turn.spent)) tr.turn.spent.push(cost);
     tr.turn.last = 'core:interact';
     tr.turn.lastHand = hand ? { what: hand.what, id: hand.id, at: tr.turn.actionsUsed } : null;
     return null;
   }
   /** Whether the hand change just made was the free half of a Swap. */
   const swapped = (tr, id) => !!(tr.turn.lastHand && tr.turn.lastHand.swapped && tr.turn.lastHand.id === id);
+  /** The gear item behind an id in the hands, as it is now, or null (no gear read, or the object). */
+  const gearFor = (tr, ch, id) => (ch.gear ? G.itemsOf(ch, tr).find((i) => G.idOf(i) === id) || null : null);
+  /** A new count for an item: at none, it leaves your hands (or the ground), and a shield is no longer raised. */
+  function setGearCount(tracker, ch, key, n) {
+    const next = G.setCount(tracker, ch, key, n), i = ch.gear && G.itemsOf(ch, next).find((x) => x.key === key);
+    if (!i || i.n || next === tracker) return next;
+    const gone = (id) => id === G.idOf(i);
+    next.held = heldOf(next, ch).filter((h) => !gone(h.id));
+    next.dropped = (next.dropped || []).filter((d) => !gone(d));
+    return afterHands(next, ch).tracker;
+  }
   function draw(tracker, ch, id, hands, free) {
     const tr = JSON.parse(JSON.stringify(tracker));
     tr.held = heldOf(tr, ch); tr.dropped = tr.dropped || [];
@@ -1476,10 +1494,13 @@
     if (!item) return { error: 'Nothing to draw.' };
     if (tr.held.some((h) => h.id === id)) return { error: item.name + ' is already in hand.' };
     const n = item.hold === 0 ? 0 : Math.max(item.hold, Math.min(2, hands || item.hold));
-    if (n > loadout(ch, tr.held).free) return { error: 'Not enough free hands for ' + item.name + '.' };
-    // Picking something up off the ground is an Interact, but not a Draw: it makes no Swap.
-    const pickUp = tr.dropped.includes(id);
-    const err = interact(tr, free, pickUp ? null : { what: 'draw', id });
+    const own = gearFor(tr, ch, id), spare = loadout(ch, tr.held).free;
+    if (own && !own.n) return { error: 'You have no ' + item.name + ' left.' };
+    if (n > spare) return { error: 'Not enough free hands for ' + item.name + '.' };
+    // Picking something up off the ground is an Interact, but not a Draw: it makes no Swap. Nor does getting it out of a bag.
+    const pickUp = tr.dropped.includes(id), way = pickUp ? null : G.reach(ch, tr, id);
+    if (way && way.bag && !free && spare < way.hands) return { error: 'Getting ' + item.name + ' out of your ' + way.bag + ' takes both hands free.' };
+    const err = interact(tr, free, pickUp || way.bag ? null : { what: 'draw', id }, way && way.actions);
     if (err) return { error: err };
     tr.held.push({ id, hands: n });
     tr.dropped = tr.dropped.filter((d) => d !== id);
@@ -1488,7 +1509,9 @@
   function stow(tracker, ch, id, free) {
     const tr = JSON.parse(JSON.stringify(tracker));
     if (!(tr.held || []).some((h) => h.id === id)) return { error: 'That is not in hand.' };
-    const err = interact(tr, free, { what: 'stow', id });
+    const way = G.reach(ch, tr, id), h = tr.held.find((x) => x.id === id);
+    if (way.bag && !free && loadout(ch, tr.held).free + h.hands < way.hands) return { error: 'Putting it back in your ' + way.bag + ' takes your other hand too.' };
+    const err = interact(tr, free, way.bag ? null : { what: 'stow', id }, way.actions);
     if (err) return { error: err };
     tr.held = tr.held.filter((h) => h.id !== id);
     return Object.assign(afterHands(tr, ch), { swap: !free && swapped(tr, id) });
@@ -1496,6 +1519,7 @@
   /** A Swap the other way round: Draw one item and Stow another that fills the hand it needs, as one Interact. The Stow
    * goes first, so the hand is free; the Draw is then the free half. Returns { tracker, swap } or { error }. */
   function swapHands(tracker, ch, drawHand, stowId, free) {
+    if (G.reach(ch, tracker, drawHand.id).bag || G.reach(ch, tracker, stowId).bag) return { error: 'Getting something out of a bag, or into one, isn\'t a Swap.' };
     const s = stow(tracker, ch, stowId, free);
     if (s.error) return s;
     const d = draw(s.tracker, ch, drawHand.id, drawHand.hands, free);
@@ -2023,7 +2047,10 @@
     const lo = loadout(ctx.character, ctx.held || defaultLoadout(ctx.character));
     if (o.strike && o.strike.hands && o.strike.hands.hold > 0) {
       const h = lo.weapons.find((w) => w.id === o.id);
-      if (!h) reasons.push((ctx.dropped || []).includes(o.id) ? 'On the ground: pick it up first.' : 'Not in hand: draw it first.');
+      if (!h) {
+        const own = gearFor({ gear: ctx.gear }, ctx.character, o.id), way = own && G.reach(ctx.character, { gear: ctx.gear }, o.id);
+        reasons.push(own && !own.n ? 'You have none left (Gear).' : (ctx.dropped || []).includes(o.id) ? 'On the ground: pick it up first.' : way && way.bag ? 'In your ' + way.bag + ': get it out first.' : 'Not in hand: draw it first.');
+      }
       else if (h.hands + lo.free < o.strike.hands.strike) reasons.push('Needs both hands: free your other hand.');
     }
     if (name === 'spellstrike' || (carriesSpell(o) && !/Spellstrike is charged/i.test(o.requirements || ''))) {
@@ -2204,7 +2231,7 @@
   function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
     return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: tracker.turn, uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker),
-      dropped: tracker.dropped || [], spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
+      dropped: tracker.dropped || [], gear: tracker.gear, spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
   function handChange(tracker, ch, hand, free) {
@@ -2225,12 +2252,13 @@
     const item = itemsOf(ch).find((i) => i.id === hand.id) || { name: 'it' };
     const interactIt = handIsInteract(tracker, ch, hand);
     const dropped = (tracker.dropped || []).includes(hand.id);
+    const way = hand.what === 'stow' || (hand.what === 'draw' && !dropped) ? G.reach(ch, tracker, hand.id) : { bag: null, actions: 1 };
     const name = item.kind === 'object' ? { draw: dropped ? 'Pick up the object' : 'Draw an object', stow: 'Stow the object', drop: 'Drop the object' }[hand.what] || 'Object'
       : hand.what === 'draw' ? (dropped ? 'Pick up ' : item.buckler ? 'Strap on ' : 'Draw ') + item.name + (hand.hands === 2 && item.hold !== 2 ? ' in both hands' : '')
       : hand.what === 'stow' ? (item.buckler ? 'Unstrap ' : 'Stow ') + item.name
       : hand.what === 'drop' ? 'Drop ' + item.name
       : hand.hands === 2 ? 'Both hands on ' + item.name : 'One hand off ' + item.name;
-    return { id: 'hand:' + hand.what + ':' + hand.id, name, cost: interactIt && !free ? 1 : 'free', traits: interactIt ? ['manipulate'] : [],
+    return { id: 'hand:' + hand.what + ':' + hand.id, name: name + (way.bag ? (hand.what === 'draw' ? ' from your ' : ' in your ') + way.bag : ''), cost: interactIt && !free ? way.actions : 'free', traits: interactIt ? ['manipulate'] : [],
       source: interactIt ? 'Interact' + (free ? ', no action (Settings)' : '') : 'Release', hand: true };
   }
   /**
@@ -2278,7 +2306,7 @@
           return { entry, o, view: ready() };
         }
         const forced = handChange(sim, ch, entry.hand, true);
-        if (forced.tracker) { sim = forced.tracker; if (o.cost === 1) { sim.turn.actionsUsed += 1; sim.turn.used.push('core:interact'); if (Array.isArray(sim.turn.spent)) sim.turn.spent.push(1); } }
+        if (forced.tracker) { sim = forced.tracker; if (typeof o.cost === 'number') { sim.turn.actionsUsed += o.cost; sim.turn.used.push('core:interact'); if (Array.isArray(sim.turn.spent)) sim.turn.spent.push(o.cost); } }
         return { entry, o, view: { status: 'blocked', reasons: [res.error], checks: [], unlockedBy: null, roll: null } };
       }
       const o = byId.get(entry.id) || null;
@@ -2631,7 +2659,7 @@
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, OBJECT_ID, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, OBJECT_ID, setGearCount, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,

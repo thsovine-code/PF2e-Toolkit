@@ -563,7 +563,7 @@
       thirdHot() { return !!(this.tracker && this.tracker.turn.attacks >= 2); },
       /** The Hands panel's list, less what was hidden from it (right-click), which still shows while it is in hand. */
       /* ---------- The Gear tab (gear.js) ---------- */
-      gearView() { return this.character && this.tracker ? G.view(this.character, this.tracker, { coinBulk: this.prefs.coinBulk, held: this.loadout ? this.loadout.held.map((h) => h.id) : [] }) : null; },
+      gearView() { return this.character && this.tracker ? G.view(this.character, this.tracker, { coinBulk: this.prefs.coinBulk, held: this.loadout ? this.loadout.held.map((h) => h.id) : [], dropped: (this.shown && this.shown.dropped) || [] }) : null; },
       /** The tab's groups with the search on them: an empty group stays only while nothing is searched. */
       gearGroups() {
         if (!this.gearView) return [];
@@ -574,8 +574,15 @@
       },
       isEncumbered() { return !!this.tracker && this.tracker.conditions.some((c) => c.key === 'encumbered'); },
       gearHidden() { return new Set((this.prefs.hiddenGear && this.prefs.hiddenGear[this.activeId]) || []); },
-      shownGear() { return this.gearRows.filter((g) => !this.gearHidden.has(g.id) || g.held !== null); },
-      hiddenGearCount() { return this.gearRows.length - this.shownGear.length; },
+      /** The Hands panel's list: weapons, shields and the object, and the rest of the gear only while it is in hand or on the ground. */
+      handRows() { return this.gearRows.filter((g) => g.kind !== 'item' || g.held !== null || g.dropped); },
+      shownGear() { return this.handRows.filter((g) => !this.gearHidden.has(g.id) || g.held !== null); },
+      hiddenGearCount() { return this.handRows.length - this.shownGear.length; },
+      /** What else can be drawn, by where it is, for the Hands panel's menu: [{ key, label, rows }]. What is worn isn't drawn. */
+      drawGroups() {
+        const rows = this.gearRows.filter((g) => g.kind === 'item' && g.held === null && !g.dropped && g.n > 0 && g.place !== 'worn');
+        return (this.gearView ? this.gearView.places : []).map((p) => ({ key: p.key, label: p.label, rows: rows.filter((r) => r.place === p.key) })).filter((g) => g.rows.length);
+      },
       /** The columns, with the widths the dividers set. */
       layoutStyle() {
         const cols = [];
@@ -632,7 +639,7 @@
       spellPanels() {
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: this.tracker.turn, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick } : null; },
       ctx() { return this.planPending ? O.contextOf(this.shown, this.character, this.castRank, this.skillPick) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -987,11 +994,13 @@
       },
       gearRowsOf(lo, tr) {
         if (!lo) return [];
-        const dropped = (tr && tr.dropped) || [];
+        const dropped = (tr && tr.dropped) || [], own = new Map(G.itemsOf(this.character, tr).map((i) => [G.idOf(i), i]));
         return lo.items.map((it) => {
           const h = lo.held.find((x) => x.id === it.id);
-          const tag = it.kind === 'object' ? 'a potion, scroll, tool...' : it.buckler ? 'strapped to the arm' : it.kind === 'shield' ? '1 hand' : it.hold === 2 ? '2 hands' : it.strike === 2 ? '1 hand, fired with 2' : it.twoHand ? '1 or 2 hands (d' + it.twoHand + ')' : '1 hand';
-          return Object.assign({}, it, { tag, held: h ? h.hands : null, dropped: dropped.includes(it.id) });
+          const tag = it.kind === 'object' ? 'anything not listed' : it.buckler ? 'strapped to the arm' : it.kind === 'shield' ? '1 hand' : it.hold === 2 ? '2 hands' : it.strike === 2 ? '1 hand, fired with 2' : it.twoHand ? '1 or 2 hands (d' + it.twoHand + ')' : '1 hand';
+          // how many there are and where, for what the gear list knows; cost: a Draw's or Stow's actions
+          const g = own.get(it.id), way = g && /^in:/.test(g.place) ? G.reach(this.character, tr, it.id) : null, down = dropped.includes(it.id);
+          return Object.assign({}, it, { tag: g && !g.n ? 'none left' : way && !down && !h ? 'in your ' + way.bag : tag, held: h ? h.hands : null, dropped: down, n: g ? g.n : 1, place: g ? g.place : null, bag: way && way.bag, cost: way ? way.actions : 1 });
         });
       },
       /** A Strike's view on a card: the This turn step's own (its grip and extras then), or the grid's. */
@@ -2456,9 +2465,19 @@
       setGearCount(i, n, ev) {
         const typed = ev ? ev.target.value : n;
         if (typed === '' || !Number.isFinite(Number(typed))) { if (ev) ev.target.value = i.n; return; }
-        this.gearChange(G.setCount(this.tracker, this.character, i.key, typed));
+        this.gearChange(O.setGearCount(this.tracker, this.character, i.key, typed));
         // the box keeps what was typed when that comes to the same count ("-3" at 0)
         if (ev) { const now = G.itemsOf(this.character, this.tracker).find((x) => x.key === i.key); ev.target.value = now.n; }
+      },
+      /** A button's action cost for a hand change: nothing with "Change without spending actions" on. */
+      handCost(g, pickUp) { return this.prefs.freeHands ? '' : this.glyph(pickUp ? 1 : g.cost); },
+      drawTip(g) { return (g.dropped ? 'Pick it up: Interact' : g.bag ? 'Get it out of your ' + g.bag + ': both hands free' + (g.cost > 1 ? ', and the pack comes off first (two Interacts)' : ', an Interact') : 'Draw it: Interact'); },
+      stowTip(g) { return g.bag ? 'Put it back in your ' + g.bag + ': your other hand too' + (g.cost > 1 ? ', and the pack comes off first (two Interacts)' : ', an Interact') : 'Put it away: Interact'; },
+      /** Draws what was picked in the Hands panel's menu, which goes back to its first line. */
+      drawPicked(ev) {
+        const g = this.gearRows.find((r) => r.id === ev.target.value);
+        ev.target.value = '';
+        if (g) this.changeHands('draw', g, g.hold);
       },
       moveGear(i, place) { this.gearChange(G.move(this.tracker, this.character, i.key, place)); },
       investGear(i) {
@@ -2471,8 +2490,8 @@
         if (ev.target.value !== '') this.gearChange(G.setCoin(this.tracker, this.character, k, ev.target.value));
         ev.target.value = this.gearView.coins[k];
       },
-      /** The Hands panel's row for a weapon or shield, whose buttons the tab shows too. */
-      gearRowFor(i) { return i.card ? this.gearRows.find((r) => r.id === i.card) || null : null; },
+      /** The item as the hands know it (its buttons are the Hands panel's), or null for what isn't held: armor. */
+      gearRowFor(i) { return this.gearRows.find((r) => r.id === G.idOf(i)) || null; },
       /** Where an item can go: a bag doesn't go in a bag. */
       placesFor(i) { return this.gearView.places.filter((p) => !/^in:/.test(p.key) || !this.character.gear.bags.some((b) => b.id === i.key)); },
       importTip(i) {
@@ -2513,9 +2532,9 @@
         if (doneKeys.length) res.tracker.plan = (res.tracker.plan || []).map((p) => (doneKeys.includes(p.key) ? Object.assign({}, p, { done: true }) : p));
         this.setTracker(res.tracker);
         if (partner) { this.addLog({ title: 'Swapped: stowed ' + (partner.kind === 'object' ? 'the object' : partner.name) + ', drew ' + (row.kind === 'object' ? 'an object' : row.name), sub: 'Interact ◆ (one action for both)' }); return; }
-        const spent = what === 'drop' || (what === 'regrip' && hands < row.held) ? 'Release ◇' : free ? 'no action' : res.swap ? 'Swap: no more actions (one Interact with the ' + (what === 'draw' ? 'Stow' : 'Draw') + ' before)' : 'Interact ◆';
+        const spent = what === 'drop' || (what === 'regrip' && hands < row.held) ? 'Release ◇' : free ? 'no action' : row.cost > 1 && !row.dropped && what !== 'regrip' ? 'Interact twice ◆◆ (' + row.bag + ' off first)' : res.swap ? 'Swap: no more actions (one Interact with the ' + (what === 'draw' ? 'Stow' : 'Draw') + ' before)' : 'Interact ◆';
         const verb = { draw: row.dropped ? 'Picked up' : 'Drew', stow: 'Stowed', drop: 'Let go of', regrip: hands === 2 ? 'Gripped in both hands:' : 'Took a hand off' }[what];
-        const name = row.kind !== 'object' ? row.name : what === 'draw' && !row.dropped ? 'an object' : 'the object';
+        const name = row.kind !== 'object' ? row.name + (row.bag && !row.dropped && what === 'draw' ? ' from your ' + row.bag : row.bag && what === 'stow' ? ' in your ' + row.bag : '') : what === 'draw' && !row.dropped ? 'an object' : 'the object';
         this.addLog({ title: verb + ' ' + name, sub: spent });
       },
 

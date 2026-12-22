@@ -263,6 +263,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   differences on a re-import. `G.view(ch, tracker, { coinBulk, held })` is all the tab shows. An item's `place` is 'worn', 'carried' or 'in:<bag id>'; `card` ties
   a weapon or shield to its id in `tracker.held` ("in hand" is never stored here). A JSON's "Invested" is on every item: ignore it. Decided with the user:
   their change wins over a new import, which they confirm; attacks use up bombs and ammunition, with a setting (on by default) that leaves mundane ammunition out.
+- Gear, part 2 (tests in gear-hands.test.js): `itemsOf` also gives the rest of the gear (kind 'item', id `G.idOf(i)` = 'gear:' + key; a card's item keeps the
+  card's id), so draw / stow / drop / planTurn work on it. `G.reach(ch, tracker, id)` = { bag, actions, hands }: a bag takes both hands, a worn
+  backpack (usage 'wornbackpack') two actions, and neither makes a Swap. An item in hand keeps its `place` (Stow puts it back there). Change a count with
+  `O.setGearCount`, not `G.setCount`: at none it leaves the hands. assess reads `ctx.gear`. options.js needs gear.js, so the page loads that first.
+  App: `handRows` (the panel's list), `drawGroups` (its menu), `handCost`, `gearRowFor`.
 - The gear list alone from Foundry: `npm run import-reference -- <packs/pf2e> --only gear` (the whole pf2e folder: some texts come from other packs).
 - Sharing with the GM Aid: `shared/src/pc-sync.js` (`PF2EPcSync`: the messages and their checks; the GM Aid's
   `obr-bridge/pc-sync.js` must stay the same file) and `player/src/gm-sync.js` (`BLGmSync`, pure).

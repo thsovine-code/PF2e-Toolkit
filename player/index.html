@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=fe07e972">
+<link rel="stylesheet" href="src/styles.css?v=db55247c">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -418,11 +418,12 @@
               <span class="quiet" v-else-if="g.holds" :class="{ gwarn: g.over }">{{ bulkText(g.bulk) }} of {{ g.holds }} Bulk<template v-if="g.free">, the first {{ g.free }} {{ g.free < g.holds && !g.worn ? 'count: it isn\'t worn' : 'don\'t count' }}</template></span>
               <span class="quiet" v-else-if="g.items.length">{{ bulkText(g.bulk) }} Bulk</span>
             </h2>
-            <p class="quiet" v-if="!g.items.length">{{ g.key === 'held' ? 'Nothing from this list.' : 'Empty.' }}</p>
+            <p class="quiet" v-if="!g.items.length">{{ g.key === 'held' ? 'Nothing.' : 'Empty.' }}</p>
             <ul class="gear-list" v-else>
               <li v-for="i in g.items" :key="i.key" :class="{ none: !i.n }">
                 <div class="gi-main">
                   <button type="button" class="gi-name" @click="toggle('gear:' + i.key)" :aria-expanded="!!open['gear:' + i.key]">{{ i.name }}</button>
+                  <span class="gi-tag plain" v-if="i.out && i.n > 1">1 {{ i.held ? 'in hand' : 'on the ground' }} of {{ i.n }}</span>
                   <span class="gi-tag" v-if="i.invested">Invested</span>
                   <span class="gi-tag warn" v-if="!i.known" title="The rules data has no item by this name: no rules text here, and its Bulk isn't known">Not in the item list</span>
                   <span class="gi-tag warn" v-if="i.changed" :title="importTip(i)">{{ i.n !== i.imported.n ? 'Import says ' + i.imported.n : 'Changed' }}</span>
@@ -435,11 +436,11 @@
                 </span>
                 <span class="gi-btns">
                   <template v-for="r in [gearRowFor(i)]">
-                    <button class="mini-btn" v-if="r && r.held !== null" @click="changeHands('stow', r)">{{ r.buckler ? 'Unstrap' : 'Stow' }} {{ prefs.freeHands ? '' : '◆' }}</button>
-                    <button class="mini-btn" v-else-if="r && i.n && !/^in:/.test(i.place)" @click="changeHands('draw', r, r.hold)">{{ r.dropped ? 'Pick up' : r.buckler ? 'Strap on' : 'Draw' }} {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button class="mini-btn" v-if="r && r.held !== null" @click="changeHands('stow', r)" :title="stowTip(r)">{{ r.buckler ? 'Unstrap' : 'Stow' }} {{ handCost(r) }}</button>
+                    <button class="mini-btn" v-else-if="r && i.n && (r.dropped || i.card || i.place !== 'worn')" @click="changeHands('draw', r, r.hold)" :title="drawTip(r)">{{ r.dropped ? 'Pick up' : r.buckler ? 'Strap on' : 'Draw' }} {{ handCost(r, r.dropped) }}</button>
                   </template>
                   <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
-                  <select v-if="!i.held" :value="i.place" @change="moveGear(i, $event.target.value)" :aria-label="'Where ' + i.name + ' is'">
+                  <select :value="i.place" @change="moveGear(i, $event.target.value)" :aria-label="i.out ? 'Where ' + i.name + ' goes back to' : 'Where ' + i.name + ' is'" :title="i.out ? 'Where it goes when you put it away' + (i.n > 1 ? ', and where the other ' + (i.n - 1) + ' are' : '') : 'Where it is'">
                     <option v-for="p in placesFor(i)" :key="p.key" :value="p.key">{{ p.label }}</option>
                   </select>
                 </span>
@@ -971,17 +972,23 @@
                   <template v-if="g.held !== null">
                     <button v-if="g.twoHand && g.held === 1" class="mini-btn" @click="changeHands('regrip', g, 2)" title="Add your other hand: Interact">Both hands {{ prefs.freeHands ? '' : '◆' }}</button>
                     <button v-if="g.twoHand && g.held === 2" class="mini-btn" @click="changeHands('regrip', g, 1)" title="Take a hand off: Release, a free action">One hand ◇</button>
-                    <button v-if="!g.buckler" class="mini-btn" @click="changeHands('stow', g)" title="Put it away: Interact">Stow {{ prefs.freeHands ? '' : '◆' }}</button>
+                    <button v-if="!g.buckler" class="mini-btn" @click="changeHands('stow', g)" :title="stowTip(g)">Stow {{ handCost(g) }}</button>
                     <button v-if="!g.buckler" class="mini-btn" @click="changeHands('drop', g)" title="Let go of it: Release, a free action">Drop ◇</button>
                     <button v-else class="mini-btn" @click="changeHands('stow', g)" title="Take the buckler off: Interact">Unstrap {{ prefs.freeHands ? '' : '◆' }}</button>
                   </template>
-                  <template v-else>
-                    <button class="mini-btn" @click="changeHands('draw', g, g.hold)" :title="(g.dropped ? 'Pick it up' : 'Draw it') + ': Interact'">{{ g.dropped ? 'Pick up' : g.buckler ? 'Strap on' : 'Draw' }} {{ prefs.freeHands ? '' : '◆' }}</button>
-                    <button v-if="g.twoHand" class="mini-btn" @click="changeHands('draw', g, 2)" title="Draw it in both hands: Interact">In both {{ prefs.freeHands ? '' : '◆' }}</button>
+                  <template v-else-if="g.n">
+                    <button class="mini-btn" @click="changeHands('draw', g, g.hold)" :title="drawTip(g)">{{ g.dropped ? 'Pick up' : g.buckler ? 'Strap on' : 'Draw' }} {{ handCost(g, g.dropped) }}</button>
+                    <button v-if="g.twoHand" class="mini-btn" @click="changeHands('draw', g, 2)" :title="'In both hands. ' + drawTip(g)">In both {{ handCost(g, g.dropped) }}</button>
                   </template>
                 </div>
               </li>
             </ul>
+            <select class="draw-pick" v-if="drawGroups.length" @change="drawPicked" aria-label="Draw something from your gear" title="What you carry that isn't a weapon or shield. Getting it out of a bag takes both hands free, and out of a backpack on your back two actions.">
+              <option value="">Draw from your gear...</option>
+              <optgroup v-for="g in drawGroups" :key="g.key" :label="g.label + (g.rows[0].bag && !prefs.freeHands ? ' (' + handCost(g.rows[0]) + ', both hands)' : '')">
+                <option v-for="r in g.rows" :key="r.id" :value="r.id">{{ r.name }}{{ r.n > 1 ? ' (' + r.n + ')' : '' }}</option>
+              </optgroup>
+            </select>
             <div class="hands-foot">
               <label class="check small"><input type="checkbox" v-model="prefs.freeHands"> Change without spending actions</label>
               <button class="mini-btn" v-if="hiddenGearCount" @click="unhideGear" title="Bring back what you hid from this list">Show hidden ({{ hiddenGearCount }})</button>
@@ -1389,8 +1396,8 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=37354784"></script>
 <script src="src/character.js?v=7ad1ff2e"></script>
-<script src="src/options.js?v=b7128e67"></script>
-<script src="src/gear.js?v=7b72517c"></script>
+<script src="src/gear.js?v=365f338e"></script>
+<script src="src/options.js?v=5b8abd19"></script>
 <script src="src/abilities.js?v=dcf33e1a"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1399,6 +1406,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=4c39e976"></script>
+<script src="src/app.js?v=15565ca8"></script>
 </body>
 </html>

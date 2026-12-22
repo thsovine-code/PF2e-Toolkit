@@ -36,6 +36,17 @@
     }
     return list;
   }
+  /** An item's id in the player's hands (tracker.held, tracker.dropped): its Strike's or shield's card, else its own. */
+  const idOf = (i) => i.card || 'gear:' + i.key;
+  /** What it takes to get an item in hand, or put it back where it was: { bag: its name or null, actions, hands: free hands needed (null: only
+   * the item's own) }. Something in a bag takes both hands, and a backpack has to come off your back first, with an Interact of its own. */
+  function reach(ch, tracker, id) {
+    const list = itemsOf(ch, tracker), i = list.find((x) => idOf(x) === id);
+    if (!i || !/^in:/.test(i.place)) return { bag: null, actions: 1, hands: null };
+    const bag = ch.gear.bags.find((b) => 'in:' + b.id === i.place), own = list.find((x) => x.key === bag.id);
+    const onBack = own ? own.usage === 'wornbackpack' && own.place === 'worn' : /backpack/i.test(bag.name);
+    return { bag: bag.name, actions: onBack ? 2 : 1, hands: 2 };
+  }
   const said = (i) => ({ n: i.n, place: i.place, invested: !!i.invested });
 
   /* ---------- Bulk ----------
@@ -68,19 +79,29 @@
    * All the tab shows, or null for a character with no gear read (one saved before this, with no file to build it from):
    * { items, groups: [{ key, label, items, bulk (tenths), holds?, free?, weightless?, over? }], bulk: { total, limit, max, from, coins, unknown: [names],
    *   encumbered, tooMuch }, invested: { n, max }, coins: { pp, gp, sp, cp }, coinsKnown, places: [{ key, label }] }
-   * opts: { coinBulk: false leaves the coins' weight out, held: ids of what is in hand (tracker.held) }.
+   * opts: { coinBulk: false leaves the coins' weight out, held: ids of what is in hand (tracker.held), dropped: what is on the ground }. Of
+   * several of an item, one is in hand (or on the ground, where it weighs nothing) and the rest stay where they were.
    */
   function view(ch, tracker, opts) {
     if (!ch || !ch.gear) return null;
-    const o = opts || {}, items = itemsOf(ch, tracker), held = new Set(o.held || []), gone = new Set(items.filter((i) => !i.n).map((i) => i.key));
-    for (const i of items) { i.held = !!i.card && held.has(i.card) && i.n > 0; i.tenths = tenths(i); }
-    const sum = (list) => list.reduce((n, i) => n + i.tenths, 0);
+    const o = opts || {}, items = itemsOf(ch, tracker), held = new Set(o.held || []), down = new Set(o.dropped || []), gone = new Set(items.filter((i) => !i.n).map((i) => i.key));
+    for (const i of items) {
+      i.held = i.n > 0 && held.has(idOf(i));
+      i.ground = i.n > 0 && !i.held && down.has(idOf(i));
+      i.tenths = tenths(i);
+      i.one = i.n ? i.tenths / i.n : 0;
+      i.out = i.held || i.ground;
+    }
+    // what weighs in a place: its own items, and the rest of a stack one of which is out
+    const inPlace = (key) => items.filter((i) => i.place === key).reduce((n, i) => n + i.tenths - (i.out ? i.one : 0), 0);
+    const ones = (list) => list.reduce((n, i) => n + i.one, 0);
     const bags = ch.gear.bags.filter((b) => !gone.has(b.id)).map((b) => {
-      const own = items.find((i) => i.key === b.id), inside = items.filter((i) => i.place === 'in:' + b.id && !i.held), bulk = sum(inside), holds = own ? own.holds : b.holds;
+      const own = items.find((i) => i.key === b.id), inside = items.filter((i) => i.place === 'in:' + b.id && !i.out), bulk = inPlace('in:' + b.id), holds = own ? own.holds : b.holds;
       return { key: 'in:' + b.id, label: b.name, items: inside, bulk, holds: holds || null, free: (own ? own.free : b.free) || 0, weightless: !!b.weightless, over: !!holds && Math.floor(bulk / 10 + 1e-6) > holds, bag: true, worn: !own || own.place === 'worn' };
     });
-    const at = (key) => items.filter((i) => i.place === key && !i.held);
-    const groups = [{ key: 'held', label: 'In hand', items: items.filter((i) => i.held) }, { key: 'worn', label: 'Worn', items: at('worn') }, { key: 'carried', label: 'Carried', items: at('carried') }].map((g) => Object.assign(g, { bulk: sum(g.items) })).concat(bags);
+    const at = (key, label) => ({ key, label, items: items.filter((i) => i.place === key && !i.out), bulk: inPlace(key) });
+    const inHand = items.filter((i) => i.held), ground = items.filter((i) => i.ground);
+    const groups = [{ key: 'held', label: 'In hand', items: inHand, bulk: ones(inHand) }].concat(ground.length ? { key: 'ground', label: 'On the ground', items: ground, bulk: 0 } : [], at('worn', 'Worn'), at('carried', 'Carried'), bags);
     const coins = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, ch.gear.coins, layerOf(tracker).coins);
     // A backpack's first 2 Bulk are free on your back, and only one can be there.
     let spare = 0, packs = 0;
@@ -91,7 +112,7 @@
       spare += Math.min(g.bulk, g.free * 10);
     }
     const coinBulk = o.coinBulk === false ? 0 : Math.floor(COINS.reduce((n, k) => n + coins[k], 0) / COINS_PER_BULK);
-    const total = Math.floor((sum(items) - spare) / 10 + 1e-6) + coinBulk, lim = limits(ch, items);
+    const total = Math.floor((items.reduce((n, i) => n + i.tenths, 0) - ones(ground) - spare) / 10 + 1e-6) + coinBulk, lim = limits(ch, items);
     return { items, groups, coins, coinsKnown: !!ch.gear.coins || !!layerOf(tracker).coins, from: ch.gear.from,
       bulk: Object.assign(lim, { total, coins: coinBulk, unknown: items.filter((i) => i.n && !i.known && i.bulk === undefined).map((i) => i.name), encumbered: total > lim.limit, tooMuch: total > lim.max }),
       invested: { n: items.filter((i) => i.invested).length, max: INVEST_MAX },
@@ -138,5 +159,5 @@
     return tr;
   }
 
-  return { COINS, INVEST_MAX, itemsOf, view, limits, bulkText, setCount, move, invest, setBulk, reset, setCoin };
+  return { COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, invest, setBulk, reset, setCoin };
 });

@@ -1308,3 +1308,5 @@ header.top { z-index: 30; }
   .gear-list li { grid-template-columns: minmax(0, 1fr) 44px 92px; }
   .gi-btns { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.gi-tag.plain { border-color: var(--surface-line); color: var(--bone-dim); }
+.draw-pick { width: 100%; max-width: 260px; margin: 6px 0; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--surface-line); background: var(--surface-raised); color: var(--bone-dim); font-size: 12px; }

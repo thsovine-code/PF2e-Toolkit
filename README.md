@@ -140,11 +140,11 @@ import says, with your changes over it:
 - **A change is marked** ("Import says 2"), and the open item has a button to go back. Changes are kept apart from the
   import: importing the file again keeps them, and what you didn't touch follows the new file. Undo works on all of it.
 
-Not yet: using a consumable from here, drawing things that aren't weapons or shields, and adding items.
+Not yet: using a consumable from here, and adding items.
 
 **Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
-**Object** for anything else you take in hand (a potion, a scroll, a tool): Draw it and it fills a hand, as a weapon
-would, until you Stow or Drop it. Each item is as wide as what it says, side by side as they fit. Right-click (or long-press) an item to hide it from the list; **Show hidden** brings
+**Object** for anything your gear list doesn't have: Draw it and it fills a hand, as a weapon would, until you Stow or
+Drop it. Each item is as wide as what it says, side by side as they fit. Right-click (or long-press) an item to hide it from the list; **Show hidden** brings
 it back (an item in hand always shows). A new
 character starts with their first weapon ready (a bow or two-handed weapon in both hands) and a shield in the other hand
 if one is free; a buckler is strapped on.
@@ -157,6 +157,13 @@ if one is free; a buckler is strapped on.
     first. Both steps are marked "Swap", and "Do it" on the Draw does both.
   - Anything done in between (a Stride, a Drop) makes them two Interacts. So does Picking up something off the ground,
     and taking the same weapon back out.
+- **Draw from your gear** lists the rest of what you carry (potions, scrolls, tools), by where it is; the Gear tab has the
+  same buttons. What you draw shows in the list while it is in hand or on the ground. This turn plans it like a weapon.
+- **Out of a bag** takes both hands free. Out of a backpack on your back it is two actions, since the pack comes off first
+  (Player Core: Changing Equipment); move the Backpack to Carried in the Gear tab when it is off already. Stowing puts an
+  item back where it was, for the same: to keep it at hand, pick another place for it in the Gear tab.
+- Of several of an item, you hold one, and the rest stay where they were. You can't hold two of the same line at once.
+- A weapon with none left, or packed in a bag, says so here and on its Strike.
 - A Strike needs its weapon in hand. A bow is carried in one hand, but your other hand must be free to fire it.
 - A weapon with two-hand (the bastard sword) has **Both hands** / **One hand**. In both, its card shows and rolls the
   bigger dice.
