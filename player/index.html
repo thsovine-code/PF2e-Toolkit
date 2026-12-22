@@ -487,6 +487,12 @@
             <p class="gwarn" v-if="wear.off">"My gear changes my numbers" is off (Settings, Automation), so your numbers stay as in your file.</p>
             <p class="gwarn" v-if="wear.gm">{{ wear.gm }}</p>
           </div>
+          <div class="gsum gwear" v-if="wornView">
+            <span class="glabel">{{ wornView.off ? 'What you wear would change' : 'What you wear' }}</span>
+            <p v-for="(l, x) in wornView.lines.concat(wornView.notes)" :key="x">{{ l }}</p>
+            <p class="gwarn" v-if="wornView.off">"My gear changes my numbers" is off (Settings, Automation), so your numbers stay as in your file.</p>
+            <p class="gwarn" v-if="wornView.gm">{{ wornView.gm }}</p>
+          </div>
           <p class="quiet gear-note" v-if="gearView.bulk.unknown.length">Bulk not known, so not counted: {{ gearView.bulk.unknown.join(', ') }}. Set it on the item.</p>
           <p class="quiet gear-note" v-if="gearView.from === 'pdf'">A PDF doesn't say which bag things are in: move them with the menu on each item.</p>
           <div class="gear-tools"><input type="search" class="gear-search" v-model="gearSearch" placeholder="Search your gear" aria-label="Search your gear">
@@ -522,7 +528,7 @@
                     <button class="mini-btn" v-if="r && r.held !== null" @click="changeHands('stow', r)" :title="stowTip(r)">{{ r.buckler ? 'Unstrap' : 'Stow' }} {{ handCost(r) }}</button>
                     <button class="mini-btn" v-else-if="r && i.n && (r.dropped || i.card || i.place !== 'worn')" @click="changeHands('draw', r, r.hold)" :title="drawTip(r)">{{ r.dropped ? 'Pick up' : r.buckler ? 'Strap on' : 'Draw' }} {{ handCost(r, r.dropped) }}</button>
                   </template>
-                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="i.wraps ? 'Its runes go on your unarmed attacks while it is invested' : i.armor ? 'Armor protects you either way; its runes work while it is invested' : 'The numbers on your sheet don\'t change: its bonuses stay as Pathbuilder worked them out'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
+                  <button class="mini-btn" v-if="i.investable && i.n && !/^in:/.test(i.place)" @click="investGear(i)" :title="i.wraps ? 'Its runes go on your unarmed attacks while it is invested' : i.armor ? 'Armor protects you either way; its runes work while it is invested' : i.bonuses ? 'Its bonuses count while it is invested' : 'You can have ten items invested'">{{ i.invested ? 'Stop investing' : 'Invest' }}</button>
                   <select :value="i.place" @change="moveGear(i, $event.target.value)" :aria-label="i.out ? 'Where ' + i.name + ' goes back to' : 'Where ' + i.name + ' is'" :title="i.out ? 'Where it goes when you put it away' + (i.n > 1 ? ', and where the other ' + (i.n - 1) + ' are' : '') : 'Where it is'">
                     <option v-for="p in placesFor(i)" :key="p.key" :value="p.key">{{ p.label }}</option>
                   </select>
@@ -536,6 +542,10 @@
                     <label v-for="p in profPicks(i)" :key="p.key">{{ p.label }} <select :value="p.value" @change="setProf(p.what, $event.target.value)">
                       <option value="">{{ p.none }}</option><option v-for="r in rankChoices()" :key="r.v" :value="r.v">{{ r.l }}</option></select></label>
                     <p class="quiet" v-if="character.maths && character.maths.hint && i.prof.by === 'file'">{{ character.maths.hint }}</p>
+                  </div>
+                  <div class="gi-num" v-if="i.bonuses && i.n && bonusLines(i).length">
+                    <p v-for="(l, x) in bonusLines(i)" :key="'b' + x"><b>{{ l.text }}</b> <span class="quiet">{{ l.sub }}</span></p>
+                    <p v-if="sometimesOf(i)"><button class="mini-btn" @click="putSwitch(i)" :aria-pressed="hasSwitch(i)">{{ hasSwitch(i) ? 'Take its switch off my rolls' : 'Put a switch on my rolls' }}</button></p>
                   </div>
                   <div class="gi-num" v-if="(!i.added || i.wraps) && runeLines(character, i).length">
                     <p v-for="(l, x) in runeLines(character, i)" :key="'r' + x"><b>{{ l.name }}. </b>{{ l.attack }} {{ l.damage }}</p>
@@ -1530,8 +1540,8 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/recalc.js?v=ec24750c"></script>
-<script src="src/character.js?v=177f9fb0"></script>
+<script src="src/recalc.js?v=fbca9a56"></script>
+<script src="src/character.js?v=d2906f08"></script>
 <script src="src/gear.js?v=cf55ed5a"></script>
 <script src="src/options.js?v=04419e41"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
@@ -1542,6 +1552,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=49410031"></script>
+<script src="src/app.js?v=00c874ad"></script>
 </body>
 </html>

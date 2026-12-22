@@ -147,7 +147,7 @@
     if (!rec) return {};
     const out = { known: true };
     if (key(rec.name) !== key(name)) out.of = rec.name;                 // what the list calls it now
-    for (const k of ['kind', 'level', 'price', 'bulk', 'per', 'holds', 'free', 'stowed', 'usage', 'category', 'rarity', 'fits', 'text']) if (rec[k] !== undefined) out[k] = rec[k];
+    for (const k of ['kind', 'level', 'price', 'bulk', 'per', 'holds', 'free', 'stowed', 'usage', 'category', 'rarity', 'fits', 'text', 'bonuses']) if (rec[k] !== undefined) out[k] = rec[k];
     out.traits = (rec.traits || []).map(key);
     return out;
   }
@@ -888,7 +888,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 25;
+  const BUILD = 26;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -1111,7 +1111,8 @@
       return key(ch.className) === 'thaumaturge' ? ((ch.sheet.abilityMods || {}).cha || 0) + lv + (lv >= 15 ? 8 : lv >= 7 ? 6 : lv >= 3 ? 4 : 2) : null;
     }
     const ab = SKILL_ABILITY[skill];
-    return ab && ch.sheet.abilityMods ? ch.sheet.abilityMods[ab] || 0 : null;
+    const worn = ch.worn && !ch.worn.off ? ch.worn.loose[skill] || 0 : 0;          // an item's bonus to a skill you aren't trained in
+    return ab && ch.sheet.abilityMods ? (ch.sheet.abilityMods[ab] || 0) + worn : null;
   }
   function isTrained(ch, skill) { return skill === 'perception' || !!(ch && ch.sheet.skills && Number.isFinite(ch.sheet.skills[skill])); }
   /** For "Recall Knowledge"-style actions: the best of the skills it can use. */

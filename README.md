@@ -135,7 +135,7 @@ import says, with your changes over it:
   first 2 Bulk in a worn backpack don't count. Over 5 + Strength, a button puts Encumbered on you. Every 1,000 coins
   weigh 1 Bulk (Settings → Gear turns that off). Hefty Hauler and a Lifting Belt count.
 - **Invested:** out of 10. Pathbuilder's JSON marks every item "Invested", so the tab starts with what can be invested and
-  is on you: correct it there. The numbers on your sheet don't change with it.
+  is on you: correct it there. What that does to your numbers is under Worn items below.
 - **Coins:** type them in. A PDF gives no coins, bags or worn items beyond what the item itself says.
 - **Weapon and armor bonuses from:** Level (Automatic Bonus Progression, where potency, striking and resilient bonuses come with
   your level) or Runes. It is read from your file. Pick it yourself if that is wrong, or for a PDF below level 3, which
@@ -165,6 +165,14 @@ import says, with your changes over it:
 - **What property runes do:** the ones that add damage to every hit (Flaming, Frost, Wounding...) are in the damage. Anything else, such as
   a critical hit's extra or damage only against some creatures, is yours to apply: the box shows the rune's text.
 - **Handwraps** put their runes on your unarmed attacks while you wear them and they are invested.
+- **Worn items** add their item bonuses to skills, Perception, saves, AC and Speed while you wear them and they are invested, and stop
+  when you take them off. Only your best item bonus to a number counts. **What you wear**, at the top of the tab, lists what differs
+  from your file; the open item says what each bonus does. With Automatic Bonus Progression bonuses to rolls and DCs don't count, and
+  only Speed changes.
+- **A bonus that only counts sometimes** (to Climb, say), or while you hold the item, isn't added by itself. **Put a switch on my rolls**
+  gives the rolls it can help a switch, like any other effect.
+- **What the app can't tell:** whether your file's Speed has an item in it (it stays when you take the item off), and a PDF's number that
+  can be read two ways. It says so there.
 - **A shield you add** can be drawn and raised, with its AC, Hardness and HP on the item. A heavy one slows you while you hold it.
 - **The GM Aid keeps the AC and saves from your file.** Your AC shows a ≠ when the two differ; the saves don't, so tell your GM.
 - **To keep the numbers in your file,** turn off "My gear changes my numbers" in Settings, Automation. The tab then says what would change.

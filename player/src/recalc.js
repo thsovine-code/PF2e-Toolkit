@@ -415,5 +415,114 @@
     return n && !(traits || []).includes('attack') ? [{ label: w.now + ' (check penalty)', type: 'untyped', value: n }] : [];
   }
 
-  return { abpAt, abpIn, abp, setAbp, factsOf, rankOf, RANKS, wordsOf, proficiency, setProficiency, weaponStrike, weaponWay, attack, flatDamage, armorClass, save, burden, armorFacts, readRunes, runedName, sameRunes, anyRunes, runeKey, runeFamily, runeFits, reforge, deadlier, dress, armorCheck, SAVES };
+  /* ---------- Worn items ----------
+   * An item's bonuses are the item list's: [{ to: [Foundry's selectors], value (a number, or a formula on the level), when: it doesn't always count }]. */
+  const SKILL_LIST = ['acrobatics', 'arcana', 'athletics', 'crafting', 'deception', 'diplomacy', 'intimidation', 'medicine', 'nature', 'occultism', 'performance', 'religion', 'society', 'stealth', 'survival', 'thievery'];
+  /** "ternary(gte(@actor.level,17),3,2)" at a level; null for anything else. */
+  function valueAt(value, level) {
+    if (Number.isFinite(value)) return value;
+    const s = String(value).replace(/@actor\.level/g, level).replace(/\s+/g, '');
+    let at = 0;
+    const F = { ternary: (a, b, c) => (a ? b : c), gte: (a, b) => a >= b, gt: (a, b) => a > b, lte: (a, b) => a <= b, lt: (a, b) => a < b, min: Math.min, max: Math.max, floor: Math.floor };
+    const read = () => {
+      const m = /^(?:(-?\d+(?:\.\d+)?)|([a-z]+)\()/.exec(s.slice(at));
+      if (!m || (m[2] && !F[m[2]])) throw new Error('unread');
+      at += m[0].length;
+      if (m[1]) return Number(m[1]);
+      const args = [read()];
+      while (s[at] === ',') { at++; args.push(read()); }
+      if (s[at++] !== ')') throw new Error('unread');
+      return F[m[2]](...args);
+    };
+    try { const n = read(); return at === s.length && Number.isFinite(n) ? n : null; } catch (e) { return null; }
+  }
+  /** The numbers a selector is about, as keys: 'stealth', 'warfare lore', 'perception', 'fortitude', 'ac', 'land-speed'. [] for what the app has no number for. */
+  function statsOf(ch, to) {
+    const t = to.replace(/-check$/, ''), skills = Object.keys((ch.sheet && ch.sheet.skills) || {}), lores = skills.filter((k) => /\blore\b/.test(k));
+    if (SKILL_LIST.includes(t) || ['perception', 'ac', 'fortitude', 'reflex', 'will'].includes(t)) return [t];
+    if (t === 'saving-throw') return Object.keys(SAVES);
+    if (t === 'skill') return [...new Set(SKILL_LIST.concat(skills))];
+    if (t === 'lore' || t === 'lore-skill') return lores;
+    const lore = /^lore-(.+)$/.exec(t) || /^(.+)-lore$/.exec(t);
+    if (lore) return lores.filter((k) => k.replace(/^lore:\s*|\s*\blore$/g, '') === lore[1].replace(/-/g, ' '));
+    if (/^(?:all-)?speeds?$|-speed$/.test(t)) return t === 'travel-speed' ? [] : [/^(?:all-speeds|speed)$/.test(t) ? 'all-speed' : t];
+    return [];
+  }
+  const NEEDS_WEARING = /^(?:worn|implanted|tattooed|applied to|sewn into)/;
+  /** Whether an item's bonuses can count from where it is: on you, and invested if it has to be. null for one that is only used in hand. */
+  function wearing(i, place, invested, n) {
+    const carried = i.usage === 'carried';
+    if (!carried && !NEEDS_WEARING.test(i.usage || '') && !i.armor) return null;
+    return n > 0 && (carried ? !/^in:/.test(place) : place === 'worn') && (!i.investable || !!invested);
+  }
+  /**
+   * The bonuses of an item: [{ to (keys as statsOf), raw (the selectors), value, when, state }]. state: 'on' it can count now, 'off' not worn or not invested,
+   * 'abp' (its bonuses to rolls and DCs don't count by level), 'when' it doesn't always count, 'hand' only while you use it, 'told' the app has no number for it.
+   */
+  function bonusesOn(ch, i, on) {
+    const at = wearing(i, i.place, i.invested, i.n), out = [];
+    for (const b of i.bonuses || []) {
+      const value = valueAt(b.value, ch.level), to = [...new Set([].concat(...b.to.map((t) => statsOf(ch, t))))], speed = to.length > 0 && to.every((k) => /-speed$/.test(k));
+      if (!value) continue;
+      out.push({ to, raw: b.to, value, when: !!b.when, state: on && !speed && value > 0 ? 'abp' : b.when ? 'when' : at === null ? 'hand' : !to.length ? 'told' : at ? 'on' : 'off' });
+    }
+    return out;
+  }
+  /**
+   * The character with the item bonuses of what it wears now. items: gear.js itemsOf. Runs last, as armor's bonuses count too: only the best
+   * item bonus does. What the file wears is in the file's numbers already, or left out of them there, and stays as it is; so with
+   * nothing changed it is the very same character. Otherwise a copy with worn = { stats: { key: { value, was, gain, from: [names], lost: [names] } }, notes, loose: { untrained skill: n }, off }.
+   */
+  function outfit(ch, items, layer, auto) {
+    if (!ch || !ch.gear || !ch.sheet || !items) return ch;
+    const on = abp(ch, { gear: layer }).on, f = ch.itemBonuses || {}, unsure = f.unsure || [], stats = {}, notes = [];
+    const at = (k) => (stats[k] = stats[k] || { file: [], kept: [], put: [] });
+    let moved = false;
+    for (const i of items) {
+      if (!i.bonuses) continue;
+      const was = !i.added && !!i.imported && wearing(i, i.imported.place, i.imported.invested, i.imported.n), is = wearing(i, i.place, i.invested, i.n);
+      if (is === null || (!was && !is)) continue;
+      if (was !== is) moved = true;
+      for (const b of bonusesOn(ch, Object.assign({}, i, { place: 'worn', invested: true, n: 1 }), on)) if (b.state === 'on') {
+        for (const k of b.to) { const x = { name: i.name, value: b.value }; if (was) at(k).file.push(x); if (is) at(k)[was ? 'kept' : 'put'].push(x); }
+      }
+    }
+    // armor put on or off here takes the file's own bonus to AC with it, so what else gives one is weighed again
+    const dressedNow = !!(ch.wear && !ch.wear.off && ch.wear.ac), suit = items.find((i) => i.armor && i.place === 'worn' && i.n > 0);
+    if (dressedNow && stats.ac && stats.ac.kept.length) { moved = true; stats.ac.put.push(...stats.ac.kept); }
+    if (!moved) return ch;
+    const armorGives = (k) => (!suit ? 0 : k === 'ac' ? num(suit.armor.ac) + (on ? abpAt(ch.level).ac : !suit.investable || suit.invested ? num(suit.armor.potency) : 0) : k in SAVES && !on && (!suit.investable || suit.invested) ? num(suit.armor.resilient) : 0);
+    const top = (list) => list.reduce((n, x) => Math.max(n, x.value), 0), low = (list) => list.reduce((n, x) => Math.min(n, x.value), 0), out = {};
+    for (const [k, s] of Object.entries(stats)) {
+      const gone = s.file.filter((x) => !s.kept.includes(x) && !s.kept.some((y) => y.name === x.name)), speed = /-speed$/.test(k);
+      if (!s.put.length && !gone.length) continue;
+      if (unsure.includes(k)) { notes.push(k + ': your PDF can be read two ways, so the app can\'t tell which item bonus is in it. Change it by hand.'); continue; }
+      if (speed && gone.length) notes.push('Your file\'s Speed may have ' + gone.map((x) => x.name).join(' and ') + ' in it: the app can\'t tell, so it stays.');
+      const has = speed ? top(s.kept) : k === 'ac' || k === 'perception' || k in SAVES ? num(f[k]) : num((f.skills || {})[k]);
+      // the file's bonus came from something you took off: what is still on you gives what it gives
+      const lost = !speed && has > 0 && top(gone) === has && top(s.kept) < has && armorGives(k) < has;
+      const base = lost ? Math.max(top(s.kept), armorGives(k)) : has, value = Math.max(base, top(s.put)), gain = value - has + low(s.put);
+      if (gain) out[k] = { value, gain, from: s.put.filter((x) => x.value === value && value > base).map((x) => x.name).slice(0, 1).concat(s.put.filter((x) => x.value < 0).map((x) => x.name)), lost: lost ? gone.filter((x) => x.value === has).map((x) => x.name) : [] };
+    }
+    if (!Object.keys(out).length && !notes.length) return ch;
+    const sheet = Object.assign({}, ch.sheet, { skills: Object.assign({}, ch.sheet.skills), saves: Object.assign({}, ch.sheet.saves) }), itemBonuses = Object.assign({}, f, { skills: Object.assign({}, f.skills) }), loose = {};
+    for (const [k, x] of Object.entries(out)) {
+      if (/-speed$/.test(k)) {
+        const type = k.replace(/-speed$/, ''), land = (sheet.speeds || []).find((s) => s.type === (type === 'all' ? 'land' : type));
+        if (!land) { delete out[k]; notes.push('+' + x.gain + ' ft to a ' + type + ' Speed you don\'t have (' + x.from.join(', ') + ').'); continue; }
+        x.was = land.value; x.now = land.value + x.gain;
+        sheet.speeds = sheet.speeds.map((s) => (type === 'all' || s.type === type ? Object.assign({}, s, { value: s.value + x.gain }) : s));
+      } else if (k === 'ac') { x.was = sheet.ac; sheet.ac = x.now = sheet.ac + x.gain; itemBonuses.ac = x.value; }
+      else if (k in SAVES) { x.was = sheet.saves[k]; sheet.saves[k] = x.now = x.was + x.gain; itemBonuses[k] = x.value; }
+      else if (k === 'perception') { x.was = num((sheet.perception || {}).mod); x.now = x.was + x.gain; sheet.perception = Object.assign({}, sheet.perception, { mod: x.now }); itemBonuses[k] = x.value; }
+      else {
+        itemBonuses.skills[k] = x.value;
+        if (Number.isFinite(sheet.skills[k])) { x.was = sheet.skills[k]; sheet.skills[k] = x.now = x.was + x.gain; } else loose[k] = x.gain;       // untrained: no number on the sheet
+      }
+    }
+    const worn = { stats: out, notes, loose, off: auto === false };
+    return Object.assign({}, ch, { worn }, auto === false ? null : { sheet, itemBonuses });
+  }
+
+  return { outfit, bonusesOn, valueAt, abpAt, abpIn, abp, setAbp, factsOf, rankOf, RANKS, wordsOf, proficiency, setProficiency, weaponStrike, weaponWay, attack, flatDamage, armorClass, save, burden, armorFacts, readRunes, runedName, sameRunes, anyRunes, runeKey, runeFamily, runeFits, reforge, deadlier, dress, armorCheck, SAVES };
 });

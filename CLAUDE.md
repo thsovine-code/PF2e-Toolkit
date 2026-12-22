@@ -317,6 +317,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `strike.unarmed` and the file's `strike.runes` (Pathbuilder keeps the handwraps' runes on the Fist).
   - `G.setRunes(tracker, ch, key, runes, cost)` splits one off a stack (an added item, `freeKey`: 'a:bola:2'), `G.runesCost`, `RC.runeFits`. App: `runeEdit` (the picker), `runeView`, `etchRunes`. `gear.js` needs recalc.js.
   - A file whose rune changed gives the item another key, so a change on it is lost at a re-import: part 6 matches by the base name.
+- Gear recalculation, part 5: worn items (BUILD 26, `i.bonuses` on gear items; tests in worn.test.js). `RC.outfit(ch, items, layer, auto)` runs last in the app's `dressed`: sheet skills, perception, saves, ac, speeds and `itemBonuses` moved, and
+  `ch.worn` = { stats: { key: { value, was, now, gain, from, lost } }, notes, loose (untrained skills, read by `C.skillBonus`), off }. What the file wears stays as the file has it (counted or not); only what changed is weighed.
+  - `RC.bonusesOn(ch, i, abpOn)` gives each bonus a state: on, off, abp, when, hand, told. App: `bonusLines`, `wornView`, `sometimesOf` / `putSwitch` (an ordinary effect with `when`, source 'Your gear'), `e.stat` on log entries for `baseSays`.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.
