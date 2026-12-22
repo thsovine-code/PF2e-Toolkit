@@ -292,12 +292,19 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   or 'coins'; `G.settle(tracker, ch, rows, picks)` applies 'mine' (the default), 'file' or 'sum' and measures what is kept against the new file (`was`). addCharacter settles with yours at once and
   opens `gearDiff`; `settleGear` puts in the picks as one Undo step. A rebuild (`rebuildOld`, a class pick) asks nothing.
 - Gear recalculation, part 1 (BUILD 22; tests in recalc.test.js): `player/src/recalc.js` (`BLRecalc`, `RC`, pure; the page loads it before character.js) rebuilds attack, flat damage, AC and
-  saves from their parts. A changed number is to be imported + (maths with the new gear - maths with the imported gear), so a file's oddities stay. Nothing on screen uses it yet, nor `prefs.autoGear`.
+  saves from their parts. A changed number is to be imported + (maths with the new gear - maths with the imported gear), so a file's oddities stay.
   - `ch.maths` = { abp, weapons, armor, saves (proficiency without the level; null from a PDF: never guess), named, status, special, thief } (`factsOf`).
   - Automatic Bonus Progression (`RC.abp(ch, tracker)`; the user's characters have it): potency, striking, armor and save bonuses come from the level (`abpAt`), not runes, and items' own item bonuses don't
     count. The file tells (`abpIn`: a JSON's "Potency Bonus", a PDF's "ABP Skill"); `tracker.gear.abp` is the player's own answer.
   - gear.json has an armor's `strength`, an item's built-in `runes`, and `bonuses` ([{ to, value (a number or a formula on @actor.level), when: true if it doesn't always count }]).
   - A JSON's `speedBonus` has the armor's Speed penalty in it already (seen on one character).
+- Gear recalculation, part 2: Strikes for added weapons (BUILD 23; tests in new-weapons.test.js). `C.withGear(ch, added, book, { layer: tracker.gear, auto: prefs.autoGear })` calls `weaponStrikes`; the
+  app's `character` cache must know everything that goes in (added, any left, `prof`, `abp`, the switch).
+  - The card's id is 'gear:' + the item's key, the id it has in `tracker.held` anyway, so it stays in hand when its card comes or goes (the switch, an older save). `strike.how` = { prof, attack, flat, dice,
+    abp } is where its numbers come from; `i.numbers` / `i.prof` on the item are there with no card too. A combination weapon's melee half has `strike.modeOf`: not a thing to hold, but in `loadout().weapons` (`of`).
+  - `RC.proficiency(facts, rec, tracker.gear.prof)` = { rank | null, by, cat, why, ask }. `prof` = { cats (a PDF's, by category), named (one weapon, over anything) } is the player's (`RC.setProficiency`). Feats'
+    `familiar` and weapons' `base` in the reference lists are Foundry's (importer.js `familiarOf`). `ch.maths` also has `familiar`, `groups` (a fighter's, told from the weapon the file names), `guns`, `bombs`, `hint`.
+  - The GM Aid is sent `baseCharacter.itemBonuses`, never the ones with added weapons. Handwraps wait for part 4.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.

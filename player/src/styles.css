@@ -1336,6 +1336,8 @@ header.top { z-index: 30; }
 .gi-btns select { max-width: 130px; padding: 1px 4px; border-radius: 5px; border: 1px solid var(--surface-line); background: var(--surface); color: var(--bone-dim); font-size: 11.5px; }
 .gi-more { grid-column: 1 / -1; padding: 2px 0 6px; font-size: 13px; color: var(--bone-dim); }
 .gi-more p { margin: 4px 0; }
+.gi-num { margin: 6px 0; padding: 4px 8px; border-left: 2px solid var(--surface-line); }
+.gi-num label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 14px 2px 0; }
 .gear-page { container: gear / inline-size; }
 @container gear (max-width: 640px) {
   .gear-sums { grid-template-columns: 1fr 1fr; }

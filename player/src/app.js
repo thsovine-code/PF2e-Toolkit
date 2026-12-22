@@ -362,9 +362,11 @@
       character() {
         const base = this.baseCharacter, added = base && base.gear && this.trackers[this.activeId] && ((this.trackers[this.activeId].gear || {}).added || []);
         if (!added || !added.length) return base;
-        const book = this.gearBook, sig = JSON.stringify(added), was = this._withGear;
+        // what an added weapon's Strike goes by: your proficiencies, runes or level, whether any is left, and the switch
+        const layer = this.trackers[this.activeId].gear, auto = this.prefs.autoGear !== false, left = added.map((a) => !!((layer.items || {})[a.key] || {}).n);
+        const book = this.gearBook, sig = JSON.stringify([added, left, layer.prof, layer.abp, auto]), was = this._withGear;
         if (was && was.base === base && was.sig === sig && was.book === book) return was.ch;
-        this._withGear = { base, sig, book, ch: C.withGear(base, added, book) };
+        this._withGear = { base, sig, book, ch: C.withGear(base, added, book, { layer, auto }) };
         return this._withGear.ch;
       },
       /** The added items, of every character, whose record isn't kept or is from an older version. */
@@ -858,7 +860,7 @@
         if (!this.character) return null;
         const by = (n) => this.cards.find((c) => !c.o.strike && !c.o.pet && c.o.name.toLowerCase() === n) || null;
         const held = new Set(this.loadout ? this.loadout.held.map((h) => h.id) : []), strikes = this.cards.filter((c) => c.o.strike && !c.o.strike.thrall && !c.o.pet);
-        const inHand = strikes.filter((c) => held.has(c.o.id));
+        const inHand = strikes.filter((c) => held.has(c.o.id) || held.has(c.o.strike.modeOf));
         return { strikes: inHand.length ? inHand : strikes.filter((c) => c.o.traits.includes('unarmed')), stride: by('stride'), step: by('step') };
       },
       /** Every condition with how it stands on you: [{ key, label, valued, tip, value, on, auto, until, cond }], the
@@ -2749,9 +2751,35 @@
       gearFacts(i) {
         return [i.kind && this.cap(i.kind === 'backpack' ? 'container' : i.category || i.kind), i.level ? 'level ' + i.level : '', i.rarity, i.price, i.usage, (i.traits || []).join(', ')].filter(Boolean).join(' \u00b7 ');
       },
+      /** Where an added weapon's numbers come from: [{ name, attack, damage }] in words, for the open item and its Strike card. */
+      howText(name, bonus, damage, how) {
+        const sum = (parts, prof) => parts.map((p) => p.label + ' ' + this.signed(p.value) + (prof && p.label === 'Proficiency' ? ' (' + this.profText(prof) + ')' : '')).join(', ');
+        const dice = damage.map((d) => d.formula + ' ' + (d.persistent && d.type !== 'bleed' ? 'persistent ' : '') + d.type + (d.label ? ' (' + d.label + ')' : '')).join(' + ');
+        const from = [how.dice > 1 && /^\d+d/.test((damage[0] || {}).formula || '') ? how.dice + ' dice from ' + (how.abp ? 'your level (ABP)' : 'its striking rune') : '', sum(how.flat)].filter(Boolean);
+        const p = how.prof, untrained = p.rank === 0 ? 'untrained, so no proficiency' : '';
+        return { name, attack: p.rank === null ? '' : 'Attack ' + this.signed(bonus) + ': ' + ([untrained, sum(how.attack, p)].filter(Boolean).join(', ') || 'nothing added') + '.',
+          damage: 'Damage ' + (p.rank === null ? dice.replace(/^(\d+d\d+)[+-]\d+/, '$1') + ', before your modifiers.' : dice + (from.length ? ': ' + from.join(', ') + '.' : '.')) };
+      },
+      profText(p) { return RC.RANKS[p.rank] + ', ' + (p.by === 'you' ? 'your pick' : p.cat) + (p.why.length ? '; ' + p.why.join('; ') : ''); },
+      weaponLines(i) { return (i.numbers || []).map((n) => this.howText(i.numbers.length > 1 ? n.name : '', n.bonus, n.damage, n.how)); },
+      strikeLines(o) { const s = o.strike, t = this.howText('', s.bonus, s.damage, s.how); return [t.attack, t.damage]; },
+      /** The picks on an added weapon: the category a PDF doesn't tell, and this weapon alone. */
+      profPicks(i) {
+        const mine = ((this.tracker.gear || {}).prof) || {}, p = i.prof, name = (i.of || i.name), own = (mine.named || {})[C.key(name)], out = [];
+        if (p.ask || (p.by === 'you' && own === undefined)) { const cat = p.ask || p.cat, v = (mine.cats || {})[cat]; out.push({ key: 'cat', label: 'Your proficiency with ' + (cat === 'unarmed' ? 'unarmed attacks' : cat + ' weapons'), what: { cat }, value: v === undefined ? '' : v, none: 'Pick yours' }); }
+        out.push({ key: 'one', label: 'With this weapon alone', what: { name }, value: own === undefined ? '' : own, none: 'Like the rest' });
+        return out;
+      },
+      rankChoices() { return Object.entries(RC.RANKS).map(([v, l]) => ({ v: Number(v), l: this.cap(l) })); },
+      setProf(what, v) { this.gearChange(RC.setProficiency(this.tracker, what, v === '' ? null : Number(v))); },
       /** What the app doesn't do for this item, or ''. */
       gearGap(i) {
-        if (i.added && ['weapon', 'armor', 'shield'].includes(i.kind) && !i.card) return 'Carried only: the app doesn\'t work out its numbers yet, so your ' + (i.kind === 'weapon' ? 'Strikes stay' : 'AC stays') + ' as the import has ' + (i.kind === 'weapon' ? 'them.' : 'it.');
+        if (i.added && ['armor', 'shield'].includes(i.kind) && !i.card) return 'Carried only: the app doesn\'t work out its numbers yet, so your AC stays as the import has it.';
+        if (i.added && i.kind === 'weapon' && !i.card) {
+          if (i.prof && i.prof.rank === null) return 'Your file doesn\'t give proficiencies. Pick yours below, and this weapon gets its Strike.';
+          if (i.numbers) return i.n && !this.prefs.autoGear ? 'It has no Strike: "My gear changes my numbers" is off (Settings, Automation). With it on, it would have these numbers.' : '';
+          return 'Carried only: it changes your unarmed attacks or has no damage in the item list, so it gets no Strike.';
+        }
         if (i.added && i.investable) return 'Its bonuses aren\'t in your numbers: they stay as the import has them.';
         if (['weapon', 'shield'].includes(i.kind) && !i.card) return 'Carried only: it isn\'t among your sheet\'s ' + (i.kind === 'shield' ? 'shields' : 'weapons') + ', so it has no numbers here.';
         return i.kind === 'consumable' && !this.character.options.some((o) => o.item && o.item.key === i.key) ? 'It has no card: follow its text, and lower the count.' : '';
@@ -3075,7 +3103,7 @@
       sendToGm() {
         const base = this.gmBase[this.activeId];
         if (!this.gmSynced || this.gmPending || !this.tracker || !base || base.key !== OB.linkOf(this.myToken)) return;
-        const d = GS.diff(base.state, this.tracker, { mine: PS.gear(this.character.itemBonuses), theirs: this.gmPc.gear });
+        const d = GS.diff(base.state, this.tracker, { mine: PS.gear(this.baseCharacter.itemBonuses), theirs: this.gmPc.gear });
         if (!d) return;
         const id = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         if (!this.linker.send(Object.assign({ type: 'pc-change', id, tokenId: this.myToken.id, from: this.character.name }, d))) return;

@@ -251,13 +251,21 @@ function bonusesOf(rules) {
   return out;
 }
 
+/* The weapons a feat or feature makes its owner familiar with: [{ as: 'simple' | 'martial' | 'unarmed' (they count as those for proficiency),
+ * when: Foundry's own conditions, max }]. A condition is a word ('item:trait:elf', 'item:base:longbow'), or { or }, { and }, { not }. Rules that
+ * hang on something else (a noble house, say) or set a rank outright are left out: the text tells. */
+function familiarOf(rules) {
+  return (rules || []).filter((r) => r && r.key === 'MartialProficiency' && r.kind !== 'defense' && r.sameAs && r.value === undefined && !(r.predicate || []).length && (r.definition || []).length)
+    .map((r) => compact({ as: r.sameAs, when: r.definition, max: r.maxRank || null }));
+}
+
 /* A price for several ("1 sp for 10" arrows) is a Bulk for as many: per. A container also has how much Bulk it holds, how much of
  * that doesn't count against you, and its own Bulk when it is carried rather than worn. */
 function gearRecord(raw, sys, common) {
   const b = sys.bulk || {}, per = Number(sys.price && sys.price.per) || 1, box = raw.type === 'backpack';
-  // a bomb: flat damage is a die too few (an acid flask's 1), and it splashes, burns on and has an item bonus of its own
+  // a die too few is flat damage (an acid flask's 1, a blowgun's). A bomb splashes, burns on and has an item bonus of its own
   const bomb = raw.type === 'weapon' && sys.group === 'bomb', hurt = sys.damage || {}, lasting = bomb && hurt.persistent;
-  const dmg = hurt.die || (bomb && hurt.dice) ? hurt : null, melee = sys.meleeUsage;
+  const dmg = hurt.die || (raw.type === 'weapon' && hurt.dice && hurt.damageType) ? hurt : null, melee = sys.meleeUsage;
   const shoots = raw.type === 'weapon' && sys.ammo && sys.ammo.baseType, fits = raw.type === 'ammo' ? (sys.baseItem ? [sys.baseItem] : sys.craftableAs || []) : [];
   return compact(Object.assign(common, {
     kind: raw.type, level: (sys.level && sys.level.value) || null, price: priceText(sys.price), bulk: (sys.bulk && sys.bulk.value) || null,
@@ -269,6 +277,8 @@ function gearRecord(raw, sys, common) {
     persistent: lasting && lasting.number ? { formula: lasting.number + (lasting.faces ? 'd' + lasting.faces : ''), type: lasting.type || '' } : null,
     // what a weapon shoots, and what a piece of ammunition can be shot as: Foundry's names ('arrows', 'rounds-jezail')
     ammo: shoots || null, fits,
+    // the plain weapon a named one is ("Four-Tiger Blade": longsword): proficiency goes by it
+    base: raw.type === 'weapon' && sys.baseItem && sys.baseItem !== String(raw.name).toLowerCase().replace(/[^a-z0-9]+/g, '-') ? sys.baseItem : null,
     ac: sys.acBonus, dexCap: sys.dexCap, checkPenalty: sys.checkPenalty, speedPenalty: sys.speedPenalty,
     // the Strength modifier that takes an armor's check penalty off, and 5 feet of its Speed penalty
     strength: raw.type === 'armor' ? sys.strength : null, runes: runesOf(sys.runes), bonuses: bonusesOf(sys.rules),
@@ -292,7 +302,7 @@ function normalizeReference(raw) {
   const kind = sys.actionType ? sys.actionType.value : 'passive';
   const record = compact(Object.assign(common, {
     level: (sys.level && sys.level.value) || null, category: sys.category, actionType: kind === 'passive' ? '' : kind, actions: sys.actions && sys.actions.value,
-    prerequisites: ((sys.prerequisites && sys.prerequisites.value) || []).map((p) => cleanText(p.value)), text
+    prerequisites: ((sys.prerequisites && sys.prerequisites.value) || []).map((p) => cleanText(p.value)), text, familiar: raw.type === 'feat' ? familiarOf(sys.rules) : []
   }));
   return { list: raw.type === 'action' ? 'actions' : FEATURE_CATEGORIES.has(sys.category) ? 'features' : 'feats', record };
 }

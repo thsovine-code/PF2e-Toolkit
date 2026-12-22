@@ -639,7 +639,7 @@
       check: (x) => (x.lo.weapons.some((w) => w.hands === 2 && (!/melee/i.test(x.req) || w.melee) && (!/non-finesse/i.test(x.req) || !w.traits.includes('finesse'))) ? null
         : 'Needs ' + (/non-finesse/i.test(x.req) ? 'a non-finesse weapon' : 'a weapon') + ' held in two hands.') },
     { re: /\bwielding two (?:melee )?weapons\b/i,
-      check: (x) => (x.lo.weapons.filter((w) => !/melee/i.test(x.req) || w.melee).length >= 2 ? null : 'Needs two weapons in hand.') },
+      check: (x) => (new Set(x.lo.weapons.filter((w) => !/melee/i.test(x.req) || w.melee).map((w) => w.of || w.id)).size >= 2 ? null : 'Needs two weapons in hand.') },
     { re: /\bwielding a two-handed (?:melee )?weapon\b/i,
       check: (x) => (x.lo.weapons.some((w) => w.hands === 2 && (!/melee/i.test(x.req) || w.melee)) ? null : 'Needs a weapon held in two hands.') },
     { re: /\bwielding an? (melee|ranged) weapon\b/i,
@@ -697,7 +697,8 @@
     const out = [];
     for (const o of ch.options || []) {
       const h = o.strike && o.strike.hands;
-      if (h && h.hold > 0) out.push({ id: o.id, name: o.name, kind: 'weapon', hold: h.hold, strike: h.strike, twoHand: h.twoHand, melee: o.strike.attackType !== 'ranged', traits: o.traits, bomb: !!o.strike.bomb });
+      if (o.strike && o.strike.modeOf) continue;          // the other half of a weapon that is there already
+      if (h && h.hold > 0) out.push({ id: o.id, name: o.name, kind: 'weapon', hold: h.hold, strike: h.strike, twoHand: h.twoHand, melee: o.strike.attackType !== 'ranged', traits: o.traits, bomb: !!o.strike.bomb, added: !!o.strike.added });
     }
     // A character saved before shields were listed has only ch.shield.
     const shields = ch.shields || (ch.shield ? [Object.assign({ id: 'shield:0', buckler: /buckler/i.test(ch.shield.name) }, ch.shield)] : []);
@@ -715,6 +716,11 @@
     const buckler = list.find((h) => h.buckler) || null;
     const bucklerReady = !!buckler && weapons.reduce((n, w) => n + w.hands, 0) <= 1;
     const shield = list.find((h) => h.kind === 'shield' && !h.buckler) || (bucklerReady ? buckler : null);
+    // A combination weapon's melee half is in the same hands (of: the weapon it is part of).
+    for (const o of ch.options || []) {
+      const whole = o.strike && o.strike.modeOf && weapons.find((w) => w.id === o.strike.modeOf);
+      if (whole) weapons.push(Object.assign({}, whole, { id: o.id, name: o.name, of: whole.id, melee: true, traits: o.traits }));
+    }
     return { items, held: list, free: Math.max(0, 2 - used), weapons, shield, buckler, twoHanded: weapons.filter((w) => w.hands === 2).map((w) => w.name) };
   }
   /** What a new character starts holding: the first weapon (ready to use, so a bow in both hands), and a shield in the
@@ -722,7 +728,7 @@
   function defaultLoadout(ch) {
     const items = itemsOf(ch), held = [];
     let free = 2;
-    const w = items.find((i) => i.kind === 'weapon' && !i.bomb);
+    const w = items.find((i) => i.kind === 'weapon' && !i.bomb && !i.added);
     if (w) { const n = Math.max(w.hold, w.strike); held.push({ id: w.id, hands: n }); free -= n; }
     const sh = items.find((i) => i.kind === 'shield' && !i.buckler);
     const bk = items.find((i) => i.buckler);
@@ -1856,7 +1862,7 @@
     if (!a) return '';
     const ready = activityWeapons(o, ch, held).filter((w) => w.inHand);
     // "One with each weapon": its requirement ("two melee weapons, each in a different hand") already says so.
-    if (a.eachWeapon && !/\btwo\b.*\bweapons\b/i.test(o.requirements || '') && ready.filter((w) => w.o.strike.hands && w.o.strike.hands.hold > 0).length < 2) return 'Needs a ' + (a.melee ? 'melee ' : '') + 'weapon in each hand.';
+    if (a.eachWeapon && !/\btwo\b.*\bweapons\b/i.test(o.requirements || '') && new Set(ready.filter((w) => w.o.strike.hands && w.o.strike.hands.hold > 0).map((w) => w.o.strike.modeOf || w.o.id)).size < 2) return 'Needs a ' + (a.melee ? 'melee ' : '') + 'weapon in each hand.';
     if (!ready.length) return a.only ? 'No ' + a.only.name + ' in hand.' : a.twoHanded ? 'Needs a two-handed melee weapon, held in both hands.' : a.unarmed ? 'No unarmed attack.' : 'No ' + (a.melee ? 'melee ' : a.ranged ? 'ranged ' : '') + 'weapon in hand.';
     return '';
   }
@@ -2064,8 +2070,8 @@
     if (o.strike && o.strike.hands && o.strike.hands.hold > 0) {
       const h = lo.weapons.find((w) => w.id === o.id);
       if (!h) {
-        const own = gearFor({ gear: ctx.gear }, ctx.character, o.id), way = own && G.reach(ctx.character, { gear: ctx.gear }, o.id);
-        reasons.push(own && !own.n ? 'You have none left (Gear).' : (ctx.dropped || []).includes(o.id) ? 'On the ground: pick it up first.' : way && way.bag ? 'In your ' + way.bag + ': get it out first.' : 'Not in hand: draw it first.');
+        const id = o.strike.modeOf || o.id, own = gearFor({ gear: ctx.gear }, ctx.character, id), way = own && G.reach(ctx.character, { gear: ctx.gear }, id);
+        reasons.push(own && !own.n ? 'You have none left (Gear).' : (ctx.dropped || []).includes(id) ? 'On the ground: pick it up first.' : way && way.bag ? 'In your ' + way.bag + ': get it out first.' : 'Not in hand: draw it first.');
       }
       else if (h.hands + lo.free < o.strike.hands.strike) reasons.push('Needs both hands: free your other hand.');
     }

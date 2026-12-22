@@ -235,11 +235,11 @@
    * "held in one plus hands" (bows) is carried in one and fired with two; a two-hand trait weapon (bastard sword) is
    * used in one or two, with bigger dice in two (twoHand: the die size). Unarmed attacks and worn weapons take none.
    */
-  function handsFor(st, traits, gear) {
+  const handsFor = (st, traits, gear) => handsOf(gearRecord(gear, st.name), traits, st.name);
+  function handsOf(rec, traits, name) {
     const twoHand = (traits || []).map((t) => /^two-hand-d(\d+)$/.exec(t)).find(Boolean);
-    const rec = gearRecord(gear, st.name);
     const usage = rec && rec.kind === 'weapon' ? String(rec.usage || '') : '';
-    if ((!rec && UNARMED.test(st.name || '')) || (traits || []).includes('unarmed') || /^worn/.test(usage)) return { hold: 0, strike: 0, twoHand: null };
+    if ((!rec && UNARMED.test(name || '')) || (traits || []).includes('unarmed') || /^worn/.test(usage)) return { hold: 0, strike: 0, twoHand: null };
     if (/two hands/.test(usage)) return { hold: 2, strike: 2, twoHand: null };
     if (/one plus hands/.test(usage)) return { hold: 1, strike: 2, twoHand: null };
     return { hold: 1, strike: 1, twoHand: twoHand ? Number(twoHand[1]) : null };
@@ -529,9 +529,11 @@
     return Object.assign({ build: BUILD, rec }, hand ? { hand } : null, { traits });
   }
   /** The character with those items among its gear (none of each: the counts are the tracker's) and their cards among its own. An item whose
-   * book entry isn't there yet is only its name. The character it was given is left alone. */
-  function withGear(ch, added, book) {
+   * book entry isn't there yet is only its name. The character it was given is left alone.
+   * opts: { layer: tracker.gear (your proficiencies, runes or level, which weapons are left), auto: false gives weapons no Strike, only i.numbers }. */
+  function withGear(ch, added, book, opts) {
     if (!ch || !ch.gear || !added || !added.length) return ch;
+    const layer = (opts && opts.layer) || {}, auto = !opts || opts.auto !== false, strikes = {};
     const items = [], bags = [], cards = [], traitInfo = Object.assign({}, ch.traitInfo);
     for (const a of added) {
       const e = (book || {})[a.name] || {}, rec = e.rec || null, i = Object.assign({ key: a.key, name: a.name, n: 0, place: a.place, added: true }, itemFacts(rec, a.name));
@@ -541,15 +543,53 @@
       Object.assign(traitInfo, e.traits);
       const c = rec && itemCard(i, { abilities: e.hand ? { [rec.name]: e.hand } : {} });
       if (c) cards.push(c);
-      if (rec && U.isBomb(rec) && ch.weaponRanks) { const s = bombStrike(i, rec, ch.weaponRanks, ch.sheet, ch.level); cards.push(s); i.card = s.id; }
+      if (!rec || rec.kind !== 'weapon') continue;
+      if (U.isBomb(rec)) {
+        const p = RC.proficiency(ch.maths, rec, layer.prof);
+        i.prof = p;
+        if (p.rank !== null) { const s = bombStrike(i, rec, { [rec.category]: p.rank }, ch.sheet, ch.level, !ch.weaponRanks); cards.push(s); i.card = s.id; }
+        continue;
+      }
+      const list = weaponStrikes(i, rec, ch, layer);
+      if (!list.length) continue;
+      i.prof = list[0].strike.how.prof;
+      i.numbers = list.map((s) => ({ name: s.name, bonus: s.strike.bonus, damage: s.strike.damage, how: s.strike.how }));
+      if (!auto || i.prof.rank === null || !((layer.items || {})[a.key] || {}).n) continue;
+      for (const s of list) { cards.push(s); strikes[s.strike.id] = s.strike.potency; }
+      i.card = list[0].id;
     }
-    return Object.assign({}, ch, { options: ch.options.concat(cards), traitInfo, gear: Object.assign({}, ch.gear, { items: ch.gear.items.concat(items), bags: ch.gear.bags.concat(bags) }) });
+    // what the runes give is in the new Strikes' numbers, so an effect's item bonus doesn't add to it
+    const itemBonuses = Object.keys(strikes).length ? Object.assign({}, ch.itemBonuses, { strikes: Object.assign({}, (ch.itemBonuses || {}).strikes, strikes) }) : ch.itemBonuses;
+    return Object.assign({}, ch, { itemBonuses, options: ch.options.concat(cards), traitInfo, gear: Object.assign({}, ch.gear, { items: ch.gear.items.concat(items), bags: ch.gear.bags.concat(bags) }) });
   }
-  /** A Strike card for a bomb carried as an item: Dexterity, the proficiency for its category, and its own item bonus. */
-  function bombStrike(i, rec, ranks, sheet, level) {
+  const STRIKING = { '': 1, greater: 2, major: 3 };
+  /** The Strike cards for a weapon from the item list: one, or two for a combination weapon (its melee half has modeOf: the card of the
+   * weapon that is held). Their id is the one the item has in your hands anyway (gear.js idOf), so it stays there when its card comes or goes.
+   * strike.how says where the numbers come from: { prof, attack: parts, flat: parts, dice, abp }. bonus is null while the proficiency isn't known. */
+  function weaponStrikes(i, rec, ch, layer) {
+    const worn = /^worn/.test(rec.usage || ''), sheet = ch.sheet || {}, m = ch.maths || {};
+    if (worn || !rec.damage) return [];                   // handwraps and the like change your fists: no weapon of their own
+    // "+1 Striking Flail", kept from a file that doesn't have it any more: its runes are in the name
+    const pot = /^\+(\d)\b/.exec(i.name), str = /\bstriking\b(?:\s*\((greater|major)\))?/i.exec(i.name);
+    const runes = !rec.runes && pot ? { potency: Number(pot[1]), striking: str ? STRIKING[String(str[1] || '').toLowerCase()] : 0 } : rec.runes;
+    const who = { level: ch.level, mods: sheet.abilityMods || {}, special: m.special, thief: m.thief, abp: RC.abp(ch, { gear: layer }).on };
+    const halves = [Object.assign({}, rec, { runes })];
+    if (rec.melee) halves.push(Object.assign({}, rec, { runes, range: null, ammo: null }, rec.melee, { attackType: 'melee' }));
+    const out = [];
+    for (const [n, half] of halves.entries()) {
+      const prof = RC.proficiency(m, half, layer.prof), num = RC.weaponStrike(who, half, prof.rank || 0, (m.status || {})[rec.category]);
+      const traits = Array.from(new Set(['attack'].concat((half.traits || []).map(key)))), ranged = RC.weaponWay(half).ranged, id = i.key + (n ? ':melee' : '');
+      out.push({ id: 'gear:' + id, name: i.name + (n ? ' (melee)' : ''), cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: ranged ? 'Ranged Strike' : 'Melee Strike', group: 'strike', skill: null, trainedOnly: false,
+        strike: Object.assign({ id, bonus: prof.rank === null ? null : num.bonus, damage: num.damage, attackType: ranged ? 'ranged' : 'melee', agile: traits.includes('agile'), hands: handsOf(rec, traits, rec.name), weaponGroup: half.group || null, potency: num.potency,
+          grievous: ((runes || {}).property || []).includes('grievous'), added: true, how: { prof, attack: num.attack, flat: num.flat, dice: num.dice, abp: who.abp } }, ranged && half.ammo ? { ammo: half.ammo } : null, half.range ? { range: half.range } : null, n ? { modeOf: out[0].id } : null) });
+    }
+    return out;
+  }
+  /** A Strike card for a bomb carried as an item: Dexterity, the proficiency for its category, and its own item bonus. inHand: a PDF's, that may be in your hands before it has a card. */
+  function bombStrike(i, rec, ranks, sheet, level, inHand) {
     const rank = Number((ranks || {})[rec.category]) || 0, dex = Number((sheet.abilityMods || {}).dex) || 0;
     const traits = Array.from(new Set(['attack'].concat((rec.traits || []).map(key))));
-    return { id: 'strike:' + i.key, name: i.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: 'Ranged Strike', group: 'strike', skill: null, trainedOnly: false,
+    return { id: (inHand ? 'gear:' : 'strike:') + i.key, name: i.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: 'Ranged Strike', group: 'strike', skill: null, trainedOnly: false,
       strike: { id: i.key, bonus: dex + (rank ? rank + level : 0) + (Number(rec.attackBonus) || 0), damage: U.bombDamage(rec), attackType: 'ranged', agile: false, hands: { hold: 1, strike: 1, twoHand: null }, weaponGroup: rec.group || null, potency: 0, grievous: false, bomb: true, range: rec.range || null } };
   }
 
@@ -742,6 +782,8 @@
     for (const n of build.specials || []) { const m = /^Assurance \((.+)\)$/i.exec(String(n)); if (m) addAssurance(m[1]); }
 
     const cls = build.class || '';
+    // The weapons a feat or feature lets you treat as an easier category, from the lists' own data.
+    const familiar = () => [...seen].flatMap((n) => [findIn(feats, n), findIn(features, n)].filter(Boolean).slice(0, 1).flatMap((r) => (r.familiar || []).map((x) => Object.assign({ from: r.name }, x))));
     // A name that turned out to be a spell (a focus spell among a PDF's specials) has its card already.
     const spellNames = new Set(options.filter((o) => o.spell).map((o) => key(o.name)));
     unmatched.splice(0, unmatched.length, ...unmatched.filter((u) => !spellNames.has(key(u.name))));
@@ -753,7 +795,7 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), maths: RC.factsOf(build, sheet.description, conv.level, seen, !!own), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), maths: RC.factsOf(build, sheet.description, conv.level, seen, !!own, { cls, familiar: familiar(), weapon: (n) => { const r = gearRecord(gear, n); return r && r.kind === 'weapon' ? r : null; } }), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
       weaponRanks: own ? null : ['simple', 'martial', 'advanced'].reduce((r, k) => Object.assign(r, { [k]: Number((build.proficiencies || {})[k]) || 0 }), {}), built: BUILD
     };
   }
@@ -809,7 +851,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 22;
+  const BUILD = 23;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

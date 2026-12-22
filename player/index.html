@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=23888368">
+<link rel="stylesheet" href="src/styles.css?v=5a561d65">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -522,6 +522,12 @@
                 <div class="gi-more" v-if="open['gear:' + i.key]">
                   <p class="quiet">{{ gearFacts(i) }}</p>
                   <p class="gwarn" v-if="gearGap(i)">{{ gearGap(i) }}</p>
+                  <div class="gi-num" v-if="i.added && i.prof">
+                    <p v-for="(l, x) in weaponLines(i)" :key="'n' + x"><b v-if="l.name">{{ l.name }}. </b>{{ l.attack }} {{ l.damage }}</p>
+                    <label v-for="p in profPicks(i)" :key="p.key">{{ p.label }} <select :value="p.value" @change="setProf(p.what, $event.target.value)">
+                      <option value="">{{ p.none }}</option><option v-for="r in rankChoices()" :key="r.v" :value="r.v">{{ r.l }}</option></select></label>
+                    <p class="quiet" v-if="character.maths && character.maths.hint && i.prof.by === 'file'">{{ character.maths.hint }}</p>
+                  </div>
                   <label v-if="!i.known">Bulk <select :value="i.bulk === undefined ? '' : i.bulk" @change="setGearBulk(i, $event.target.value)">
                     <option value="">not known</option><option :value="0">none</option><option :value="0.1">light</option><option v-for="n in 8" :key="n" :value="n">{{ n }}</option>
                   </select></label>
@@ -1141,7 +1147,7 @@
 <!-- A check's bonus taken apart (roll-parts). One that didn't count is struck through, with why. -->
 <template id="roll-parts">
   <ul class="roll-parts" aria-label="What went into it">
-    <li><b>{{ signed(e.base) }}</b> on your sheet</li>
+    <li><b>{{ signed(e.base) }}</b> {{ /^gear:/.test(e.strikeId || '') ? 'worked out from your gear' : 'on your sheet' }}</li>
     <li v-for="(m, i) in e.mods" :key="i" :class="{ off: !m.applied, 'fx-up': m.applied && m.value > 0, 'fx-down': m.applied && m.value < 0 }"><b>{{ signed(m.value) }}</b> <span class="rp-l">{{ m.label }}</span> <span class="quiet">{{ [m.type, m.from, m.why].filter(Boolean).join(', ') }}</span></li>
     <li v-if="e.against" class="quiet">{{ e.against }}</li>
   </ul>
@@ -1462,6 +1468,8 @@
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
       <p v-for="(p, i) in paragraphs(textOf(c.o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
     </div>
+    <div class="text" v-if="isOpen(c.o.id) && c.o.strike && c.o.strike.how"><p v-for="(l, x) in strikeLines(c.o)" :key="x">{{ l }}</p></div>
+    <button class="more" v-if="c.o.strike && c.o.strike.how" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Where the numbers come from' }}</button>
     <button class="more" v-if="c.o.text" @click="toggle(c.o.id)">{{ isOpen(c.o.id) ? 'Less' : 'Rules text' }}</button>
   </article>
 </template>
@@ -1483,10 +1491,10 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/recalc.js?v=613cfd00"></script>
-<script src="src/character.js?v=19ac1f40"></script>
+<script src="src/recalc.js?v=26034989"></script>
+<script src="src/character.js?v=1d1257e4"></script>
 <script src="src/gear.js?v=1419e795"></script>
-<script src="src/options.js?v=605e96f9"></script>
+<script src="src/options.js?v=ce8b2bcb"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1495,6 +1503,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=a7437c89"></script>
+<script src="src/app.js?v=1d7c0521"></script>
 </body>
 </html>

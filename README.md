@@ -139,7 +139,8 @@ import says, with your changes over it:
 - **Coins:** type them in. A PDF gives no coins, bags or worn items beyond what the item itself says.
 - **Weapon and armor bonuses from:** Level (Automatic Bonus Progression, where potency, striking and resilient bonuses come with
   your level) or Runes. It is read from your file. Pick it yourself if that is wrong, or for a PDF below level 3, which
-  can't tell. It is there for the gear changes still to come: no number changes with it yet.
+  can't tell. Weapons you add go by it; the numbers from
+  your file stay as they are.
 - **An item's name** opens its rules text, price and level. One the item list doesn't have says so, and you can set its Bulk.
 - **A change is marked** ("Import says 2"), and the open item has a button to go back. Undo works on all of it.
 - **Importing the file again** keeps your changes, and what you didn't touch follows the new file. A window lists where the two
@@ -150,8 +151,14 @@ import says, with your changes over it:
   opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a
   bigger coin. Arrows and the like are sold by the ten. More of something you have joins it.
 - **An added item** is marked "Added" and works like the rest: a potion or a bomb gets its card, a bag holds things. Open it to
-  take it off the list. Importing your file again keeps it. A weapon, armor or shield is only carried for now: your
-  Strikes and AC stay as the import has them.
+  take it off the list. Importing your file again keeps it. Armor and shields are only
+  carried for now: your AC stays as the import has it.
+- **A weapon you add gets its Strike:** attack, damage, traits, hands, ammunition and critical specialization, worked out from your
+  proficiency, abilities, level and the weapon's own runes. Open the item, or its Strike card, to see where each number comes from.
+  Weapon familiarity feats count. A combination weapon gets a Strike for each half. Draw it before you use it, like any other.
+- **Your proficiency** comes from a JSON export. A PDF doesn't give it, so the item asks once for each kind of weapon (simple, martial,
+  advanced), and marks the answer as your pick. "With this weapon alone" sets one weapon apart: a deity's favored weapon, say, or a
+  fighter's weapon group when the file doesn't show it.
 
 **Items.** The potions, elixirs, talismans and other consumables you carry have cards of their own, in the **Items** tab
 (the ones that wait for a trigger are with the reactions).
