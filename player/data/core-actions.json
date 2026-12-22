@@ -81,5 +81,6 @@
   "Track": { "group": "exploration", "skill": "survival", "trained": true },
   "Cover Tracks": { "group": "exploration", "skill": "survival", "trained": true },
   "Sense Direction": { "group": "exploration", "skill": "survival" },
+  "Squeeze": { "group": "exploration", "skill": "acrobatics", "trained": true },
   "Subsist": { "group": "exploration", "skill": "survival" }
 }

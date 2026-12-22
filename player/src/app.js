@@ -442,8 +442,16 @@
       initOpen() { return !!this.tracker && !this.exploring && this.liveEncounter && (this.tracker.round || 1) <= 1 && !Number.isFinite((this.tracker.init || {}).total); },
       ongoingRows() {
         if (!this.character) return [];
-        const on = this.tracker.ongoing || [], ch = this.character, has = { defend: (ch.shields || []).length, 'detect magic': ch.options.some((o) => C.key(o.name) === 'detect magic') };
-        return (ch.tactics || []).filter((t) => on.includes(t.key) || !(t.key in has) || has[t.key]).map((t) => Object.assign({ on: on.includes(t.key), text1: t.text.split('\n')[0], both: on.length === 1 && !on.includes(t.key) ? O.togetherBy(ch, on[0], t.key) : null }, t));
+        const on = this.tracker.ongoing || [], ch = this.character, trained = C.isTrained(ch, 'survival') ? '' : 'Needs training in Survival.';
+        // all of them, the ones you lack something for dimmed with why
+        const lacks = { defend: (ch.shields || []).length ? '' : 'You have no shield to raise.', track: trained, 'cover tracks': trained, 'detect magic': ch.options.some((o) => C.key(o.name) === 'detect magic') ? '' : 'Needs the Detect Magic spell.' };
+        return (ch.tactics || []).map((t) => Object.assign({ lacks: lacks[t.key] || '', on: on.includes(t.key), text1: t.text.split('\n')[0], both: on.length === 1 && !on.includes(t.key) ? O.togetherBy(ch, on[0], t.key) : null }, t));
+      },
+      /** The other exploration activities, done once instead of going on: the cards that aren't in ongoingRows. */
+      onceRows() {
+        if (!this.character || !this.exploring) return [];
+        const ongoing = new Set((this.character.tactics || []).map((t) => t.key));
+        return this.cards.filter((c) => c.o.group === 'exploration' && !O.isDowntime(c.o) && !ongoing.has(C.key(c.o.name)));
       },
       /** Hands change for free: the setting, or no turn to spend actions in. */
       handsFree() { return this.prefs.freeHands || this.exploring; },
@@ -2580,6 +2588,14 @@
         this.setTracker(r.tracker);
         this.clockWhat = '';
         this.addLog({ title: (what || 'Exploring') + ': ' + O.timeText(min), sub: this.timeSub(r) || undefined, clock: this.timeByHand(min) });
+      },
+      /** Time taken back off the clock (O.windBack). */
+      windBack(min) {
+        const r = O.windBack(this.tracker, this.character, min, this.timeSwitches());
+        if (!r.min) return;
+        this.clockAsk = null;
+        this.setTracker(r.tracker);
+        this.addLog({ title: 'Clock back ' + O.timeText(r.min), sub: r.again.length ? r.again.join(', ') + (r.again.length === 1 ? ' is' : ' are') + ' on you again.' : undefined });
       },
       /** The minutes a card moves the clock by, here and now: none in an encounter. */
       timeOf(o) { return this.exploring ? O.minutesOf(o, this.character, this.timeTold[o.id]) : 0; },

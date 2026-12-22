@@ -89,3 +89,54 @@ test('the GM Aid counting turns from its older time doesn\'t bring back the minu
   assert.deepEqual(left(GS.merge(theirs(500), theirs(600), tr)), [600]);      // the GM gave it more time
   assert.equal(GS.diff(theirs(600), tr), null);                                // rounds left are never sent
 });
+
+test('winding back: the total, the list, and the time the clock took', () => {
+  const c = character('bard'), on = { durations: true, uses: true };
+  const heroism = EF.make({ label: 'Heroism', lasts: '10m', mods: [{ type: 'status', value: 1, targets: ['attack'] }] }, { inTurn: true }).effect;
+  const long = EF.make({ label: 'Longstrider', lasts: '1h', mods: [{ type: 'status', value: 10, targets: ['speed'] }] }, { inTurn: true }).effect;
+  const tr = Object.assign(O.freshTracker(c), { mode: 'exploration', effects: [heroism, long], conditions: [{ key: 'frightened', value: 1 }] });
+  const left = (t, n) => { const e = t.effects.find((x) => x.label === n); return e ? e.until.left : null; };
+  let t = O.addTime(tr, c, 30, Object.assign({ what: 'Searching' }, on)).tracker, before = JSON.stringify(t);
+  assert.deepEqual([left(t, 'Heroism'), left(t, 'Longstrider'), t.conditions.length], [null, long.until.left - 300, 0]);
+  const some = O.windBack(t, c, 10, on);
+  assert.equal(JSON.stringify(t), before);
+  assert.deepEqual([some.tracker.clock.total, some.tracker.clock.log, left(some.tracker, 'Longstrider'), some.again], [20, [{ min: 20, what: 'Searching' }], long.until.left - 200, []]);
+  const all = O.windBack(some.tracker, c, 60, on);
+  assert.deepEqual([all.min, all.tracker.clock.total, all.tracker.clock.log, all.tracker.clock.at], [20, 0, [], 0]);
+  assert.deepEqual(all.tracker.effects.find((e) => e.label === 'Heroism'), heroism);
+  assert.deepEqual(all.tracker.effects.find((e) => e.label === 'Longstrider'), long);
+  assert.deepEqual(all.tracker.conditions, tr.conditions);
+  assert.equal(O.windBack(all.tracker, c, 10, on).tracker, all.tracker);
+  // an effect put on afterwards keeps the time it has
+  t = O.addTime(tr, c, 10, on).tracker;
+  t = Object.assign({}, t, { effects: t.effects.concat(Object.assign({}, heroism, { id: 'new' })) });
+  assert.equal(O.windBack(t, c, 10, on).tracker.effects.find((e) => e.id === 'new').until.left, heroism.until.left);
+  // with the switches off nothing but the clock moves; after a fight or a new day what ended stays ended
+  assert.equal(left(O.windBack(O.addTime(tr, c, 10, on).tracker, c, 10, {}).tracker, 'Heroism'), null);
+  assert.equal(left(O.windBack(O.startEncounter(O.addTime(tr, c, 10, on).tracker), c, 10, on).tracker, 'Heroism'), null);
+});
+
+test('winding back: conditions with a timer, uses, and who was treated', () => {
+  const c = character('bard'), on = { durations: true, uses: true };
+  const sick = { key: 'sickened', value: 1, until: { at: 'end', left: 600, length: 600 } };
+  let t = Object.assign(O.freshTracker(c), { mode: 'exploration', conditions: [sick] });
+  assert.deepEqual(O.windBack(O.addTime(t, c, 20, on).tracker, c, 20, on).tracker.conditions, [sick]);
+  assert.deepEqual(O.windBack(O.addTime(t, c, 60, on).tracker, c, 50, on).tracker.conditions[0].until.left, 500);
+  const hourly = Object.assign({}, c, { options: c.options.concat({ id: 'h', name: 'Hourly', frequency: 'once per hour', cost: 1, traits: [] }) });
+  t = Object.assign({}, t, { uses: { h: 1 }, usedAt: { h: 0 } });
+  const back = O.addTime(t, hourly, 60, on).tracker;
+  assert.equal(back.uses.h, undefined);
+  assert.deepEqual([O.windBack(back, hourly, 10, on).tracker.uses.h, O.windBack(back, hourly, 10, on).tracker.usedAt.h], [1, 0]);
+  const tw = c.options.find((o) => o.name === 'Treat Wounds'), done = O.spendActivity(t, c, 'Treat Wounds', 10, on);
+  const treated = O.treat(done.tracker, tw, c, [{ key: 'bob', name: 'Bob' }], done.start);
+  assert.equal(O.treatedNow(treated).length, 1);
+  assert.equal(O.treatedNow(O.windBack(treated, c, 10, on).tracker).length, 0);
+  assert.deepEqual(O.treatedNow(O.windBack(O.addTime(treated, c, 10, on).tracker, c, 10, on).tracker).map((x) => x.left), [50]);
+});
+
+test('every exploration activity of Player Core page 438 is there', () => {
+  const c = character('bard'), names = c.tactics.map((t) => t.name).concat(c.options.filter((o) => o.group === 'exploration').map((o) => o.name));
+  for (const n of ['Avoid Notice', 'Defend', 'Detect Magic', 'Follow the Expert', 'Hustle', 'Investigate', 'Repeat a Spell', 'Scout', 'Search', 'Borrow an Arcane Spell', 'Coerce', 'Cover Tracks', 'Decipher Writing',
+    'Gather Information', 'Identify Alchemy', 'Identify Magic', 'Impersonate', 'Learn a Spell', 'Make an Impression', 'Repair', 'Sense Direction', 'Squeeze', 'Track', 'Treat Wounds']) assert.ok(names.includes(n), n);
+  assert.equal(O.toldTime(c.options.find((o) => o.name === 'Squeeze'), c), 10);
+});

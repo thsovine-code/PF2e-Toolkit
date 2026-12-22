@@ -2654,7 +2654,7 @@
     const o = opts || {}, plan = (tracker.explorePlan || []).filter((p) => !p.done), next = Object.assign({}, tracker.init);
     delete next.total;
     if (Number.isFinite(o.total)) next.total = o.total;
-    const begun = Object.assign({}, begin(tracker), { explorePlan: plan, init: next });
+    const begun = Object.assign({}, begin(tracker), { explorePlan: plan, init: next, clockGone: [] });
     const tr = o.carry ? carryIn(begun, o.character) : begun;
     return Number.isFinite(o.total) ? beforeTurn(tr) : tr;
   }
@@ -2688,6 +2688,7 @@
     if (at.live && !tracker.liveSeen) {
       const tr = Object.assign({}, tracker, { liveSeen: true }, at.auto ? { mode: 'encounter' } : null);
       delete tr.endAsk;
+      tr.clockGone = [];
       if (!exploring(tracker)) return closeTime(tr);      // begun by hand already, perhaps with initiative rolled
       if (tr.init) { tr.init = Object.assign({}, tr.init); delete tr.init.total; }
       return closeTime(at.carry ? carryIn(tr, at.character) : tr);
@@ -2718,11 +2719,11 @@
   }
   /** Durations run down by this many minutes. keep: what lasts 10 minutes or more and would run out stays, with the time it had.
    * Frightened goes too (1 less each turn), and so do thralls, Rage, a hymn's healing (a minute)
-   * and a raised shield (a round). Returns { tracker, ended: [names] }. */
+   * and a raised shield (a round). Returns { tracker, ended: [names], gone: [{ effect } or { condition }, as it was] }. */
   function passTime(tracker, minutes, keep) {
     const tr = JSON.parse(JSON.stringify(tracker)), rounds = minutes * 10, had = tr.conditions || [];
     const stays = (x) => !!keep && lastsLong(x) && x.until.left <= rounds;
-    tr.conditions = tick(had, 'any', rounds, stays).conditions;
+    tr.conditions = tick(had, 'any', rounds, stays).conditions.map((c) => { const was = c.until && had.find((x) => x.key === c.key); return !was || !was.until || was.until.left === c.until.left ? c : Object.assign({}, c, { until: Object.assign({}, c.until, { ahead: (c.until.ahead || 0) + rounds }) }); });
     if (minutes >= 10) tr.conditions = removeCondition(tr.conditions, 'frightened');
     const fx = EF.pass(tr.effects, rounds, stays), ended = fx.ended.map((e) => e.label).concat(had.filter((c) => !tr.conditions.some((x) => x.key === c.key)).map(conditionLabel));
     tr.effects = fx.effects;
@@ -2730,7 +2731,7 @@
     delete tr.fast;
     for (const [k, name] of [['shieldRaised', 'Your raised shield'], ['rage', 'Rage']]) if (tr.states && tr.states[k]) { tr.states[k] = false; ended.push(name); }
     if (tr.states) tr.states.aidReady = false;
-    return { tracker: tr, ended };
+    return { tracker: tr, ended, gone: fx.ended.map((effect) => ({ effect })).concat(had.filter((c) => !tr.conditions.some((x) => x.key === c.key)).map((condition) => ({ condition }))) };
   }
   /** Uses whose 10 minutes or hour have passed come back. Returns { tracker, back: [names] }. */
   function usesBack(tracker, ch) {
@@ -2752,9 +2753,59 @@
     tr = Object.assign({}, tracker, { usedAt: tr.usedAt });            // only the ones with no time yet get one
     const c = clockOf(tr);
     tr.clock = { total: c.total + min, at: c.at + min, log: c.log.concat({ min, what: String(o.what || '').trim().slice(0, 80) }).slice(-CLOCK_LOG) };
-    if (o.durations) { const r = passTime(tr, min, o.keep); tr = r.tracker; ended = r.ended; }
-    if (o.uses) { const r = usesBack(tr, ch); tr = r.tracker; back = r.back; }
+    let gone = [];
+    if (o.durations) { const r = passTime(tr, min, o.keep); tr = r.tracker; ended = r.ended; gone = r.gone; }
+    if (o.uses) {
+      const r = usesBack(tr, ch), was = tr;
+      gone = gone.concat(Object.keys(was.uses || {}).filter((id) => !(id in r.tracker.uses)).map((id) => ({ use: id, n: was.uses[id], used: was.usedAt[id] })));
+      tr = r.tracker; back = r.back;
+    }
+    if (gone.length) tr = Object.assign({}, tr, { clockGone: (tr.clockGone || []).concat(gone.map((g) => Object.assign({ at: c.at }, g))).slice(-CLOCK_LOG) });
     return { tracker: tr, ended, back };
+  }
+  /** The clock wound back, for time that wasn't spent after all. What is running gets back the time the clock took from it
+   * (until.ahead), and what that time ended or brought back is as it was (tracker.clockGone, since the last fight): but not a
+   * raised shield, Rage or thralls. An activity wound back whole no longer counts as a treatment. Rolls and healing stay.
+   * opts: { durations, uses } as for addTime. Returns { tracker, min: what it went back by, again: [names back on you] }. */
+  function windBack(tracker, ch, minutes, opts) {
+    const o = opts || {}, c = clockOf(tracker), min = Math.min(c.total, Math.max(0, Math.round(Number(minutes) || 0)));
+    if (!min) return { tracker, min: 0, again: [] };
+    const at = c.at - min, tr = JSON.parse(JSON.stringify(tracker)), log = c.log.slice(), again = [], rest = [];
+    for (let n = min; n > 0 && log.length;) {
+      const x = log.pop();
+      if (x.min > n) log.push(Object.assign({}, x, { min: x.min - n }));
+      n -= x.min;
+    }
+    tr.clock = { total: c.total - min, at, log };
+    // by: rounds to go back; less than none runs it on
+    const wound = (x, by) => {
+      if (!x.until) return x;
+      const give = by > 0 ? Math.min(by, x.until.ahead || 0) : by, until = Object.assign({}, x.until, { left: x.until.left + give, ahead: (x.until.ahead || 0) - give });
+      if (!until.ahead) delete until.ahead;
+      return Object.assign({}, x, { until });
+    };
+    if (o.durations) {
+      tr.effects = (tr.effects || []).map((e) => wound(e, min * 10));
+      tr.conditions = (tr.conditions || []).map((x) => wound(x, min * 10));
+    }
+    for (const g of tr.clockGone || []) {
+      const x = g.effect || g.condition, by = (g.at - at) * 10;
+      if (x) {
+        if (!o.durations || (x.until ? x.until.left + by <= 0 : by < 0)) { rest.push(g); continue; }
+        const list = g.effect ? tr.effects : tr.conditions;
+        if (list.some((y) => (g.effect ? y.id === x.id : y.key === x.key))) continue;
+        list.push(wound(x, by));
+        again.push(g.effect ? x.label : conditionLabel(x));
+      } else {
+        const card = ((ch && ch.options) || []).find((y) => y.id === g.use);
+        if (!o.uses || !card || at - g.used >= clockPeriod(card)) { rest.push(g); continue; }
+        if (!(tr.uses || {})[g.use]) { tr.uses = Object.assign({}, tr.uses, { [g.use]: g.n }); tr.usedAt = Object.assign({}, tr.usedAt, { [g.use]: g.used }); }
+      }
+    }
+    if (tr.clockGone) tr.clockGone = rest;
+    for (const id of Object.keys(tr.usedAt || {})) tr.usedAt[id] = Math.min(tr.usedAt[id], at);
+    for (const id of Object.keys(tr.treated || {})) if (tr.treated[id].start >= at) delete tr.treated[id];
+    return { tracker: tr, min, again };
   }
 
   /* ---------- Activities on the clock ----------
@@ -2836,7 +2887,7 @@
 
   /** Whether a card is an activity, which the This exploration bar plans: an exploration one, or one that takes minutes. */
   function isActivity(o, ch) { return !!o && (o.group === 'exploration' || activityTime(o, ch) > 0); }
-  const OTHER_TIMES = { 'learn a spell': '1 hour for each rank of the spell', 'gather information': 'usually 2 hours', coerce: 'at least 1 minute', 'make an impression': 'at least 1 minute', 'treat disease': 'at least 8 hours', 'decipher writing': 'usually 1 minute a page, an hour for a cipher', 'sense direction': 'usually a minute or so' };
+  const OTHER_TIMES = { 'learn a spell': '1 hour for each rank of the spell', 'gather information': 'usually 2 hours', coerce: 'at least 1 minute', 'make an impression': 'at least 1 minute', 'treat disease': 'at least 8 hours', 'decipher writing': 'usually 1 minute a page, an hour for a cipher', 'sense direction': 'usually a minute or so', squeeze: '1 minute for each 5 feet' };
   /** What an activity that doesn't move the clock says of its time. */
   function timeNote(o, ch) {
     const k = C.key(o.name), t = (o.spell && o.spell.time) || (o.item && o.item.time);
@@ -2952,7 +3003,7 @@
     const k = C.key(o.name), treated = Object.assign({}, tracker.treated);
     for (const p of who) {
       const min = k === 'treat wounds' ? (has1(ch, 'continual recovery') ? 10 : 60) : p.key === 'me' && has1(ch, 'godless healing') ? 60 : null;
-      treated[k + ':' + p.key] = { what: o.name, name: p.name, until: min ? start + min : 'day' };
+      treated[k + ':' + p.key] = { what: o.name, name: p.name, until: min ? start + min : 'day', start };
     }
     return Object.assign({}, tracker, { treated });
   }
@@ -2965,7 +3016,7 @@
   function untreat(tracker, id) { const treated = Object.assign({}, tracker.treated); delete treated[id]; return Object.assign({}, tracker, { treated }); }
 
   /** The clock back to nothing. What was used keeps its time. */
-  function clearClock(tracker) { return Object.assign({}, tracker, { clock: { total: 0, at: clockOf(tracker).at, log: [] } }); }
+  function clearClock(tracker) { return Object.assign({}, tracker, { clock: { total: 0, at: clockOf(tracker).at, log: [] }, clockGone: [] }); }
 
   const TEN_MINUTES = /\b(?:(?:[1-9]\d+) minutes?|hours?|days?|weeks?|months?|years?|daily|unlimited)\b/i;
   const TURN_ONLY = new Set(['delay', 'ready', 'prepare to aid', 'interact', 'release']);      // about turns, or free outside them
@@ -3183,7 +3234,7 @@
 
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
-    timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, clearClock,
+    timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, windBack, clearClock,
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,
     isActivity, toldTime, minutesOf, isDowntime, activityChips, timeNote, planExplore, togetherBy, toggleOngoing, scoutBonus, initiativeBonuses, initiative,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,

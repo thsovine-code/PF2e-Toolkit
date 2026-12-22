@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=e7853ec6">
+<link rel="stylesheet" href="src/styles.css?v=c464d6bc">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -457,8 +457,10 @@
           <div class="clock-head">
             <span class="clock-total" title="The time your activities have taken. It starts over with a new day."><b>{{ timeText(clock.total) }}</b> exploring</span>
             <input type="text" class="clock-what" v-model="clockWhat" maxlength="80" placeholder="What for? (optional)" aria-label="What the time was for" @keydown.enter="addTime(10, clockWhat)">
-            <span class="clock-add" role="group" aria-label="Add time">
-              <button type="button" class="btn small" v-for="m in [10, 30, 60]" :key="m" @click="addTime(m, clockWhat)">+{{ timeText(m) }}</button>
+            <span class="clock-add">
+              <span class="wind" v-for="m in [10, 30, 60]" :key="m" role="group" :aria-label="timeText(m)"><span>{{ timeText(m) }}</span>
+                <button type="button" @click="addTime(m, clockWhat)" :title="'Add ' + timeText(m)" :aria-label="'Add ' + timeText(m)">+</button>
+                <button type="button" :disabled="!clock.total" @click="windBack(m)" :title="'Take ' + timeText(Math.min(m, clock.total) || m) + ' back: what is on you gets that time again. Rolls and healing stay.'" :aria-label="'Take back ' + timeText(m)">&minus;</button></span>
             </span>
           </div>
           <div class="clock-ask" v-if="clockAsk" role="alert">
@@ -488,7 +490,10 @@
         <!-- What you do while the party travels, and the initiative it leads to -->
         <section class="planbar ongoing" v-if="exploring && initNow" aria-label="While you travel">
           <div class="extras" role="group" aria-label="What you do while the party travels"><span class="quiet">While you travel</span>
-            <button type="button" v-for="t in ongoingRows" :key="t.key" class="extra" :class="{ on: t.on }" :aria-pressed="t.on" @click="toggleOngoing(t.key)" :title="t.text1 + (t.both ? '\n\n' + t.both + ': together with what you do now' : '')">{{ t.name }}{{ t.both ? ' +' : '' }}</button>
+            <button type="button" v-for="t in ongoingRows" :key="t.key" class="extra" :class="{ on: t.on, waits: t.lacks }" :aria-pressed="t.on" @click="toggleOngoing(t.key)" :title="(t.lacks ? t.lacks + '\n\n' : '') + t.text1 + (t.both ? '\n\n' + t.both + ': together with what you do now' : '')">{{ t.name }}{{ t.both ? ' +' : '' }}</button>
+          </div>
+          <div class="extras once-row" role="group" aria-label="Activities done once"><span class="quiet">Stop to</span>
+            <button type="button" v-for="c in onceRows" :key="c.o.id" class="extra" :class="{ waits: c.view.status === 'blocked' }" @click="act(c)" :title="favTitle(c)">{{ c.o.name }}{{ c.view.roll ? ' ' + signed(c.view.roll.bonus) : '' }}</button>
           </div>
           <div class="extras init-row"><label class="quiet">Initiative
             <select class="rank-pick" :value="initNow.skill" @change="setInit({ skill: $event.target.value === initNow.usual ? undefined : $event.target.value })" aria-label="What you roll for initiative">
@@ -1622,9 +1627,9 @@
 <script src="../shared/src/effects.js?v=d85f0329"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
-<script src="src/character.js?v=c94aa52b"></script>
+<script src="src/character.js?v=cb236f92"></script>
 <script src="src/gear.js?v=83b8031e"></script>
-<script src="src/options.js?v=c1acb072"></script>
+<script src="src/options.js?v=990aa2e1"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1633,6 +1638,6 @@
 <script src="src/gm-sync.js?v=00562294"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=10752787"></script>
+<script src="src/app.js?v=ec81ed04"></script>
 </body>
 </html>
