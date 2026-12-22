@@ -122,6 +122,19 @@
       .filter((e) => { const over = e.until && e.until.left <= 0; if (over) notes.push(e.label + ' has ended.'); return !over; });
     return { effects, notes };
   }
+  /** Time passing outside a fight, in rounds. keep(effect): true for one that would run out but stays as it is. until.ahead is
+   * how many rounds went by here that the GM Aid, which only counts turns, doesn't know of (player/src/gm-sync.js). */
+  function pass(list, rounds, keep) {
+    const ended = [];
+    const effects = (list || []).map((e) => {
+      if (!e.until) return e;
+      if (e.until.left - rounds > 0) return Object.assign({}, e, { until: Object.assign({}, e.until, { left: e.until.left - rounds, ahead: (e.until.ahead || 0) + rounds }) });
+      if (keep && keep(e)) return e;
+      ended.push(e);
+      return null;
+    }).filter(Boolean);
+    return { effects, ended };
+  }
   const switchedOff = (list) => list.map((e) => { if (!e.armed) return e; const n = Object.assign({}, e); delete n.armed; return n; });
   /** The encounter is over: what lasts under 10 minutes goes, by its whole duration (a Heroism with 8 minutes left stays). */
   function endEncounter(list) { return switchedOff((list || []).filter((e) => !e.encounter && !(e.until && e.until.length < LONG))); }
@@ -261,5 +274,5 @@
     return { label: name, source: 'Spell', mods: [{ type: m[2].toLowerCase(), value: Number(m[1]), targets }], lasts };
   }
 
-  return { LASTS, LIST, KIND_LABEL, LONG, duration, leftText, lastsText, make, add, remove, toggle, hasSwitch, gated, applies, modifiers, offers, spend, tick, endEncounter, newDay, flatten, targetWord, modText, find, versionAt, versionMods, browse, fromList, guess };
+  return { LASTS, LIST, KIND_LABEL, LONG, duration, leftText, lastsText, make, add, remove, toggle, hasSwitch, gated, applies, modifiers, offers, spend, tick, pass, endEncounter, newDay, flatten, targetWord, modText, find, versionAt, versionMods, browse, fromList, guess };
 });

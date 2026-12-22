@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=3fb29140">
+<link rel="stylesheet" href="src/styles.css?v=fbff04b8">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -450,6 +450,26 @@
       <main class="options">
         <div id="bar-top-inline"></div>   <!-- the bar (Layout: Top), above This turn -->
         <div id="turn-inline"></div>   <!-- This turn and Reactions go here, unless they span the page (#turn-wide) -->
+        <!-- The exploration clock: what the party's activities add up to -->
+        <section class="planbar clock" v-if="exploring" aria-label="Exploration clock">
+          <div class="clock-head">
+            <span class="clock-total" title="The time your activities have taken. It starts over with a new day."><b>{{ timeText(clock.total) }}</b> exploring</span>
+            <input type="text" class="clock-what" v-model="clockWhat" maxlength="80" placeholder="What for? (optional)" aria-label="What the time was for" @keydown.enter="addTime(10, clockWhat)">
+            <span class="clock-add" role="group" aria-label="Add time">
+              <button type="button" class="btn small" v-for="m in [10, 30, 60]" :key="m" @click="addTime(m, clockWhat)">+{{ timeText(m) }}</button>
+            </span>
+          </div>
+          <div class="clock-ask" v-if="clockAsk" role="alert">
+            <span>{{ timeText(clockAsk.min) }} more would end <b>{{ clockAsk.names.join(', ') }}</b>.</span>
+            <button type="button" class="btn small gold" @click="addTime(clockAsk.min, clockAsk.what, false)">End {{ clockAsk.names.length === 1 ? 'it' : 'them' }}</button>
+            <button type="button" class="btn small" @click="addTime(clockAsk.min, clockAsk.what, true)" title="The time is added, and it stays with the time it had left">Keep {{ clockAsk.names.length === 1 ? 'it' : 'them' }}</button>
+            <button type="button" class="btn small ghost" @click="clockAsk = null">Don't add time</button>
+          </div>
+          <ul class="clock-log" v-if="clock.log.length">
+            <li v-for="(x, i) in clock.log" :key="i"><b>{{ timeText(x.min) }}</b> {{ x.what || 'Exploring' }}</li>
+            <li class="clock-clear"><button type="button" class="mini-btn" @click="clearClock" title="The total and this list back to nothing. Effects keep their time.">Start over</button></li>
+          </ul>
+        </section>
 
 
         <nav class="views">
@@ -725,6 +745,10 @@
               <button class="mini-btn" v-if="!e.outcome || e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, true) : spellAttackDamage(e, true)">{{ e.outcome ? 'Double damage' : 'Crit' }}</button>
             </div>
             <rider-rows :e="e"></rider-rows>
+            <div class="lb" v-if="e.clock && (e.clock.durations || e.clock.uses)">
+              <button class="mini-btn" v-if="e.clock.durations" @click="clockByHand(e, 'durations')">Run durations down {{ timeText(e.clock.min) }}</button>
+              <button class="mini-btn" v-if="e.clock.uses" @click="clockByHand(e, 'uses')">Bring back what's ready</button>
+            </div>
             <div class="lb" v-if="e.freeStrike"><button class="mini-btn primary" @click="thrallStrikeFree(e)" title="Create Thrall commands it as part of the same action">Thrall Strike, no action</button></div>
             <!-- a save spell: what each of the target's results does; its damage rolled once, read off for each target -->
             <div class="quiet" v-if="e.save && spellDisrupted(e)">The Strike critically failed, so the spell is disrupted: no save, no damage.</div>
@@ -1552,20 +1576,20 @@
 <script src="../shared/src/strike-extras.js?v=28c37192"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=0d0e170e"></script>
+<script src="../shared/src/effects.js?v=d85f0329"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/character.js?v=d2906f08"></script>
 <script src="src/gear.js?v=83b8031e"></script>
-<script src="src/options.js?v=52f0ed00"></script>
+<script src="src/options.js?v=6ab8c5a2"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
 <script src="src/owlbear.js?v=bb7c96cc"></script>
-<script src="src/gm-sync.js?v=fc6a1cb7"></script>
+<script src="src/gm-sync.js?v=00562294"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=04c3813a"></script>
+<script src="src/app.js?v=10425cea"></script>
 </body>
 </html>

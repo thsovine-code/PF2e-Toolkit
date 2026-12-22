@@ -67,17 +67,23 @@
     { key: 'end-turn', label: 'Until your turn ends' },
     { key: 'start-next', label: 'Until your next turn starts' },
     { key: 'end-next', label: 'Until the end of your next turn' },
-    { key: 'r2', label: '2 rounds' }, { key: 'r3', label: '3 rounds' }, { key: 'r10', label: '1 minute (10 rounds)' }
+    { key: 'r2', label: '2 rounds' }, { key: 'r3', label: '3 rounds' }, { key: 'r10', label: '1 minute (10 rounds)' },
+    { key: 'm10', label: '10 minutes' }, { key: 'h1', label: '1 hour' }, { key: 'h8', label: '8 hours' }      // these run on the exploration clock
   ];
   /** A choice's timer. inTurn: it is the character's turn now (so "your next turn" is the one after this). */
   function untilFor(choice, inTurn, from) {
+    const long = /^([mh])(\d+)$/.exec(choice || '');
+    if (long) { const n = Number(long[2]) * (long[1] === 'h' ? 600 : 10); return Object.assign({ at: 'start', left: n, length: n }, from ? { from } : null); }
     const u = choice === 'end-turn' ? { at: 'end', left: 1 } : choice === 'start-next' ? { at: 'start', left: 1 }
       : choice === 'end-next' ? { at: 'end', left: inTurn ? 2 : 1 } : /^r(\d+)$/.test(choice || '') ? { at: 'start', left: Number(choice.slice(1)) } : null;
     return u && from ? Object.assign(u, { from }) : u;
   }
+  /** Minutes in words: "40 min", "1 h 10 min". */
+  function timeText(min) { const h = Math.floor(min / 60), m = min % 60; return [h ? h + ' h' : '', m || !h ? m + ' min' : ''].filter(Boolean).join(' '); }
   /** How long a timer has left, in words: "until your next turn starts", "for 3 more rounds". */
   function untilText(u) {
     if (!u) return '';
+    if (u.length >= EF.LONG && u.left >= 10) return 'for ' + timeText(Math.ceil(u.left / 10)) + ' more';
     if (u.at === 'start') return u.left <= 1 ? 'until your next turn starts' : 'for ' + u.left + ' more rounds';
     return u.left <= 1 ? 'until your turn ends' : u.left === 2 ? 'until the end of your next turn' : 'until ' + u.left + ' of your turns have ended';
   }
@@ -565,8 +571,8 @@
   }
   /* One of the character's turns starting or ending: timers that run out end their condition. One that something else
    * still brings (prone's off-guard) only loses its timer. Returns { conditions, notes }. */
-  function tick(conds, at) {
-    let list = (conds || []).map((c) => (c.until && c.until.at === at ? Object.assign({}, c, { until: Object.assign({}, c.until, { left: c.until.left - 1 }) }) : c));
+  function tick(conds, at, rounds, keep) {      // at 'any': time passing outside turns, in rounds; keep(c): it stays as it is
+    let list = (conds || []).map((c) => (c.until && (at === 'any' || c.until.at === at) && !(keep && keep(c)) ? Object.assign({}, c, { until: Object.assign({}, c.until, { left: c.until.left - (rounds || 1) }) }) : c));
     const notes = [];
     for (const c of list.filter((x) => x.until && x.until.left <= 0)) {
       const name = conditionLabel(c) + (c.until.from ? ' (' + c.until.from + ')' : '');
@@ -2134,7 +2140,7 @@
     }
 
     const freq = frequencyOf(o.frequency);
-    if (freq && (ctx.uses || {})[o.id] >= freq.limit) reasons.push('Used ' + freq.label + '; back when ' + RESET_WORDS[freq.resets] + '.');
+    if (freq && (ctx.uses || {})[o.id] >= freq.limit) reasons.push('Used ' + freq.label + '; back when ' + (clockPeriod(o) ? timeText(clockPeriod(o)) + ' have passed, or ' : '') + RESET_WORDS[freq.resets] + '.');
 
     // Spells: a slot of the rank, a Focus Point, or a copy not yet cast today. ctx.spellUse saves working it out for
     // every card; ctx.castRank: { option id: slot rank } chosen on the card.
@@ -2249,6 +2255,7 @@
     if (o.on) tr.extras = extraOn(tr, o.on).extras;
     if (o.panache) Object.assign(tr, gainPanache(tr, true));
     if (frequencyOf(o.frequency)) tr.uses[o.id] = (tr.uses[o.id] || 0) + 1;
+    if (clockPeriod(o)) tr.usedAt = Object.assign({}, tr.usedAt, { [o.id]: clockOf(tr).at });
     turn.used.push(o.id);
     if (Array.isArray(turn.spent)) turn.spent.push(typeof n === 'number' ? n : 0);
     turn.last = o.id;
@@ -2561,11 +2568,12 @@
     return { tracker: tr, notes };
   }
 
-  /** The encounter is over: per-minute uses come back, the turn starts clean, panache and rage end, and timed conditions
-   * end (an encounter's effects last rounds; a longer one can be put back by hand). Effects of 10 minutes or more stay. */
+  /** The encounter is over: per-minute uses come back, the turn starts clean, panache and rage end, and so do the timed
+   * conditions and effects that last under 10 minutes. */
+  const lastsLong = (x) => !!(x.until && x.until.length >= EF.LONG);
   function endEncounter(tracker, character) {
     const tr = JSON.parse(JSON.stringify(tracker));
-    for (const c of (tr.conditions || []).filter((x) => x.until)) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
+    for (const c of (tr.conditions || []).filter((x) => x.until && !lastsLong(x))) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
     tr.effects = EF.endEncounter(tr.effects);
     // The fight is over: its targets go, and so do the cards dimmed for it.
     tr.targets = [];
@@ -2651,6 +2659,65 @@
     }
     return null;
   }
+
+  /* ---------- The exploration clock ----------
+   * tracker.clock: { total: minutes spent exploring since it was last started over, log: [{ min, what }], at: every minute
+   * ever counted, which usedAt is measured by }. tracker.usedAt: { option id: clock.at when it was last used }, for what
+   * comes back after 10 minutes or an hour. It is no time of day: only what the party's activities add up to. */
+  const CLOCK_LOG = 60;
+  function clockOf(tracker) { const c = (tracker && tracker.clock) || {}; return { total: c.total || 0, at: c.at || 0, log: c.log || [] }; }
+  /** The minutes after which a card's uses come back, or 0 (sooner, or at daily preparations). */
+  function clockPeriod(o) { const f = frequencyOf(o && o.frequency); return !f ? 0 : /10 minutes$/i.test(f.label) ? 10 : /hour$/i.test(f.label) ? 60 : 0; }
+  /** What would run out in this many minutes: { long, short } by name. long: what lasts 10 minutes or more, worth asking about. */
+  function timeEnds(tracker, minutes) {
+    const over = (x) => x.until && x.until.left <= minutes * 10, out = { long: [], short: [] };
+    for (const e of (tracker.effects || []).filter(over)) out[lastsLong(e) ? 'long' : 'short'].push(e.label);
+    for (const c of (tracker.conditions || []).filter(over)) out[lastsLong(c) ? 'long' : 'short'].push(conditionLabel(c));
+    return out;
+  }
+  /** Durations run down by this many minutes. keep: what lasts 10 minutes or more and would run out stays, with the time it had.
+   * Frightened goes too (1 less each turn), and so do thralls, Rage, a hymn's healing (a minute)
+   * and a raised shield (a round). Returns { tracker, ended: [names] }. */
+  function passTime(tracker, minutes, keep) {
+    const tr = JSON.parse(JSON.stringify(tracker)), rounds = minutes * 10, had = tr.conditions || [];
+    const stays = (x) => !!keep && lastsLong(x) && x.until.left <= rounds;
+    tr.conditions = tick(had, 'any', rounds, stays).conditions;
+    if (minutes >= 10) tr.conditions = removeCondition(tr.conditions, 'frightened');
+    const fx = EF.pass(tr.effects, rounds, stays), ended = fx.ended.map((e) => e.label).concat(had.filter((c) => !tr.conditions.some((x) => x.key === c.key)).map(conditionLabel));
+    tr.effects = fx.effects;
+    if (tr.thralls) { tr.thralls = 0; ended.push('Your thralls'); }
+    delete tr.fast;
+    for (const [k, name] of [['shieldRaised', 'Your raised shield'], ['rage', 'Rage']]) if (tr.states && tr.states[k]) { tr.states[k] = false; ended.push(name); }
+    if (tr.states) tr.states.aidReady = false;
+    return { tracker: tr, ended };
+  }
+  /** Uses whose 10 minutes or hour have passed come back. Returns { tracker, back: [names] }. */
+  function usesBack(tracker, ch) {
+    const tr = Object.assign({}, tracker, { uses: Object.assign({}, tracker.uses), usedAt: Object.assign({}, tracker.usedAt) }), at = clockOf(tracker).at, back = [];
+    for (const o of (ch && ch.options) || []) {
+      const p = tr.uses[o.id] && clockPeriod(o);
+      if (!p) continue;
+      if (tr.usedAt[o.id] === undefined) tr.usedAt[o.id] = at;       // used before there was a clock: from now on
+      else if (at - tr.usedAt[o.id] >= p) { delete tr.uses[o.id]; delete tr.usedAt[o.id]; back.push(o.name); }
+    }
+    return { tracker: tr, back };
+  }
+  /** Time added to the clock. opts: { what, durations, uses, keep }: whether durations run down and uses come back with it
+   * (Settings, Automation), and passTime's keep. Returns { tracker, ended, back }. */
+  function addTime(tracker, ch, minutes, opts) {
+    const o = opts || {}, min = Math.max(0, Math.round(Number(minutes) || 0));
+    if (!min) return { tracker, ended: [], back: [] };
+    let tr = usesBack(tracker, ch).tracker, ended = [], back = [];
+    tr = Object.assign({}, tracker, { usedAt: tr.usedAt });            // only the ones with no time yet get one
+    const c = clockOf(tr);
+    tr.clock = { total: c.total + min, at: c.at + min, log: c.log.concat({ min, what: String(o.what || '').trim().slice(0, 80) }).slice(-CLOCK_LOG) };
+    if (o.durations) { const r = passTime(tr, min, o.keep); tr = r.tracker; ended = r.ended; }
+    if (o.uses) { const r = usesBack(tr, ch); tr = r.tracker; back = r.back; }
+    return { tracker: tr, ended, back };
+  }
+  /** The clock back to nothing. What was used keeps its time. */
+  function clearClock(tracker) { return Object.assign({}, tracker, { clock: { total: 0, at: clockOf(tracker).at, log: [] } }); }
+
   const TEN_MINUTES = /\b(?:(?:[1-9]\d+) minutes?|hours?|days?|weeks?|months?|years?|daily|unlimited)\b/i;
   const TURN_ONLY = new Set(['delay', 'ready', 'prepare to aid', 'interact', 'release']);      // about turns, or free outside them
   /** Where a card goes on the Exploration page: 'heal', 'exploration', 'skill', 'spell' (minutes to cast, or lasting 10
@@ -2668,7 +2735,11 @@
 
   /** Daily preparations: every use, slot and Focus Point back. Pool sizes set by hand stay, and
    * so do effects that last until taken off. */
-  function newDay(tracker) { return Object.assign(endEncounter(tracker, { options: [] }), { uses: {}, spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) }); }
+  function newDay(tracker) {
+    const tr = clearClock(endEncounter(tracker, { options: [] }));
+    for (const c of (tr.conditions || []).filter((x) => x.until)) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
+    return Object.assign(tr, { uses: {}, usedAt: {}, spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
+  }
 
   /** The filter beside the search: basic actions everyone has, what comes from gear (Strikes, items), and the rest (class
    * features, feats, spells). */
@@ -2863,6 +2934,7 @@
 
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
+    timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, clearClock,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

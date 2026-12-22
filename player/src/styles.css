@@ -114,6 +114,15 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .turnbar .pips { flex-wrap: nowrap; }
 .end-ask { flex: 1 0 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 7px 12px; border: 1px solid var(--gold-dim); border-radius: 6px; background: var(--surface-raised); font-size: 13px; }
 .end-ask span { flex: 1 1 220px; }
+.clock-head, .clock-ask, .clock-log { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.clock-total { color: var(--bone-dim); }
+.clock-total b { font: 600 22px/1.2 var(--font-mono); color: var(--bone); margin-right: 4px; }
+.clock-what { flex: 1 1 160px; min-width: 0; padding: 6px 10px; border: 1px solid var(--surface-line); border-radius: 6px; background: var(--ink); color: var(--bone); font: inherit; font-size: 13px; }
+.clock-add { display: inline-flex; gap: 6px; }
+.clock-ask { margin-top: 8px; padding: 7px 10px; border: 1px solid var(--gold-dim); border-radius: 6px; font-size: 13px; }
+.clock-ask span { flex: 1 1 200px; }
+.clock-log { list-style: none; margin: 8px 0 0; padding: 0; gap: 4px 14px; font-size: 12.5px; color: var(--bone-dim); max-height: 96px; overflow-y: auto; }
+.clock-log b { font-weight: 600; color: var(--bone); }
 .g-heal .card { border-top-color: var(--verdigris); }
 .g-heal .card-line { border-left-color: var(--verdigris); }
 .round { font-family: var(--font-display); color: var(--bone-dim); }

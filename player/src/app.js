@@ -138,7 +138,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -226,6 +226,9 @@
     ] },
     { key: 'automation', icon: '⚙', label: 'Automation', intro: 'What the app does for you. Switch off what you would rather do by hand: it then shows what to do, with a button where it can.', options: [
       { key: 'autoMode', label: 'Switch between Encounter and Exploration', hint: 'Encounter when one starts at your table in Owlbear, Exploration when it is over or you end it. What ends with it waits for you to say so. Off: only with the switch at the top.' },
+      { key: 'autoDurations', label: 'Durations run down with the exploration clock', hint: 'Effects and conditions lose the time you add. Off: the time added has a button for it in the rolls.' },
+      { key: 'autoClockEnd', label: 'End effects of 10 minutes or more without asking', hint: 'Off: when added time would end one, you can end it or keep it.', needs: 'autoDurations' },
+      { key: 'autoUses', label: 'Uses come back with the exploration clock', hint: 'What you can do once every 10 minutes or once an hour. Off: a button in the rolls.' },
       { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC, saves, skills and Speed follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
       { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
@@ -323,6 +326,8 @@
         castRank: {},          // { spell option id: the slot rank picked on its card }
         skillPick: {},         // { option id: the skill picked on its card (Aid, Escape) }
         spellMode: {},         // { Harm or Heal's option id: 'heal' | 'harm', picked on its card }
+        clockWhat: '',         // what the time added to the exploration clock was for
+        clockAsk: null,        // { min, what, names }: it would end effects of 10 minutes or more, waiting for the answer
         healPick: {},          // { healing check's option id: the DC picked on its card (Treat Wounds, Battle Medicine) }
         activityPick: {},      // { Strike activity id: { weapons: [Strike option ids], targets } picked on its card }
         targetForm: null,      // the Targets panel's add or edit form: { id?, name, ac, fortitude, reflex, will, perception, maxHp }
@@ -419,6 +424,7 @@
       handsFree() { return this.prefs.freeHands || this.exploring; },
       /** What watches the table for an encounter starting or ending (O.modeStep). */
       modeKey() { return [this.activeId, this.liveEncounter, this.encounterOver, !!(this.tracker && this.tracker.liveSeen)].join(':'); },
+      clock() { return O.clockOf(this.tracker); },
       /** An encounter left without ending it: what ending it clears, or null when there is nothing to ask. */
       endAsk() { return this.tracker && this.tracker.endAsk ? O.encounterEnds(this.tracker, this.character) : null; },
       planPending() { return !!(this.planOn && this.tracker && this.plan.some((p) => !p.done)); },
@@ -1078,7 +1084,7 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.runeEdit = null; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.runeEdit = null; this.clockAsk = null; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
       'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
@@ -2490,6 +2496,27 @@
         this.writeTracker(tr);
         if (was !== this.exploring) this.flash(this.exploring ? 'The encounter is over: Exploration.' : 'An encounter started.');
       },
+      timeText(min) { return O.timeText(min); },
+      /** Minutes on the exploration clock. keep: the answer when it would end an effect of 10 minutes or more (true: it stays);
+       * undefined asks first. */
+      addTime(min, what, keep) {
+        const does = { durations: this.prefs.autoDurations, uses: this.prefs.autoUses }, names = O.timeEnds(this.tracker, min).long;
+        this.clockAsk = null;
+        if (does.durations && !this.prefs.autoClockEnd && keep === undefined && names.length) { this.clockAsk = { min, what, names }; return; }
+        const r = O.addTime(this.tracker, this.character, min, Object.assign({ what, keep: !!keep }, does));
+        this.setTracker(r.tracker);
+        this.clockWhat = '';
+        this.addLog({ title: (what || 'Exploring') + ': ' + O.timeText(min), sub: this.timeSub(r) || undefined, clock: { min, durations: !does.durations, uses: !does.uses } });
+      },
+      timeSub(r) { return [(r.ended || []).length ? r.ended.join(', ') + ' ended.' : '', (r.back || []).length ? r.back.join(', ') + (r.back.length === 1 ? ' is' : ' are') + ' back.' : ''].filter(Boolean).join(' '); },
+      /** What added time does, by hand from its line in the rolls ('durations' or 'uses'), while the app doesn't. */
+      clockByHand(e, what) {
+        const r = what === 'uses' ? O.usesBack(this.tracker, this.character) : O.passTime(this.tracker, e.clock.min);
+        this.setTracker(r.tracker);
+        e.clock = Object.assign({}, e.clock, { [what]: false });
+        e.sub = [e.sub, this.timeSub(r) || (what === 'uses' ? 'Nothing to bring back yet.' : 'Durations run down.')].filter(Boolean).join(' ');
+      },
+      clearClock() { this.setTracker(O.clearClock(this.tracker)); },
       setMode(mode) { const tr = O.setMode(this.tracker, mode, this.character, this.liveEncounter); if (tr !== this.tracker) { this.notes = []; this.setTracker(tr); } },
       startEncounter() {
         this.notes = [];

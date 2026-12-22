@@ -74,17 +74,25 @@
     }
     // what a condition brought or took along here, where the GM Aid says otherwise
     for (const k of Object.keys(want)) if (!want[k] && conds.some((c) => c.key === k)) conds = conds.filter((c) => c.key !== k);
+    // The GM Aid's rounds left, less what the exploration clock took here (until.ahead). more: it gave it more time, so its number counts.
+    const take = (had, left, more) => {
+      const ahead = more ? 0 : had.until.ahead || 0, now = left - ahead;
+      if (now === had.until.left && !(more && had.until.ahead)) return;
+      if (left && now <= 0) { effects = effects.filter((e) => e !== had); off.push(had.label); return; }
+      effects = effects.map((e) => { if (e !== had) return e; const n = timed(e, now); if (more && n.until.ahead) { n.until = Object.assign({}, n.until); delete n.until.ahead; } return n; });
+    };
     for (const g of union(theirs.effects, base ? base.effects : {})) {
       const t = theirs.effects[g], at = effects.findIndex((e) => e.id === g), had = at >= 0 ? effects[at] : null;
       const changed = base ? sigAt(theirs, g) !== sigAt(base, g) : !!t;
       if (changed) {
-        if (sigAt(theirs, g) === sigAt(mine, g)) { if (t && had && had.until && t.left !== had.until.left) effects = effects.map((e) => (e === had ? timed(e, t.left) : e)); continue; }
+        if (sigAt(theirs, g) === sigAt(mine, g)) { if (t && had && had.until) take(had, t.left); continue; }
         if (!t) { if (had) { effects = effects.filter((e) => e !== had); off.push(had.label); } continue; }
         const e = unpack(t.records);
+        if (had && had.until && e.until && had.until.ahead && e.until.left > had.until.ahead) Object.assign(e.until, { left: e.until.left - had.until.ahead, ahead: had.until.ahead });
         if (had && had.until && e.until && !t.records[0].len) e.until.length = Math.max(had.until.length, e.until.length);
         on.push(e.label);
         effects = had ? effects.map((x) => (x === had ? e : x)) : effects.filter((x) => !e.key || x.key !== e.key).concat(e);
-      } else if (t && had && had.until && base && base.effects[g] && t.left !== base.effects[g].left && t.left !== had.until.left) effects = effects.map((e) => (e === had ? timed(e, t.left) : e));
+      } else if (t && had && had.until && base && base.effects[g] && t.left !== base.effects[g].left) take(had, t.left, t.left > base.effects[g].left);
     }
     const shield = theirs.shield !== null && (!base || theirs.shield !== base.shield) ? theirs.shield : mine.shield;
     const lowered = !!(opts && opts.notMyTurn && base && !(tracker.turn && tracker.turn.ended) && (base.conditions.frightened || 0) - (theirs.conditions.frightened || 0) === 1);
