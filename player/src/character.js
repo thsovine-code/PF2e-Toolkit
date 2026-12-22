@@ -394,6 +394,11 @@
     };
   }
 
+  /** A trait's text: "deadly-d10", "two-hand-d12", "versatile-p" by its own entry, else the one without its die or letter. */
+  function traitText(tl, t) {
+    const r = Ref.find(tl, t.replace(/-/g, ' ')) || Ref.find(tl, t.replace(/(?:-(?:\d*d?\d+|[a-z]))+$/, '').replace(/-/g, ' '));
+    return r ? r.text : '';
+  }
   function libsOf(libs) {
     libs = libs || {};
     const asLib = (x, pc) => (x instanceof Map ? x : pc ? pcLibrary(x) : Ref.library(x));
@@ -504,9 +509,45 @@
     const flat = Number((/([+-]\d+)$/.exec(((st.damage || [])[0] || {}).formula || '') || [])[1]) || 0;
     return { bomb: true, attackType: 'ranged', damage: U.bombDamage(rec, flat).concat((st.damage || []).slice(1).filter((d) => !d.persistent && /d/.test(d.formula) && d.type !== (rec.damage || {}).type)), range: rec.range || null };
   }
+  /** A consumable's card, with what was written by hand for it; null for an item with none. */
+  function itemCard(i, raw) {
+    const name = i.of || i.name, c = U.card(i, splitText, key), hand = c && raw && raw.abilities && raw.abilities[name];
+    if (!hand) return c;
+    Object.assign(c, handFor(name, raw));
+    if (hand.effect) c.item.fx = Object.assign({ label: i.name, source: 'Item', mods: [] }, hand.effect);
+    c.item.byHand = true;
+    return c;
+  }
+  /* ---------- Items added from the catalogue ----------
+   * They are the player's, in the tracker (gear.js, added), and the lists are too big to load each time the page opens. So the page keeps what
+   * it needs of each: its record, what was written by hand for it, and its traits' texts. */
+  /** { build, rec, hand, traits } for an item by its name; rec is null when the list has none by it. */
+  function bookEntry(name, libs) {
+    const L = libsOf(libs), rec = L.gear ? L.gear.get(key(name)) || Ref.find(L.gear, name) || null : null, traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
+    for (const t of rec && tl ? (rec.traits || []).map(key) : []) { const r = traitText(tl, t); if (r) traits[t] = r; }
+    const hand = rec && libs.abilities && libs.abilities[rec.name];
+    return Object.assign({ build: BUILD, rec }, hand ? { hand } : null, { traits });
+  }
+  /** The character with those items among its gear (none of each: the counts are the tracker's) and their cards among its own. An item whose
+   * book entry isn't there yet is only its name. The character it was given is left alone. */
+  function withGear(ch, added, book) {
+    if (!ch || !ch.gear || !added || !added.length) return ch;
+    const items = [], bags = [], cards = [], traitInfo = Object.assign({}, ch.traitInfo);
+    for (const a of added) {
+      const e = (book || {})[a.name] || {}, rec = e.rec || null, i = Object.assign({ key: a.key, name: a.name, n: 0, place: a.place, added: true }, itemFacts(rec, a.name));
+      if ((i.traits || []).includes('invested')) { i.investable = true; i.invested = false; }
+      items.push(i);
+      if (i.holds) bags.push({ id: i.key, name: i.name, item: true });
+      Object.assign(traitInfo, e.traits);
+      const c = rec && itemCard(i, { abilities: e.hand ? { [rec.name]: e.hand } : {} });
+      if (c) cards.push(c);
+      if (rec && U.isBomb(rec) && ch.weaponRanks) { const s = bombStrike(i, rec, ch.weaponRanks, ch.sheet, ch.level); cards.push(s); i.card = s.id; }
+    }
+    return Object.assign({}, ch, { options: ch.options.concat(cards), traitInfo, gear: Object.assign({}, ch.gear, { items: ch.gear.items.concat(items), bags: ch.gear.bags.concat(bags) }) });
+  }
   /** A Strike card for a bomb carried as an item: Dexterity, the proficiency for its category, and its own item bonus. */
-  function bombStrike(i, rec, build, sheet, level) {
-    const rank = Number((build.proficiencies || {})[rec.category]) || 0, dex = Number((sheet.abilityMods || {}).dex) || 0;
+  function bombStrike(i, rec, ranks, sheet, level) {
+    const rank = Number((ranks || {})[rec.category]) || 0, dex = Number((sheet.abilityMods || {}).dex) || 0;
     const traits = Array.from(new Set(['attack'].concat((rec.traits || []).map(key))));
     return { id: 'strike:' + i.key, name: i.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: '', level: rec.level || 0, source: 'Ranged Strike', group: 'strike', skill: null, trainedOnly: false,
       strike: { id: i.key, bonus: dex + (rank ? rank + level : 0) + (Number(rec.attackBonus) || 0), damage: U.bombDamage(rec), attackType: 'ranged', agile: false, hands: { hold: 1, strike: 1, twoHand: null }, weaponGroup: rec.group || null, potency: 0, grievous: false, bomb: true, range: rec.range || null } };
@@ -672,14 +713,11 @@
     // The consumables carried, each with a card of its own (consumables.js).
     const carried = gearOf(build, sheet, options, gear, !!own);
     for (const i of carried.items) {
-      const c = U.card(i, splitText, key), hand = c && L.raw && L.raw.abilities && L.raw.abilities[i.of || i.name];
-      if (hand) Object.assign(c, handFor(i.of || i.name, L.raw));
-      if (c && hand && hand.effect) c.item.fx = Object.assign({ label: i.name, source: 'Item', mods: [] }, hand.effect);
-      if (c && hand) c.item.byHand = true;
+      const c = itemCard(i, L.raw);
       if (c) options.push(c);
       // a bomb among the equipment, which Pathbuilder gives no attack: thrown with your own numbers (a PDF doesn't give the proficiency)
       const rec = !i.card && itemRecord(gear, i.name);
-      if (rec && U.isBomb(rec) && !own) { const s = bombStrike(i, rec, build, sheet, conv.level); options.push(s); i.card = s.id; }
+      if (rec && U.isBomb(rec) && !own) { const s = bombStrike(i, rec, build.proficiencies, sheet, conv.level); options.push(s); i.card = s.id; }
     }
 
     // What each trait used on a card means, for the chips' tooltips.
@@ -687,9 +725,8 @@
     if (libs.traits) {
       const tl = asLib(libs.traits);
       for (const o of options.concat(passives)) for (const t of o.traits) if (!(t in traitInfo)) {
-        // "deadly-d10", "two-hand-d12", "versatile-p": the trait's own entry, else the one without its die or letter
-        const r = Ref.find(tl, t.replace(/-/g, ' ')) || Ref.find(tl, t.replace(/(?:-(?:\d*d?\d+|[a-z]))+$/, '').replace(/-/g, ' '));
-        if (r) traitInfo[t] = r.text;
+        const r = traitText(tl, t);
+        if (r) traitInfo[t] = r;
       }
     }
 
@@ -716,7 +753,8 @@
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried, built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
+      weaponRanks: own ? null : ['simple', 'martial', 'advanced'].reduce((r, k) => Object.assign(r, { [k]: Number((build.proficiencies || {})[k]) || 0 }), {}), built: BUILD
     };
   }
   /* ---------- What an ability rolls (abilities.json) ----------
@@ -771,7 +809,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 20;
+  const BUILD = 21;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -1004,5 +1042,5 @@
     return best;
   }
 
-  return { BUILD, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, bookEntry, withGear, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

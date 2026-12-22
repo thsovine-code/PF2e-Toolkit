@@ -96,6 +96,7 @@
     return libsPromise;
   }
 
+  const CATALOG = { list: [] };      // the gear list, kept out of Vue: thousands of items it needn't watch
   function readStore() { return PRELOAD.store; }
 
   /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
@@ -289,6 +290,8 @@
         // The roll highlight: { key, checks: [slot], damage: slot | null }. A check slot is { key, label, lo, hi, entryId
         // (its log entry; null while the dice are out), n (raised to land it again), landed }; the damage slot has total.
         hl: null,
+        catalog: null,                        // the catalogue window: { search, kind, level, common, shown, n: { name: count }, open: name, ready, error }
+        gearBook: saved.gearBook || {},       // what is kept of each item added from the catalogue (C.bookEntry), by name
         gearDrag: null,                       // an item being dragged in the Gear tab: { key, over }
         dragKey: null,         // the This turn step being dragged
         dropAt: null,          // where it would land
@@ -350,7 +353,34 @@
       };
     },
     computed: {
-      character() { return this.activeId ? this.characters[this.activeId] || null : null; },
+      /** The active character as built from its file. */
+      baseCharacter() { return this.activeId ? this.characters[this.activeId] || null : null; },
+      /** And with what the player added to its gear: the same object until one of those changes, as most of the screen is worked out from it. */
+      character() {
+        const base = this.baseCharacter, added = base && base.gear && this.trackers[this.activeId] && ((this.trackers[this.activeId].gear || {}).added || []);
+        if (!added || !added.length) return base;
+        const book = this.gearBook, sig = JSON.stringify(added), was = this._withGear;
+        if (was && was.base === base && was.sig === sig && was.book === book) return was.ch;
+        this._withGear = { base, sig, book, ch: C.withGear(base, added, book) };
+        return this._withGear.ch;
+      },
+      /** The added items, of every character, whose record isn't kept or is from an older version. */
+      bookWants() {
+        const names = new Set(Object.values(this.trackers).flatMap((t) => ((t && t.gear && t.gear.added) || []).map((a) => a.name)));
+        return [...names].filter((n) => !this.gearBook[n] || this.gearBook[n].build !== C.BUILD).join('\n');
+      },
+      shelves() { return G.SHELVES; },
+      /** The catalogue window's list: what fits its search, and as many of it as are shown. */
+      catalogFound() { return this.catalog && this.catalog.ready ? G.browse(CATALOG.list, this.catalog) : []; },
+      catalogRows() {
+        const cat = this.catalog, coins = this.gearView && this.gearView.coins;
+        if (!cat || !coins) return [];
+        const have = this.gearView.coinsKnown ? G.worth(coins) : null;
+        return this.catalogFound.slice(0, cat.shown).map((r) => {
+          const p = G.priceOf(r), n = cat.n[r.name] || (p ? p.per : 1), cost = G.costOf(r, n), own = G.sameAs(this.character, this.tracker, r);
+          return { r, n, per: p ? p.per : 1, cost, have: own ? own.n : 0, short: cost === null ? '' : have === null ? 'Type your coins in first' : cost > have ? 'You have ' + G.moneyText(have) : '' };
+        });
+      },
       tracker() { return this.character ? this.trackers[this.activeId] || null : null; },   // none while its character is unbuilt
       pool() { return O.actionPool(this.tracker ? this.tracker.conditions : []); },
       actionsLeft() { return this.tracker ? Math.max(0, this.pool.total - this.tracker.turn.actionsUsed) : 0; },
@@ -909,6 +939,7 @@
       }
     },
     watch: {
+      bookWants() { this.fillBook(); },
       prefs: { deep: true, handler() { this.save(); } },
       turnKey() { this.autoTurn(); },
       settingsTab(t) { if (t === 'saving') this.refreshStoreInfo(); },
@@ -963,6 +994,7 @@
     },
     mounted() {
       this.rebuildOld();
+      this.fillBook();
       this.startLink();
       if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((v) => { this.storeInfo.persisted = v; }, () => {});
       this.watchFoot();
@@ -981,7 +1013,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
+        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -1137,7 +1169,7 @@
        * saved so the page needn't build them at each visit, until local storage has no room for that. */
       saveNow() {
         const all = this.savedCharacters();
-        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt, gmBase: this.gmBase });
+        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt, gmBase: this.gmBase, gearBook: this.gearBook });
         BUILDS.save(this.characters, C.BUILD);
         let r = write(BUILDS.ok() ? ST.slimAll(all, C.BUILD) : all);
         if (!r.ls && !BUILDS.ok()) r = write(ST.slimAll(all, C.BUILD));
@@ -1298,7 +1330,7 @@
         if (!chars.length) { this.flash('That is ' + pet.name + '\'s stat block: load ' + pet.name + '\'s character first, then import it again.'); return; }
         let ch = chars.find((c) => C.petOf(c, pet)) || null;
         if (!ch) {
-          ch = this.character;
+          ch = this.baseCharacter;
           if (!ch || !confirm('Add ' + pet.name + (pet.species ? ' (' + pet.species + ')' : '') + ' to ' + ch.name + ' as a companion?')) return;
         }
         const source = Object.assign({}, ch.source || {}), had = (source.pets || []).some((p) => p.id === pet.id);
@@ -1316,7 +1348,7 @@
       },
       /** Takes a pet off the character on screen. */
       removePet(id) {
-        const ch = this.character, c = ch && (ch.companions || []).find((x) => x.id === id);
+        const ch = this.baseCharacter, c = ch && (ch.companions || []).find((x) => x.id === id);
         if (!c || !confirm('Remove ' + c.name + ' from ' + ch.name + '?')) return;
         const source = ch.source ? Object.assign({}, ch.source, { pets: (ch.source.pets || []).filter((p) => p.id !== id) }) : ch.source;
         const rest = (ch.companions || []).filter((x) => x.id !== id);
@@ -2587,6 +2619,45 @@
         // the box keeps what was typed when that comes to the same count ("-3" at 0)
         if (ev) { const now = G.itemsOf(this.character, this.tracker).find((x) => x.key === i.key); ev.target.value = now.n; }
       },
+      /* ---------- The catalogue ---------- */
+      async openCatalog() {
+        this.catalog = { search: this.gearSearch.trim(), kind: '', level: '', common: false, shown: 40, n: {}, open: '', ready: false, error: '' };
+        this.$nextTick(() => { const el = document.querySelector('.cat-box .fx-search'); if (el) el.focus(); });
+        try {
+          CATALOG.list = (await loadLibs()).gear;
+          if (this.catalog) this.catalog.ready = true;
+        } catch (e) { if (this.catalog) this.catalog.error = 'Could not load the item list (' + e.message + '). Close this and try again.'; }
+      },
+      /** Adds the row's item to your gear, paid for from your coins or not. */
+      async addGear(row, paid) {
+        let book;
+        try { book = C.bookEntry(row.r.name, await loadLibs()); } catch (e) { this.flash('Could not load the item list (' + e.message + ').'); return; }
+        const before = G.sameAs(this.character, this.tracker, row.r), res = paid ? G.buy(this.tracker, this.character, row.r, row.n) : G.add(this.tracker, this.character, row.r, row.n);
+        if (res.error || !res.key) { this.flash(res.error || 'Nothing added.'); return; }
+        // the record first, so the item is whole as it appears
+        if (!before) this.gearBook = Object.assign({}, this.gearBook, { [row.r.name]: book });
+        this.setTracker(res.tracker);
+        const i = this.gearView.items.find((x) => x.key === res.key), at = this.gearView.places.find((p) => p.key === i.place);
+        this.flash((paid ? 'Bought ' : 'Added ') + (row.n > 1 ? row.n + ' ' : '') + row.r.name + (paid ? ' for ' + G.moneyText(res.cost) : '') + ': ' + (before ? 'you have ' + i.n + ' now.' : at.label.toLowerCase() + '.'));
+      },
+      setCatalogCount(row, ev) { const n = Math.max(1, Math.min(999, Math.trunc(Number(ev.target.value)) || row.per)); this.catalog.n[row.r.name] = n; ev.target.value = n; },
+      moneyText(cp) { return G.moneyText(cp); },
+      /** Takes an added item off the list, out of your hands first. */
+      removeGear(i) {
+        this.gearChange(G.remove(O.setGearCount(this.tracker, this.character, i.key, 0), this.character, i.key));
+        this.flash(i.name + ' is off your list. Undo brings it back.');
+      },
+      /** Gets the records of added items that aren't kept here (a backup from another browser) or are an older version's. */
+      async fillBook() {
+        const wants = this.bookWants ? this.bookWants.split('\n') : [];
+        if (!wants.length) return;
+        try {
+          const libs = await loadLibs(), got = {};
+          for (const n of wants) got[n] = C.bookEntry(n, libs);
+          this.gearBook = Object.assign({}, this.gearBook, got);
+          this.save();
+        } catch (e) { this.flash('Could not load the rules data (' + e.message + '): the items you added show only their names.'); }
+      },
       /* Dragging in the Gear tab: gearDrag = { key, over } while an item is on its way to a place, a bag or your hands. A phone has the menus. */
       gearDragStart(i, ev) {
         if (/^(?:INPUT|SELECT)$/.test((document.activeElement || {}).tagName) && ev.currentTarget.contains(document.activeElement)) document.activeElement.blur();
@@ -2653,6 +2724,8 @@
       },
       /** What the app doesn't do for this item, or ''. */
       gearGap(i) {
+        if (i.added && ['weapon', 'armor', 'shield'].includes(i.kind) && !i.card) return 'Carried only: the app doesn\'t work out its numbers yet, so your ' + (i.kind === 'weapon' ? 'Strikes stay' : 'AC stays') + ' as the import has ' + (i.kind === 'weapon' ? 'them.' : 'it.');
+        if (i.added && i.investable) return 'Its bonuses aren\'t in your numbers: they stay as the import has them.';
         if (['weapon', 'shield'].includes(i.kind) && !i.card) return 'Carried only: it isn\'t among your sheet\'s ' + (i.kind === 'shield' ? 'shields' : 'weapons') + ', so it has no numbers here.';
         return i.kind === 'consumable' && !this.character.options.some((o) => o.item && o.item.key === i.key) ? 'It has no card: follow its text, and lower the count.' : '';
       },

@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=509bc875">
+<link rel="stylesheet" href="src/styles.css?v=c2ac5bff">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -199,6 +199,43 @@
   </div>
 
   <!-- Add an effect: the common ones, by kind, with their ranks or grades; or your own -->
+  <!-- The catalogue: every item in the rules data, to add to the Gear tab or buy -->
+  <div class="restore-veil" v-if="catalog && gearView" @click.self="catalog = null">
+    <div class="restore-box cat-box" role="dialog" aria-modal="true" aria-labelledby="cat-title">
+      <div class="fx-head"><h3 id="cat-title">Add items</h3>
+        <span class="quiet">{{ gearView.coinsKnown ? 'You have ' + ['pp', 'gp', 'sp', 'cp'].filter((k) => gearView.coins[k]).map((k) => gearView.coins[k] + ' ' + k).join(', ') : '' }}</span>
+        <button class="mini" @click="catalog = null" aria-label="Close" title="Close">&times;</button></div>
+      <input type="search" class="fx-search" v-model="catalog.search" @input="catalog.shown = 40" placeholder="Search by name, kind or trait: healing, bomb, rope" aria-label="Search every item">
+      <div class="cat-filters">
+        <select v-model="catalog.kind" @change="catalog.shown = 40" aria-label="Kind of item"><option v-for="k in shelves" :key="k.key" :value="k.key">{{ k.label }}</option></select>
+        <label>Up to level <input type="number" min="0" max="28" inputmode="numeric" v-model="catalog.level" placeholder="any"></label>
+        <label><input type="checkbox" v-model="catalog.common"> Common only</label>
+        <span class="quiet cat-n" v-if="catalog.ready" aria-live="polite">{{ catalogFound.length }} item{{ catalogFound.length === 1 ? '' : 's' }}</span>
+      </div>
+      <p class="gwarn" v-if="catalog.error">{{ catalog.error }}</p>
+      <p class="quiet" v-else-if="!catalog.ready">Loading the item list&hellip;</p>
+      <p class="quiet" v-else-if="!catalogRows.length">Nothing matches.</p>
+      <ul class="cat-list" v-if="catalogRows.length">
+        <li v-for="x in catalogRows" :key="x.r.name">
+          <div class="cat-what">
+            <button type="button" class="gi-name" @click="catalog.open = catalog.open === x.r.name ? '' : x.r.name" :aria-expanded="catalog.open === x.r.name">{{ x.r.name }}</button>
+            <span class="gi-tag plain" v-if="x.have">You have {{ x.have }}</span>
+            <div class="quiet">{{ [x.r.level ? 'level ' + x.r.level : '', x.r.rarity, x.r.price || 'no price'].filter(Boolean).join(' \u00b7 ') }}</div>
+          </div>
+          <span class="cat-btns">
+            <input type="number" min="1" max="999" :step="x.per" inputmode="numeric" :value="x.n" @change="setCatalogCount(x, $event)" :aria-label="'How many ' + x.r.name">
+            <button class="mini-btn" @click="addGear(x)" title="Put it in your gear; your coins stay as they are">Add</button>
+            <button class="mini-btn primary" v-if="x.cost !== null" :disabled="!!x.short" @click="addGear(x, true)" :title="x.short || 'Put it in your gear and take ' + moneyText(x.cost) + ' off your coins'">Buy, {{ moneyText(x.cost) }}</button>
+          </span>
+          <div class="gi-more" v-if="catalog.open === x.r.name">
+            <p class="quiet">{{ gearFacts(x.r) }}</p>
+            <p v-for="(p, n) in paragraphs(x.r.text)" :key="n" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
+          </div>
+        </li>
+      </ul>
+      <button class="btn small fx-all" v-if="catalogFound.length > catalog.shown" @click="catalog.shown += 40">Show more</button>
+    </div>
+  </div>
   <div class="restore-veil" v-if="fxAdd" @click.self="fxAdd = null">
     <div class="restore-box fx-box" role="dialog" aria-modal="true" aria-labelledby="fx-title">
       <div class="fx-head"><h3 id="fx-title">{{ fxAdd.form ? 'Your own effect' : 'Add an effect' }}</h3>
@@ -412,7 +449,8 @@
           </div>
           <p class="quiet gear-note" v-if="gearView.bulk.unknown.length">Bulk not known, so not counted: {{ gearView.bulk.unknown.join(', ') }}. Set it on the item.</p>
           <p class="quiet gear-note" v-if="gearView.from === 'pdf'">A PDF doesn't say which bag things are in: move them with the menu on each item.</p>
-          <input type="search" class="gear-search" v-model="gearSearch" placeholder="Search your gear" aria-label="Search your gear">
+          <div class="gear-tools"><input type="search" class="gear-search" v-model="gearSearch" placeholder="Search your gear" aria-label="Search your gear">
+            <button class="btn small primary" @click.stop="openCatalog()" aria-haspopup="dialog">Add items</button></div>
           <p class="quiet gear-note gear-hint">Drag an item to another place, a bag or your hands, or use its menu.</p>
           <section v-for="g in gearGroups" :key="g.key" class="gear-group" :class="{ target: gearDrag && canDrop(g.key), over: gearDrag && gearDrag.over === g.key }"
             @dragover="gearOver(g.key, $event)" @drop="gearDrop(g.key, $event)">
@@ -429,6 +467,7 @@
                   <button type="button" class="gi-name" @click="toggle('gear:' + i.key)" :aria-expanded="!!open['gear:' + i.key]">{{ i.name }}</button>
                   <span class="gi-tag plain" v-if="i.out && i.n > 1">1 {{ i.held ? 'in hand' : 'on the ground' }} of {{ i.n }}</span>
                   <span class="gi-tag" v-if="i.invested">Invested</span>
+                  <span class="gi-tag plain" v-if="i.added" title="You added it here: your Pathbuilder file doesn't have it">Added</span>
                   <span class="gi-tag warn" v-if="!i.known" title="The rules data has no item by this name: no rules text here, and its Bulk isn't known">Not in the item list</span>
                   <span class="gi-tag warn" v-if="i.changed" :title="importTip(i)">{{ i.n !== i.imported.n ? 'Import says ' + i.imported.n : 'Changed' }}</span>
                 </div>
@@ -455,12 +494,13 @@
                     <option value="">not known</option><option :value="0">none</option><option :value="0.1">light</option><option v-for="n in 8" :key="n" :value="n">{{ n }}</option>
                   </select></label>
                   <p v-for="(p, x) in paragraphs(i.text)" :key="x" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
+                  <button class="mini-btn" v-if="i.added" @click="removeGear(i)">Remove from the list</button>
                   <button class="mini-btn" v-if="i.changed" @click="resetGear(i)">Back to what the import says</button>
                 </div>
               </li>
             </ul>
           </section>
-          <p class="quiet empty-search" v-if="!gearGroups.length">Nothing matches.</p>
+          <p class="quiet empty-search" v-if="!gearGroups.length">Nothing you carry matches. <button class="mini-btn" @click.stop="openCatalog()">Look for it in the item list</button></p>
         </section>
         <p class="quiet empty-search" v-else-if="prefs.view === 'gear'">Import {{ character.name }}'s Pathbuilder file again to see their gear here.</p>
         <div class="filters" v-if="prefs.view !== 'gear'">
@@ -1411,8 +1451,8 @@
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=0d0e170e"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
-<script src="src/character.js?v=939eae43"></script>
-<script src="src/gear.js?v=365f338e"></script>
+<script src="src/character.js?v=210462b3"></script>
+<script src="src/gear.js?v=f9fae0fe"></script>
 <script src="src/options.js?v=605e96f9"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1422,6 +1462,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=d789a3ed"></script>
+<script src="src/app.js?v=9f74bc0b"></script>
 </body>
 </html>

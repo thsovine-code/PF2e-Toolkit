@@ -2,7 +2,9 @@
  *
  * The import gives what Pathbuilder says (character.js gearOf, on ch.gear). What the player changes in play is a layer over it, kept in
  * the tracker, so Undo covers it and importing the file again never wipes it:
- *   tracker.gear = { items: { key: { n?, place?, invested?, bulk?, was } }, coins?, coinsWere? }
+ *   tracker.gear = { items: { key: { n?, place?, invested?, bulk?, was } }, coins?, coinsWere?, added?: [{ key, name, place }] }
+ * added: items from the catalogue that the import doesn't have. character.js withGear puts them among ch.gear's, none of each, so their
+ * count and the rest are a change like any other's.
  * An item's entry holds only what differs from the import; was is what the import said ({ n, place, invested }) as it was first changed,
  * to tell later whether a new import changed the same thing. A change put back to the import's own value goes away again.
  * Every function that changes something returns a new tracker and leaves the one it was given alone. */
@@ -25,7 +27,7 @@
     const list = gear.items.map((i) => {
       const m = mine[i.key] || {}, out = Object.assign({}, i, { imported: said(i) });
       for (const k of ['n', 'place', 'invested', 'bulk']) if (m[k] !== undefined) out[k] = m[k];
-      out.changed = ['n', 'place', 'invested', 'bulk'].some((k) => m[k] !== undefined);
+      out.changed = ['n', 'place', 'invested', 'bulk'].some((k) => m[k] !== undefined) && !i.added;
       return out;
     });
     // A bag that is gone spills onto you, and so does one a newer import doesn't have. A bag is never inside a bag.
@@ -159,5 +161,97 @@
     return tr;
   }
 
-  return { COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, invest, setBulk, reset, setCoin };
+  /* ---------- Adding from the catalogue ---------- */
+  const slugOf = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  /** The item you carry already that more of this would join, or null. A rune-bearing "+1 Dagger" isn't another Dagger. */
+  function sameAs(ch, tracker, rec) {
+    const name = rec.name.toLowerCase();
+    return itemsOf(ch, tracker).find((i) => i.name.toLowerCase() === name || (i.of === rec.name && ['consumable', 'ammo'].includes(i.kind))) || null;
+  }
+  /** n of a catalogue item, with the ones you have or as an item of its own: { tracker, key }. */
+  function add(tracker, ch, rec, n) {
+    const many = whole(n, MOST);
+    if (!ch || !ch.gear || !many) return { tracker, key: null };
+    const have = sameAs(ch, tracker, rec);
+    if (have) return { tracker: setCount(tracker, ch, have.key, have.n + many), key: have.key };
+    const tr = clone(tracker), gear = Object.assign({}, tr.gear), entry = { key: 'a:' + slugOf(rec.name), name: rec.name, place: /^(?:worn|tattooed|implanted)/.test(rec.usage || '') && !rec.holds ? 'worn' : 'carried' };
+    gear.added = (gear.added || []).concat(entry);
+    gear.items = Object.assign({}, gear.items, { [entry.key]: { was: { n: 0, place: entry.place, invested: false }, n: many } });
+    tr.gear = gear;
+    return { tracker: tr, key: entry.key };
+  }
+  /** An added item off the list altogether. What was in it, if it is a bag, is carried. */
+  function remove(tracker, ch, key) {
+    let tr = tracker;
+    for (const i of ch && ch.gear ? ch.gear.items : []) { const m = (layerOf(tr).items || {})[i.key]; if (m && m.place === 'in:' + key) tr = move(tr, ch, i.key, 'carried'); }
+    tr = reset(tr, key);
+    if (tr.gear && tr.gear.added) { tr.gear.added = tr.gear.added.filter((a) => a.key !== key); if (!tr.gear.added.length) delete tr.gear.added; }
+    return tr;
+  }
+
+  /* ---------- Prices ---------- */
+  const CP = { pp: 1000, gp: 100, sp: 10, cp: 1 };
+  /** "1 sp for 10" as { cp: 10, per: 10 }; null for no price. */
+  function priceOf(rec) {
+    const text = String((rec && rec.price) || ''), per = Number((/\bfor (\d+)/.exec(text) || [])[1]) || 1;
+    let cp = 0, any = false;
+    for (const m of text.replace(/\bfor \d+.*/, '').matchAll(/([\d,]+)\s*(pp|gp|sp|cp)\b/g)) { cp += Number(m[1].replace(/,/g, '')) * CP[m[2]]; any = true; }
+    return any && cp ? { cp, per } : null;
+  }
+  /** What n of it cost, in copper; null for no price. Arrows are sold by the ten, so 11 cost as much as 20. */
+  function costOf(rec, n) { const p = priceOf(rec); return p ? Math.ceil(whole(n, MOST) / p.per) * p.cp : null; }
+  /** Copper in words, in gold and less: "1 gp 5 sp". */
+  function moneyText(cp) {
+    const out = [];
+    for (const k of ['gp', 'sp', 'cp']) { const n = Math.floor(cp / CP[k]); if (n) out.push(n + ' ' + k); cp -= n * CP[k]; }
+    return out.join(' ') || '0 gp';
+  }
+  const worth = (coins) => COINS.reduce((n, k) => n + (Number(coins[k]) || 0) * CP[k], 0);
+  /** The coins left after paying, or null when they don't reach: the biggest that fit first, then one bigger coin broken for change. */
+  function pay(coins, cp) {
+    if (worth(coins) < cp) return null;
+    const left = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, coins);
+    for (const k of COINS) { const n = Math.min(left[k], Math.floor(cp / CP[k])); left[k] -= n; cp -= n * CP[k]; }
+    if (cp > 0) {
+      const k = COINS.slice().reverse().find((x) => left[x] && CP[x] > cp);
+      let change = CP[k] - cp;
+      left[k]--;
+      for (const c of ['gp', 'sp', 'cp']) { const n = Math.floor(change / CP[c]); left[c] += n; change -= n * CP[c]; }
+    }
+    return left;
+  }
+  /** As add, paid for from your coins: { tracker, key, cost } or { error }. */
+  function buy(tracker, ch, rec, n) {
+    const cost = costOf(rec, n);
+    if (cost === null) return { error: 'It has no price.' };
+    if (!ch || !ch.gear || !whole(n, MOST)) return { error: 'Nothing to buy.' };
+    const coins = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, ch.gear.coins, layerOf(tracker).coins), left = pay(coins, cost);
+    if (!left) return { error: 'You have ' + moneyText(worth(coins)) + ': ' + moneyText(cost - worth(coins)) + ' too little.' };
+    let out = add(tracker, ch, rec, n), tr = out.tracker;
+    for (const k of COINS) tr = setCoin(tr, ch, k, left[k]);
+    return { tracker: tr, key: out.key, cost };
+  }
+
+  /* ---------- Searching the catalogue ---------- */
+  const SHELVES = [{ key: '', label: 'Everything' }, { key: 'consumable', label: 'Consumables' }, { key: 'ammo', label: 'Ammunition' }, { key: 'weapon', label: 'Weapons' }, { key: 'armor', label: 'Armor' }, { key: 'shield', label: 'Shields' },
+    { key: 'equipment', label: 'Equipment' }, { key: 'backpack', label: 'Bags' }, { key: 'treasure', label: 'Treasure' }];
+  /**
+   * The items that fit: every word of the search in the name, or in its kind and traits. Best name first (the whole name, its start, a word's
+   * start), then the remastered ones, then by level and name. f: { search, kind, level (at most), common }.
+   */
+  function browse(list, f) {
+    const q = String(f.search || '').trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean), most = f.level === '' || f.level === null || f.level === undefined ? Infinity : Number(f.level);
+    const found = [];
+    for (const r of list || []) {
+      const kind = r.kind === 'kit' ? 'equipment' : r.kind;
+      if ((f.kind && kind !== f.kind) || (r.level || 0) > most || (f.common && r.rarity && r.rarity !== 'common')) continue;
+      const name = r.name.toLowerCase(), about = words.length ? [name, r.kind, r.category, r.group].concat(r.traits || []).join(' ').toLowerCase() : '';
+      if (!words.every((w) => about.includes(w))) continue;
+      const rank = !q || name === q ? 0 : name.startsWith(q) ? 1 : (' ' + name).includes(' ' + q) ? 2 : words.every((w) => name.includes(w)) ? 3 : 4;
+      found.push({ r, rank });
+    }
+    return found.sort((a, b) => a.rank - b.rank || !!b.r.remaster - !!a.r.remaster || (a.r.level || 0) - (b.r.level || 0) || a.r.name.localeCompare(b.r.name)).map((x) => x.r);
+  }
+
+  return { SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, invest, setBulk, reset, setCoin };
 });

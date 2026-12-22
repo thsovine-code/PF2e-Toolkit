@@ -141,7 +141,12 @@ import says, with your changes over it:
 - **A change is marked** ("Import says 2"), and the open item has a button to go back. Changes are kept apart from the
   import: importing the file again keeps them, and what you didn't touch follows the new file. Undo works on all of it.
 
-Not yet: adding items.
+- **Add items** opens the whole item list: search by name, kind or trait, and narrow it by kind, level or common only. A name
+  opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a
+  bigger coin. Arrows and the like are sold by the ten. More of something you have joins it.
+- **An added item** is marked "Added" and works like the rest: a potion or a bomb gets its card, a bag holds things. Open it to
+  take it off the list. Importing your file again keeps it. A weapon, armor or shield is only carried for now: your
+  Strikes and AC stay as the import has them.
 
 **Items.** The potions, elixirs, talismans and other consumables you carry have cards of their own, in the **Items** tab
 (the ones that wait for a trigger are with the reactions).

@@ -283,6 +283,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     App: `noteShots`, `shotLands`, `ammoLine`.
   - By hand in player/data/abilities.json: `effect` ({ lasts, mods, note, bare, fast }). An effect with no `mods` (`bare`) only keeps time: it isn't sent to the GM Aid or to allies.
   - Dragging in the tab: `gearDrag`, `canDrop(to)`, `gearOver`, `gearDrop`; `to` is a group's key ('held', 'ground', 'worn', 'carried', 'in:<bag>').
+- Gear, part 5: adding from the catalogue (BUILD 21, `ch.weaponRanks`; tests in catalogue.test.js). `tracker.gear.added` = [{ key: 'a:<slug>', name, place }], its count in `tracker.gear.items`.
+  - `C.withGear(ch, added, book)` puts them (none of each) and their cards on a copy of the character. The app's `character` is that copy; `baseCharacter` is the one built from the file.
+    **Save or rebuild from `baseCharacter`** (or `characters`), never from `character`, or added items end up in the import.
+  - `gearBook` ({ name: C.bookEntry }, saved with the store, outside Undo) holds their records, so the page opens without loading gear.json. `fillBook` gets the missing ones and an older BUILD's.
+  - gear.js: `add`, `buy`, `remove`, `sameAs`, `priceOf`, `costOf`, `pay`, `browse`. App: `catalog` (the window), `catalogRows`, `addGear(row, paid)`, `removeGear`.
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.
