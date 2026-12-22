@@ -173,10 +173,22 @@
     const conv = PB.convertStatBlock(lines, { lookupSpell: L.lookupSpell });
     if (conv.error) return { error: conv.error };
     if (PB.isPetSheet(conv.sheet)) return { error: 'That is a pet\'s or companion\'s stat block: load its character first, then import it again to add it to them.', pet: true };
+    conv.sheet = classSpells(L, conv.sheet);
     conv.sheet.strikes = Ref.pcStrikes(L.gear, conv.sheet.strikes, false);
     const ch = assemble(pdfBuild(conv), conv, L, conv.sheet.abilities || [], picks);
     ch.fromPdf = true;
     return ch;
+  }
+
+  /* A PDF lists class spells such as Necrotic Bomb or Force Fang among the actions, by name only. The shared pcSpells moves
+   * them to the focus spells; here each gets what the spell list says of it, as the other spells have. */
+  function classSpells(L, sheet) {
+    if (!L.spells) return sheet;
+    const out = SP.pcSpells(L.spells, sheet);
+    return Object.assign({}, out, { spellcasting: (out.spellcasting || []).map((en) => Object.assign({}, en, { spells: (en.spells || []).map((sp) => {
+      const rec = sp.text ? null : L.lookupSpell(sp.name);
+      return rec ? Object.assign({}, sp, JSON.parse(JSON.stringify(rec)), { name: sp.name, rank: sp.rank, cantrip: sp.cantrip, castRank: sp.castRank, uses: sp.uses }) : sp;
+    }) })) });
   }
 
   /* ---------- Companions: an animal companion, a familiar or another minion, from its own stat block PDF ---------- */
@@ -469,6 +481,10 @@
         const range = /^([123]) (?:to|or) ([123])$/.exec(time);
         const cost = /^[123]$/.test(time) ? Number(time) : range ? Number(range[1]) : time === 'reaction' ? 'reaction' : /^free/.test(time) ? 'free' : null;
         const parts = splitText(sp.text);
+        // Heightening counts up from the spell's own rank. sp.rank is the slot it is prepared in ("Harm (H+2)" in a rank
+        // 3 slot), with the dice still those of the lowest rank.
+        const rec = L.lookupSpell ? L.lookupSpell(sp.name) : null;
+        const base = { rank: (rec && rec.rank) || sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
         const k = 'spell:' + key(c.name) + ':' + key(sp.name);
         if (seen.has(k)) continue;
         seen.add(k);
@@ -476,9 +492,9 @@
           traits: (sp.traits || []).map(key), trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text,
           source: c.name + ' · ' + (sp.cantrip ? 'Cantrip ' + sp.castRank : (c.type === 'focus' ? 'Focus ' : 'Rank ') + (sp.castRank || sp.rank)), group: 'spell', skill: null, trainedOnly: false,
           spell: { ci, entry: c.name, type: c.type, tradition: c.tradition, rank: sp.rank, castRank: sp.castRank, cantrip: !!sp.cantrip, dc: c.dc, attack: c.attack, save: sp.save,
-            damage: SP.damageAt(sp, sp.castRank || sp.rank), range: sp.range, area: sp.area, target: SP.atRank(sp.target, sp.castRank), duration: sp.duration, time: sp.time,
+            damage: SP.damageAt(base, sp.castRank || sp.rank), range: sp.range, area: sp.area, target: SP.atRank(sp.target, sp.castRank), duration: sp.duration, time: sp.time,
             // for working out the damage in a higher slot
-            base: { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null } } });
+            base } });
       }
     });
 
@@ -531,7 +547,7 @@
   }
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 8;
+  const BUILD = 9;
 
   /* Proficiency ranks as letters, from the proficiency bonus Pathbuilder keeps (0, 2, 4, 6, 8). */
   const RANK_LETTER = { 0: 'U', 2: 'T', 4: 'E', 6: 'M', 8: 'L' };

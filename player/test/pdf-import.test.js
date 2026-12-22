@@ -81,3 +81,50 @@ test('a pet\'s PDF is its owner\'s companion: name, stage, Strikes and Support',
 test('a JSON and a PDF of the same character are one character: the PDF updates it', () => {
   assert.strictEqual(fromPdf('stannis').id, C.slug('Stannis Bearathian'));
 });
+
+/* A made-up necromancer's stat block, as the PDF reader hands it over: "**bold** plain", ◆ for an action icon. */
+const ICON = { '\u25C6': 18, '\u25C6\u25C6': 26 };
+function statBlock(rows) {
+  return rows.map((row, i) => ({ page: 1, top: 40 + i * 16, items: row.map((t, j) => (ICON[t] ? { type: 'icon', x: 43 + j * 60, px: ICON[t] }
+    : { type: 'text', x: 43 + j * 60, bold: t.startsWith('**'), size: 10.5, text: t.replace(/^\*\*/, '') })) }));
+}
+const NECRO = [['**Mortis', '** Necromancer 7'], ['Medium', ' Human'], ['**Perception ', '+12'], ['**Skills ', 'Occultism +14'],
+  ['**Str ', '+0, ', '**Dex ', '+2, ', '**Con ', '+2, ', '**Int ', '+4, ', '**Wis ', '+1, ', '**Cha ', '+0'],
+  ['**AC ', '23; ', '**Fort ', '+13, ', '**Ref ', '+11, ', '**Will ', '+13'], ['**HP ', '70'], ['**Speed ', '25 feet'],
+  ['**Occult Prepared Spells ', 'DC 25, attack +15; ', '**3rd ', 'Harm (H+2); ', '**2nd ', 'Harm (H+1); ', '**1st ', 'Harm; ', '**Cantrips ', 'Void Warp'],
+  ['**Focus Spells ', '(2 points) ', '**Blood Infusion ', '\u25C6\u25C6'],
+  ['**Create Thrall ', '\u25C6'], ['**Necrotic Bomb ', '\u25C6\u25C6'], ['**Thrall Charge ', '\u25C6\u25C6']];
+
+test('a PDF\'s spells deal the damage of the rank they are cast at', () => {
+  const ch = C.characterFromPdf(statBlock(NECRO), getLibs());
+  assert.ok(!ch.error, ch.error);
+  const dice = (n) => opt(ch, n).spell.damage.map((d) => d.formula).join('+');
+  assert.deepStrictEqual(['Harm', 'Harm (H+1)', 'Harm (H+2)'].map(dice), ['1d8', '2d8', '3d8']);
+  assert.strictEqual(O.spellEntries(opt(ch, 'Harm (H+1)'), 4)[0].formula, '4d8', 'in a higher slot it counts up from rank 1 too');
+});
+
+test('a PDF names class spells among the actions: they become focus spells with their rules, dice and DC', () => {
+  const ch = C.characterFromPdf(statBlock(NECRO), getLibs());
+  assert.deepStrictEqual(ch.options.filter((o) => !o.text && !o.strike).map((o) => o.name), [], 'no card without rules');
+  const bomb = opt(ch, 'Necrotic Bomb'), use = O.spellUse(ch, {}).byOption;
+  assert.deepStrictEqual([bomb.group, bomb.cost, bomb.spell.dc, bomb.spell.save.statistic, bomb.spell.damage], ['spell', 2, 25, 'fortitude', [{ formula: '4d12', type: 'void' }]]);
+  assert.strictEqual(use[bomb.id].kind, 'focus', 'it costs a Focus Point');
+  const charge = opt(ch, 'Thrall Charge');
+  assert.deepStrictEqual([charge.group, charge.cost, charge.spell.cantrip], ['spell', 2, true]);
+  assert.match(charge.text, /urge a thrall/);
+  assert.ok(!use[charge.id], 'a cantrip costs none');
+  assert.ok(opt(ch, 'Thralls') && opt(ch, 'Thrall Strike'), 'Create Thrall is still found on the sheet');
+});
+
+test('heightening leaves what each save result deals alone', () => {
+  const SP = require('../../shared/src/spells');
+  let seen = 0;
+  for (const r of getLibs().spells) {
+    if (!r.save || r.cantrip || r.rank > 7 || !Object.keys(r.damage || {}).length || (r.traits || []).includes('attack')) continue;
+    const card = (rank) => ({ name: r.name, text: r.text, traits: r.traits || [], spell: { rank, castRank: rank, save: r.save, dc: 20, damage: SP.damageAt(r, rank), base: { rank: r.rank, damage: r.damage, heighten: r.heighten } } });
+    const shares = (rank) => { const s = O.saveResults(card(rank)); return s && s.results.map((x) => x.share); };
+    assert.deepStrictEqual(shares(r.rank + 2), shares(r.rank), r.name);
+    seen++;
+  }
+  assert.ok(seen > 200, String(seen));
+});

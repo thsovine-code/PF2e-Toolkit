@@ -63,6 +63,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `ctx.spellUse` so it is worked out once for all the cards, and `ctx.castRank` for a slot picked on a card.
   `use(tracker, o, actions, { character, castRank })` spends the slot. `newDay` rests the spells; `refocus`,
   `adjustSpell` and `resizePool` are for the panel.
+  A spell card's `spell.base.rank` is the spell's own lowest rank (from the spell list), since `sp.rank` on the sheet is the slot it is
+  prepared in; heightening counts up from it. `classSpells` (character.js, PDFs only) runs the shared `pcSpells`: class
+  spells a PDF only names among the actions (Necrotic Bomb, Force Fang) become focus spells. BUILD 9.
 - The card is a component now: `<template id="option-card">` in index.html (outside `#app`), registered in app.js.
   It forwards every root method and computed value, plus the data in `ROOT_DATA`, under the same names, so its
   template reads like the root's. Add new data the card reads to `ROOT_DATA`. The component's own `planning` (this

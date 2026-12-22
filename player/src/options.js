@@ -694,7 +694,9 @@
   function saveResults(o) {
     const s = o && o.spell;
     if (!s || !s.save || isSpellAttack(o)) return null;
-    const sp = { name: o.name, save: s.save, damage: s.damage || [], text: o.text || '', rank: s.rank };
+    // The text names the dice of the spell's lowest rank, so its result lines are read against those, not the heightened ones.
+    const low = s.base ? Math.max(1, Number(s.base.rank) || 1) : s.rank;
+    const sp = { name: o.name, save: s.save, damage: s.base ? SP.damageAt(s.base, low) : s.damage || [], text: o.text || '', rank: low };
     const basic = !!s.save.basic || /\bbasic (?:Fortitude|Reflex|Will) sav/i.test(o.text || '');
     const hurts = (s.damage || []).length > 0;
     const scale = hurts ? (basic ? DT.SAVE_MULTIPLIER : SP.saveScale(null, sp) || DT.SAVE_MULTIPLIER) : null;
