@@ -8,7 +8,8 @@ let libs = null;
 function getLibs() {
   if (!libs) libs = { actions: C.pcLibrary(ref('actions')), feats: C.pcLibrary(ref('feats')), features: C.pcLibrary(ref('features')), heritages: ref('heritages'), gear: ref('gear'),
     spells: require(path.join(ROOT, 'shared', 'data', 'spells.json')), core: require(path.join(ROOT, 'player', 'data', 'core-actions.json')),
-    classes: ref('classes'), extras: require(path.join(ROOT, 'player', 'data', 'class-extras.json')) };
+    classes: ref('classes'), extras: require(path.join(ROOT, 'player', 'data', 'class-extras.json')),
+    rolls: ref('abilities'), abilities: require(path.join(ROOT, 'player', 'data', 'abilities.json')) };
   return libs;
 }
 const files = {

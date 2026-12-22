@@ -49,6 +49,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `gaps(o, ch)` is the card's mark (app `cardGaps`, `gapsOf`, prefs.gapMarks); `coverage(libs)` is the report. Decided
   with the user: costs, slots, recharge and thrall counts change by themselves, with a small way to change them by
   hand; healing, damage and conditions are one click; no positions on the map; one simple thrall count.
+- Ability framework, part 2: what abilities roll. `shared/data/reference/abilities.json` (`npm run import-abilities -- <packs/pf2e>`;
+  { name: [{ source, damage, save: { statistic, basic, dc } } | { source, heal }] }, formulas on @level, @str.., @rank.<skill>) takes only
+  what Foundry gives for certain. `player/data/abilities.json`, by hand, wins: `rider` (Sap Life, Communal Healing), `to` (me | ally), or
+  `false` for a wrong import. libs.rolls and libs.abilities (loadLibs, test helpers, coverage.js). character.js `abilityFor` works
+  the formulas out (`SP.fillIn`) into `o.ability` = { damage, save, against } | { heal, to? } and `o.rider` (BUILD 13).
+  options.js: `spellEntries` and `saveResults` take `o.ability` as they take `o.spell`; `saveDc` (null when the file doesn't tell);
+  `abilityHeal` (as healSpell); `riders(ch, vitalCast)`. App: `putSave`, `abilityRoll`, `e.riders` drawn by the `rider-rows` component (each
+  rider is its own entry for `heal-btns`). Next parts: Spellstrike, Necromancer, Magus and Bard, then the table's other classes.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps
   `@item.rank`, since saveResults reads it at the lowest rank: show it through `O.textOf(o, castRank)`.
 - Foundry's source for the data is `..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e` (29 classes). `pf2e-master`

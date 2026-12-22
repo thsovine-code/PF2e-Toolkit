@@ -148,6 +148,43 @@
   /** A number as the card shows it, for your DCs: { value, delta, mods }, or null when the card has none. */
   function spellDc(o, ch, tracker) { return o && o.spell && Number.isFinite(o.spell.dc) ? statWith(o.spell.dc, R.spellDcTarget(), whoOf(ch, tracker)) : null; }
   function classDc(ch, tracker) { return ch && Number.isFinite(ch.classDc) ? statWith(ch.classDc, R.classDcTarget(ch.keyAbility), whoOf(ch, tracker)) : null; }
+  /* The classes whose spell DC is at least their class DC, for a PDF that gives no class DC. */
+  const CASTERS = ['animist', 'bard', 'cleric', 'druid', 'necromancer', 'oracle', 'psychic', 'sorcerer', 'witch', 'wizard'];
+  const OF_SPELLS = CASTERS.concat('arcane', 'divine', 'occult', 'primal', 'spell');
+  /** The DC a card's save is against, as a number as the card shows it (with its base): a spell's own; an ability's class or spell DC,
+   * whichever its rules say ("class-spell": the higher). Null when the character's file doesn't tell it. */
+  function saveDc(o, ch, tracker) {
+    if (!o || !o.ability) return spellDc(o, ch, tracker);
+    if (!o.ability.save || !ch) return null;
+    const by = o.ability.against, dcs = ((ch.sheet && ch.sheet.spellcasting) || []).map((c) => Number(c.dc)).filter((n) => n > 0);
+    const spell = dcs.length ? statWith(Math.max(...dcs), R.spellDcTarget(), whoOf(ch, tracker)) : null, own = classDc(ch, tracker);
+    if (OF_SPELLS.includes(by)) return spell;
+    if (by === 'class-spell' || by === 'deviant') return own && spell ? (spell.value > own.value ? spell : own) : own || (CASTERS.includes(C.key(ch.className)) ? spell : null);
+    return by === 'class' || by === C.key(ch.className) ? own : null;      // another class's DC (an archetype's) isn't in the file
+  }
+  /** What an ability with set healing does: { heal, many, self, only }, as healSpell; null for the others. */
+  function abilityHeal(o) {
+    if (!o || !o.ability || !o.ability.heal) return null;
+    if (o.ability.to) return { heal: o.ability.heal, many: false, self: o.ability.to === 'me', only: o.ability.to === 'me' };
+    const text = String(o.text || ''), others = /\b(?:ally|allies|(?:a|one|the|each|another|triggering|willing|living|adjacent) creatures?)\b[^.]*\b(?:Hit Points|HP)\b|\b(?:Hit Points|HP)\b[^.]*\b(?:ally|allies|creature|target|to it|to them)\b|\b(?:It|The (?:target|creature|ally)) (?:regains|recovers)\b/i.test(text);
+    const mine = /\byou (?:also |immediately |then )?(?:regain|recover)\b/i.test(text);
+    return { heal: o.ability.heal, many: /\beach (?:ally|creature|living)\b[^.]*\b(?:Hit Points|HP)\b|\b(?:Hit Points|HP)\b[^.]*\beach (?:ally|creature)\b/i.test(text), self: mine || !/triggering (?:ally|creature)|\bto an ally\b/i.test(text), only: mine && !others };
+  }
+  /**
+   * What your feats add to a Harm or a Heal just cast (Sap Life, Communal Healing): [{ name, text, n: Hit Points, me: it can be you, others:
+   * it can be an ally }]. v: its vitalCast. A feat for living creatures gives an undead character nothing.
+   */
+  function riders(ch, v) {
+    if (!v || !ch) return [];
+    const harms = v.both || v.mode === 'harm', living = !isUndead(ch), out = [];
+    for (const o of (ch.passives || []).concat(ch.options || [])) {
+      const r = o.rider;
+      if (!r || r.spell !== v.kind || !(r.when === 'harms' ? harms : !harms)) continue;
+      const n = Number(SP.fillIn(r.heal, { rank: v.rank })), others = r.to !== 'me';
+      if (n > 0 && (living || others)) out.push({ name: o.name, text: r.text + ' ' + n + ' HP.', n, me: living, others });
+    }
+    return out;
+  }
   /** A roll's damage with what conditions and effects add to it: { damage, mods }. It goes on the first part's flat number
    * (persistent damage gets none), so a critical hit doubles it with the rest. */
   function damageWith(entries, target, who) {
@@ -833,7 +870,7 @@
   }
   /** A spell's damage, cast at castRank (a higher slot heightens it). */
   function spellEntries(o, castRank) {
-    const s = o && o.spell;
+    const s = o && (o.spell || o.ability);
     if (!s) return [];
     return castRank && s.base && Number(castRank) !== Number(s.rank) ? SP.damageAt(s.base, castRank) : (s.damage || []);
   }
@@ -905,11 +942,11 @@
   /** A card's rules text, with a spell's numbers as cast at a rank (its own when none is given): "(@item.rank)d6" reads "4d6". */
   function textOf(o, castRank) { return o && o.spell ? SP.atRank(o.text, Number(castRank) || o.spell.castRank || o.spell.rank || 1) : (o && o.text) || ''; }
 
-  /** What each of the target's save results does: { basic, statistic, dc, onSuccess, results: [{ degree, label, text, share }] }
+  /** What each of the target's save results does (a save spell's, or an ability's with a save): { basic, statistic, dc, onSuccess, results: [{ degree, label, text, share }] }
    *  share: the part of the damage taken (0, 0.5, 1, 2); null when the spell deals none. Null when the spell has no save.
    *  castRank: the slot it was cast from, for the numbers its lines give. */
   function saveResults(o, castRank) {
-    const s = o && o.spell;
+    const s = o && (o.spell || o.ability);
     if (!s || !s.save || isSpellAttack(o)) return null;
     // The text names the dice of the spell's lowest rank, so its result lines are read against those, not the heightened ones.
     const low = s.base ? Math.max(1, Number(s.base.rank) || 1) : s.rank;
@@ -2125,7 +2162,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

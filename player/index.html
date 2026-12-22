@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=0bb307cb">
+<link rel="stylesheet" href="src/styles.css?v=c34469c7">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -497,6 +497,7 @@
               <button class="mini-btn" v-if="!e.outcome || !e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, false) : spellAttackDamage(e, false)">Damage</button>
               <button class="mini-btn" v-if="!e.outcome || e.outcome.crit" :class="{ primary: e.outcome }" @click="e.strikeId ? damageFromLog(e, true) : spellAttackDamage(e, true)">{{ e.outcome ? 'Double damage' : 'Crit' }}</button>
             </div>
+            <rider-rows :e="e"></rider-rows>
             <!-- a save spell: what each of the target's results does; its damage rolled once, read off for each target -->
             <div class="saves" v-if="e.save">
               <div class="quiet">The target's {{ e.save.basic ? 'basic ' : '' }}{{ cap(e.save.statistic) }} save<span v-if="e.save.dc"> against DC {{ e.save.dc }}</span>:</div>
@@ -667,6 +668,7 @@
                 <div class="hl-res" v-if="s.amount"><b>{{ s.amount }} HP healed</b></div>
                 <heal-btns v-if="s.amount" :e="s.entry" :n="s.amount" :many="!!(s.entry.healMany || s.entry.alsoHeals)"></heal-btns>
                 <div class="hl-dmg-btns heal" v-else><button type="button" class="lit" @click="hlCast(s.entry)">{{ s.text }}</button></div>
+                <rider-rows v-if="s.amount" :e="s.entry"></rider-rows>
               </div>
               <!-- damage: once sent (or applied) it folds to one thin line -->
               <div class="hl-check hl-dmg hl-thin" v-else-if="s.done" :class="{ under: s.under, heal: s.heal }" :title="s.brk">
@@ -679,6 +681,7 @@
                   <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.heal ? 'HP healed' : 'damage' }}<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span><span class="hl-brk" v-if="s.slot.landed && s.why">with {{ s.why }}</span></div>
                 </div>
                 <heal-btns v-if="s.slot.landed && s.from" :e="s.from" :n="healAmountOf(s.from)" :many="!!(s.from.healMany || s.from.alsoHeals)"></heal-btns>
+                <rider-rows v-if="s.slot.landed && s.src" :e="s.src"></rider-rows>
                 <div class="hl-send" v-if="s.slot.landed && s.act">
                   <button type="button" v-if="s.act === 'send'" @click="sendDamage(s.target, s.entry.total, s.entry, s.entry.parts)" :title="'Send ' + s.entry.total + ' damage to ' + s.target.name + ' in the GM Aid' + (s.target.damage === 'ask' ? ' (the GM confirms it)' : '') + ': its resistances and weaknesses are worked out there'">Send {{ s.entry.total }} to {{ s.target.name }}</button>
                   <button type="button" v-else-if="s.act === 'apply'" @click="hurtTarget(s.target, s.entry.total, 'damage', s.entry)" :title="'Take ' + s.entry.total + ' off ' + s.target.name + '\'s HP'">Apply {{ s.entry.total }} to {{ s.target.name }}</button>
@@ -947,10 +950,16 @@
     <span class="quiet" v-if="e.healedMe">You healed {{ n }}. </span>
     <span class="quiet" v-if="e.healSent">Sent to {{ e.healedWho }}.</span>
     <template v-if="many || !(e.healSent || e.healedMe)">
-      <button type="button" class="mini-btn primary" v-if="!many && healTo && (healTo.id !== 'me' || e.canHealMe)" @click="healPicked(n, e)">Heal {{ healTo.name }} {{ n }}</button>
-      <button type="button" class="mini-btn" v-if="e.canHealMe && !e.healedMe && (many || healFor !== 'me')" @click="healMe(e, n)" title="Your HP goes up by this much">Heal me {{ n }}</button>
-      <button type="button" class="mini-btn" v-if="allies.length && !e.healSent" @click="openGive({ kind: 'heal', amount: n, title: e.title, entry: e, many })">{{ many ? 'Heal allies' : healTo ? 'Someone else' : 'Heal an ally' }}&hellip;</button>
+      <button type="button" class="mini-btn primary" v-if="!many && !e.rider && healTo && (healTo.id !== 'me' || e.canHealMe)" @click="healPicked(n, e)">Heal {{ healTo.name }} {{ n }}</button>
+      <button type="button" class="mini-btn" v-if="e.canHealMe && !e.healedMe && (many || e.rider || healFor !== 'me')" @click="healMe(e, n)" title="Your HP goes up by this much">Heal me {{ n }}</button>
+      <button type="button" class="mini-btn" v-if="allies.length && !e.healSent && (!e.rider || e.others)" @click="openGive({ kind: 'heal', amount: n, title: e.title, entry: e, many })">{{ many ? 'Heal allies' : healTo && !e.rider ? 'Someone else' : 'Heal an ally' }}&hellip;</button>
     </template>
+  </div>
+</template>
+<!-- What a feat adds to a Harm or Heal just cast (rider-rows): Sap Life, Communal Healing -->
+<template id="rider-rows">
+  <div class="riders" v-if="e.riders">
+    <div class="rider" v-for="r in e.riders" :key="r.title"><b>{{ r.title }}</b> {{ r.text }} <heal-btns :e="r" :n="r.n"></heal-btns></div>
   </div>
 </template>
 <!-- A check's bonus taken apart (roll-parts). One that didn't count is struck through, with why. -->
@@ -1142,6 +1151,7 @@
         :title="x.tip + (x.auto ? ' On ' + x.auto + '.' : '')" @click="toggleExtra(x)">{{ x.label }}</button>
     </div>
     <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o, step)"> &middot; <b>{{ spellDamage(c.o, step) }}</b></span></p>
+    <p class="meta" v-if="c.o.ability"><b>{{ c.o.ability.heal ? 'Heals' : 'Damage' }}</b> {{ abilityRoll(c.o) }}</p>
     <!-- Harm and Heal: which of the two it does, and what each number of actions gives -->
     <div class="extras" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
@@ -1244,7 +1254,7 @@
 <script src="../shared/src/remote-dice.js?v=1b0483c3"></script>
 <script src="../shared/src/rules.js?v=0a251c1e"></script>
 <script src="../shared/src/search.js?v=dda09bb2"></script>
-<script src="../shared/src/spells.js?v=5fa14232"></script>
+<script src="../shared/src/spells.js?v=154bc686"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
 <script src="../shared/src/pathbuilder.js?v=f5944ac3"></script>
 <script src="../shared/src/pdf-text.js?v=dc2a59d8"></script>
@@ -1255,9 +1265,9 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=42972317"></script>
-<script src="src/character.js?v=46b5e4a8"></script>
-<script src="src/options.js?v=f754cbb4"></script>
-<script src="src/abilities.js?v=b24b1421"></script>
+<script src="src/character.js?v=b84be63c"></script>
+<script src="src/options.js?v=69ea9e74"></script>
+<script src="src/abilities.js?v=b2b4f531"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=8285b962"></script>
@@ -1265,6 +1275,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=cbf02b79"></script>
+<script src="src/app.js?v=8d5bd144"></script>
 </body>
 </html>

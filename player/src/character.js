@@ -560,15 +560,54 @@
     // Numbers that grow with level are formulas in the lists ("(ceil(@actor.level/2))d8"): on a card they are this
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
+    for (const o of options.concat(passives)) if (!o.spell && !o.strike) Object.assign(o, abilityFor(o, L, abilityVars(sheet, conv.level, skillRanksOf(build, sheet))));
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
       options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, petNames: conv.pets || [], built: BUILD
     };
   }
+  /* ---------- What an ability rolls (abilities.json) ----------
+   * reference/abilities.json holds the damage, save and healing Foundry gives for feats and actions; player/data/abilities.json, by hand,
+   * wins over it. A card with an entry gets one of:
+   *   ability: { damage: [{ formula, type, persistent }], save: { statistic, basic }, against }, or { heal: formula }
+   *   rider: what it adds to a Harm or Heal (options.js riders) */
+  const RANK_NUMBER = { U: 0, T: 1, E: 2, M: 3, L: 4 };
+  /** The numbers a formula can use: the level, the ability modifiers, and each skill's rank where it is known. */
+  function abilityVars(sheet, level, ranks) {
+    const vars = Object.assign({ level }, sheet.abilityMods);
+    for (const [skill, r] of Object.entries(ranks)) if (r in RANK_NUMBER) vars['rank.' + skill] = RANK_NUMBER[r];
+    return vars;
+  }
+  /** "((6d8+5))" -> "6d8+5"; '' when it isn't a plain roll once worked out (a number it needs isn't known, or no dice yet). */
+  function plainFormula(formula, vars) {
+    const f = SP.fillIn(formula, vars).replace(/[\s()]/g, '').replace(/\+-/g, '-');
+    return /^\d+(?:d\d+)?(?:[+-]\d+(?:d\d+)?)*$/.test(f) && !/^0/.test(f) ? f : '';
+  }
+  /** The entry for a card, by its name and its record's book (source, else looked up: two abilities can share a name): raw, with its formulas; null when there is none. */
+  function abilityEntry(name, L, source) {
+    const own = L.raw.abilities && L.raw.abilities[name];
+    if (own === false) return null;
+    if (own && own.rider) return own;
+    const list = L.raw.rolls && L.raw.rolls[name];
+    if (!list) return null;
+    const books = source ? [source] : [L.feats, L.actions, L.features].map((l) => findIn(l, name)).filter(Boolean).map((r) => r.source || '');
+    const found = list.find((x) => books.includes(x.source));
+    return found ? Object.assign({}, found, own) : null;
+  }
+  function abilityFor(o, L, vars) {
+    const e = abilityEntry(o.name, L);
+    if (!e) return null;
+    if (e.rider) return { rider: e.rider };
+    if (o.cost === null) return null;
+    if (e.heal) { const heal = plainFormula(e.heal, vars); return heal ? { ability: Object.assign({ heal }, e.to ? { to: e.to } : null) } : null; }
+    const damage = e.damage.map((d) => Object.assign({}, d, { formula: plainFormula(d.formula, vars) }));
+    return damage.every((d) => d.formula) ? { ability: { damage, save: { statistic: e.save.statistic, basic: !!e.save.basic }, against: e.save.dc || '' } } : null;
+  }
+
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 12;
+  const BUILD = 13;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -796,5 +835,5 @@
     return best;
   }
 
-  return { BUILD, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, abilityEntry, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

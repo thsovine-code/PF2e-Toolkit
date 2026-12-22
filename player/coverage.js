@@ -10,7 +10,7 @@ const A = require('./src/abilities');
 const ROOT = path.join(__dirname, '..');
 const read = (...p) => JSON.parse(fs.readFileSync(path.join(ROOT, ...p), 'utf8'));
 const ref = (n) => read('shared', 'data', 'reference', n + '.json');
-const libs = { feats: ref('feats'), features: ref('features'), actions: ref('actions'), classes: ref('classes'), spells: read('shared', 'data', 'spells.json') };
+const libs = { feats: ref('feats'), features: ref('features'), actions: ref('actions'), classes: ref('classes'), rolls: ref('abilities'), abilities: require('./data/abilities.json'), spells: read('shared', 'data', 'spells.json') };
 const wanted = process.argv.slice(2).map((x) => x.toLowerCase());
 const list = A.coverage(libs), unknown = wanted.filter((w) => !list.some((c) => c.name.toLowerCase() === w));
 if (unknown.length) { console.error('No class called ' + unknown.join(', ') + '. They are: ' + list.map((c) => c.name).join(', ')); process.exit(1); }

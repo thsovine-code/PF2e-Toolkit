@@ -60,13 +60,14 @@
     if (kind === 'spell') return false;
     if (o.strike) return kind !== 'healing';
     if (kind === 'damage') {
+      if (o.ability && o.ability.damage) return true;
       if (o.spell && (o.spell.damage || []).length) return true;
       if (O.healingCheck(o, ch, 0)) return true;
       const a = O.strikeActivity(o, ch);
       if (a && a.extraDice) return true;
       if (SE.known((ch && ch.sheet) || {}, (ch && ch.companions) || []).some((x) => C.key(x.name) === name)) return true;
     }
-    if (kind === 'healing' && (O.vitalKind(o) || O.healSpell(o, ch, {}) || O.healingCheck(o, ch, 0))) return true;
+    if (kind === 'healing' && ((o.ability && o.ability.heal) || o.rider || O.vitalKind(o) || O.healSpell(o, ch, {}) || O.healingCheck(o, ch, 0))) return true;
     if (O.skillAction(o)) return true;
     if (kind === 'bonus' && O.cardEffect(o, ch || {}, o.spell && o.spell.rank)) return true;
     return false;
@@ -85,9 +86,11 @@
   /* ---------- The report by class ---------- */
 
   /** A card from a reference record, with no character behind it. */
-  function recordCard(rec) {
-    const parts = C.splitText(rec.text);
-    return { id: 'rec:' + rec.name, name: rec.name, cost: C.costOf(rec), traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
+  function recordCard(rec, libs) {
+    const parts = C.splitText(rec.text), cost = C.costOf(rec);
+    // what it rolls, with its formulas not worked out: enough to know that the app rolls it
+    const e = libs && C.abilityEntry(rec.name, { raw: libs }, rec.source || ' ');
+    return { ability: e && !e.rider && cost !== null ? e : null, rider: (e && e.rider) || null, id: 'rec:' + rec.name, name: rec.name, cost, traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
       frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) };
   }
   /** A spell of the spell list as a card. */
@@ -107,9 +110,9 @@
       const trait = c.name.toLowerCase(), names = new Set((c.features || []).map((f) => C.key(f.name)));
       for (const x of c.choices || []) for (const n of x.options || []) names.add(C.key(n));
       const mine = (r) => (r.traits || []).includes(trait);
-      const items = feats.filter(mine).map((r) => ({ type: 'feat', o: recordCard(r) }))
-        .concat(features.filter((r) => mine(r) || names.has(C.key(r.name))).map((r) => ({ type: 'feature', o: recordCard(r) })))
-        .concat(actions.filter((r) => mine(r) && !feats.some((f) => f.name === r.name)).map((r) => ({ type: 'action', o: recordCard(r) })))
+      const items = feats.filter(mine).map((r) => ({ type: 'feat', o: recordCard(r, libs) }))
+        .concat(features.filter((r) => mine(r) || names.has(C.key(r.name))).map((r) => ({ type: 'feature', o: recordCard(r, libs) })))
+        .concat(actions.filter((r) => mine(r) && !feats.some((f) => f.name === r.name)).map((r) => ({ type: 'action', o: recordCard(r, libs) })))
         .concat(once(libs.spells).filter((s) => mine(s)).map((r) => ({ type: 'spell', o: spellCard(r) })));
       // someone of the class at level 20, for the strike extras its class features give
       const ch = { level: 20, options: [], passives: [], sheet: { level: 20, description: c.name + ' 20', abilities: [], abilityMods: { int: 4 } } };

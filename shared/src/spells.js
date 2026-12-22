@@ -71,7 +71,13 @@
   function atRank(text, rank) {
     let t = String(text || '');
     if (!t.includes('@item.')) return t;
-    t = t.replace(/@item\.(?:rank|level)/g, MARK + rank + MARK);
+    return worked(t.replace(/@item\.(?:rank|level)/g, MARK + rank + MARK));
+  }
+  /** A formula with the character's own numbers: "(@wis + @level)" and { wis: 4, level: 10 } -> "14". A name with no number stays as it is. */
+  function fillIn(formula, vars) {
+    return worked(String(formula || '').replace(/@([a-z][a-z.]*)/g, (m, k) => (Number.isFinite(vars[k]) ? MARK + vars[k] + MARK : m)));
+  }
+  function worked(t) {
     const group = /(floor|ceil|max|min|gte|gt|lte|lt|ternary)?\(([\d\s+\-*/.,\u0001]*\u0001[\d\s+\-*/.,\u0001]*)\)/;
     for (let n = 0; n < 60; n++) {
       let changed = false;
@@ -254,5 +260,5 @@
     }).filter((k) => k.entries).map((k) => ({ key: k.key, label: k.label, count: k.count }));
   }
 
-  return { nameKey, library, find, atRank, damageAt, fill, fillAll, heightenCantrips, saveScale, persistentOnSuccess, markPersistent, pcSpells, facts, kindOf, kindsIn, KINDS, RENAMED };
+  return { nameKey, library, find, atRank, fillIn, damageAt, fill, fillAll, heightenCantrips, saveScale, persistentOnSuccess, markPersistent, pcSpells, facts, kindOf, kindsIn, KINDS, RENAMED };
 });

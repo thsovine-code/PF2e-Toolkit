@@ -78,13 +78,15 @@
     if (!libsPromise) {
       const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); });
       const names = ['actions', 'feats', 'features', 'heritages', 'gear', 'traits', 'classes'];
-      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json'), get('data/class-extras.json')]))
+      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json'), get('data/class-extras.json'), get(DATA + 'reference/abilities.json'), get('data/abilities.json')]))
         .then((lists) => {
           const libs = {};
           names.forEach((n, i) => { libs[n] = ['actions', 'feats', 'features'].includes(n) ? C.pcLibrary(lists[i]) : lists[i]; });
           libs.spells = lists[names.length];
           libs.core = lists[names.length + 1];
           libs.extras = lists[names.length + 2];
+          libs.rolls = lists[names.length + 3];        // what abilities roll, from Foundry
+          libs.abilities = lists[names.length + 4];    // and by hand, over it
           return libs;
         })
         .catch((e) => { libsPromise = null; throw e; });
@@ -1001,12 +1003,12 @@
         if (s.duration) bits.push('Duration ' + s.duration);
         return bits.join(' · ');           // the save has its own badge (saveBadge)
       },
-      /** A save spell's badge: "Reflex DC 22 · basic", coloured by the save. null for a spell with no save. */
+      /** A save spell's badge, or an ability's with a save: "Reflex DC 22 · basic", coloured by the save. null for a card with no save. */
       saveBadge(o) {
-        const sv = o.spell && o.spell.save;
+        const sv = (o.spell || o.ability || {}).save;
         if (!sv || !sv.statistic) return null;
         const stat = String(sv.statistic).toLowerCase();
-        const now = O.spellDc(o, this.character, this.shown), dc = now ? ' DC ' + now.value : '', why = now && now.delta ? '\nDC ' + o.spell.dc + ' on your sheet: ' + O.modLine(now.mods) : '';
+        const now = O.saveDc(o, this.character, this.shown), dc = now ? ' DC ' + now.value : '', why = now && now.delta ? '\nDC ' + now.base + ' on your sheet: ' + O.modLine(now.mods) : '';
         return { stat, text: this.cap(stat) + dc + (sv.basic ? ' · basic' : ''),
           tip: 'The target rolls a ' + (sv.basic ? 'basic ' : '') + this.cap(stat) + ' save' + (dc ? ' against' + dc : '') + (sv.basic ? ': full damage on a failure, half on a success, double on a critical failure, none on a critical success.' : '.') + why, tone: now ? Math.sign(now.delta) : 0 };
       },
@@ -1039,6 +1041,12 @@
         if (O.vitalKind(o) && this.vitalMode(o, step) === 'heal') return d.map((x) => Dice.merge(x.formula)).join(' + ') + ' healing';
         if (o.spell) d = O.damageWith(d, O.damageStat(o), O.whoOf(this.character, this.shown)).damage;
         return d.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
+      },
+      /** What an ability rolls (abilities.json): "5d6 mental", "4d6 healing"; '' for a card with nothing to roll. */
+      abilityRoll(o) {
+        if (!o.ability) return '';
+        if (o.ability.heal) return Dice.merge(o.ability.heal) + ' HP';
+        return O.damageWith(o.ability.damage, O.damageStat(o), O.whoOf(this.character, this.shown)).damage.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
       },
       /** "Rank 1 slots 2/3", "Focus Points 0/1", "Once a day: cast" for a spell card. */
       spellCount(v) {
@@ -1646,6 +1654,7 @@
         } else {
           const speed = this.moveSpeed(o), av = this.actView(c), a = O.skillAction(o);
           if (speed) bits.push(speed);
+          if (o.ability) { const b = this.saveBadge(o); if (b) bits.push(b.text); bits.push(this.abilityRoll(o)); }
           if (av && av.strikes.length) bits.push(this.signed(av.strikes[0].bonus) + (av.strikes.length > 1 ? ' ×' + av.strikes.length : '') + ' ' + this.damageLine(av.strikes[0].damage));
           else if (v.roll) bits.push(this.signed(v.roll.bonus) + (v.roll.skill ? ' ' + this.cap(v.roll.skill) : ''));
           if (a) bits.push(a.vs === 'recall' ? 'vs the GM\'s DC' : 'vs ' + O.versusText(a).replace(/^the target's /, '').replace(/ DC$/, ''));
@@ -1786,34 +1795,42 @@
             if (vital.both) e.alsoHeals = this.cap(vital.heals) + ' creatures in the ' + vital.where + ' regain the amount rolled, with no save.';
             else if (vital.heal) e.outcome = { label: 'Healing', cls: 'success', text: 'One willing creature (' + vital.heals + '), ' + (vital.where === 'touch' ? 'by touch' : 'within ' + vital.where) + ', regains ' + vital.heal + ' HP.', applied: [], heal: { formula: vital.heal } };
           }
-          // The other healing spells: the same healing to roll.
-          const mends = vital ? null : O.healSpell(o, this.character, { actions, castRank });
+          // What your feats add to it (Sap Life, Communal Healing): each its own healing to give, one click.
+          const adds = O.riders(this.character, vital);
+          if (adds.length) e.riders = adds.map((r) => ({ rider: true, title: r.name, text: r.text, n: r.n, canHealMe: r.me, others: r.others }));
+          // The other healing spells, and abilities that heal: the same healing to roll.
+          const mends = vital ? null : O.healSpell(o, this.character, { actions, castRank }) || O.abilityHeal(o);
           if (mends) {
             Object.assign(e, { canHealMe: mends.self, healMany: mends.many });
             e.outcome = { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : mends.many ? 'Each target regains ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } };
           }
           if (this.hlOn && (e.outcome && e.outcome.heal || e.alsoHeals)) this.hl = { key: ++hlSeq, checks: [], damage: null, cast: e.id };
           const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(o), castRank);
-          if (save) {
-            // (Harm and Heal in an area: the one roll heals as well, so a damage bonus stays out of it)
-            const { damage, damageWhy } = vital && vital.both ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
-            Object.assign(e, { spellId: o.id, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
-            // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
-            if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
-          }
+          if (save) this.putSave(e, o, castRank, save, vital);
           // An effect the card gives: a button on its log entry puts it on you.
           const fx = O.cardEffect(o, this.character, castRank);
           if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
             : { key: fx.entry.key, at: fx.at, text: 'Put on me: ' + fx.entry.versions[fx.at].mods.map(EF.modText).join('; ') };
         } else if (spent) roll.sub += spent;
       },
+      /** A save spell's save and damage on its log entry (an ability's too): what each result does, and the damage to roll once for every target. */
+      putSave(e, o, castRank, save, vital) {
+        // (Harm and Heal in an area: the one roll heals as well, so a damage bonus stays out of it)
+        const { damage, damageWhy } = vital && vital.both ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
+        Object.assign(e, { spellId: o.id, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
+        // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
+        if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
+      },
       /** A spell's damage at the rank cast with what conditions and effects add, and what those are. */
       spellDamageNow(o, castRank) {
         const r = O.damageWith(O.spellEntries(o, castRank), O.damageStat(o), O.whoOf(this.character, this.tracker));
         return { damage: r.damage, damageWhy: O.modLine(r.mods) };
       },
-      /** The card with its spell DC as it is now. */
-      withDcNow(o) { const d = O.spellDc(o, this.character, this.tracker); return d && d.delta ? Object.assign({}, o, { spell: Object.assign({}, o.spell, { dc: d.value }) }) : o; },
+      /** The card with the DC of its save as it is now. */
+      withDcNow(o) {
+        const d = O.saveDc(o, this.character, this.tracker), of = o.ability ? 'ability' : 'spell';
+        return d && (o.ability || d.delta) ? Object.assign({}, o, { [of]: Object.assign({}, o[of], { dc: d.value }) }) : o;
+      },
       /** What changes a card's roll (or its first Strike's), in words for its button's tooltip: '' when nothing does. */
       whyRoll(c) {
         const av = this.actView(c), r = c.view.roll || (av && av.strikes[0]), line = r ? O.modLine(r.mods) : '';
@@ -2551,7 +2568,7 @@
       healsOne(o, step) {
         if (!this.allies.length) return false;
         if (O.vitalKind(o)) return this.vitalMode(o, step) === 'heal';
-        const h = O.healSpell(o, this.character);
+        const h = O.healSpell(o, this.character) || O.abilityHeal(o);
         return h ? !h.many && !h.only : !!this.healNow(o);
       },
       /** Healing sent to the one picked: n HP, from a log entry (null: typed in by hand). */
@@ -2974,7 +2991,7 @@
         const done = e && e.sentTo ? e.sentTo + ': ' + e.sendNote : e && e.appliedTo ? 'applied to ' + e.appliedTo : '';
         return { kind: 'dmg', key: slot.key, slot, under, entry: e, label: slot.label, lo: slot.lo, hi: slot.hi, n: slot.n, total: slot.total, brk: slot.brk, act, done, target: t, heal: slot.heal,
           // healing: the entry it came from, for who gets it; damage: the conditions and effects in it
-          from: src && this.healAmountOf(src) > 0 ? src : null, why: slot.heal || !src ? '' : src.damageWhy || '' };
+          src, from: src && this.healAmountOf(src) > 0 ? src : null, why: slot.heal || !src ? '' : src.damageWhy || '' };
       },
       /** Damage or Crit under a check in the highlight: as the log's buttons. */
       hlDamage(e, crit) { if (e.strikeId) this.damageFromLog(e, crit); else this.spellAttackDamage(e, crit); },
@@ -3099,6 +3116,13 @@
   app.component('heal-btns', {
     template: '#heal-btns',
     props: { e: { type: Object, required: true }, n: { type: Number, required: true }, many: { type: Boolean, default: false } },
+    computed: forwarded.computed,
+    methods: forwarded.methods
+  });
+  /* What your feats add to the Harm or Heal of a log entry (O.riders), each with its own healing buttons. */
+  app.component('rider-rows', {
+    template: '#rider-rows',
+    props: { e: { type: Object, required: true } },
     computed: forwarded.computed,
     methods: forwarded.methods
   });

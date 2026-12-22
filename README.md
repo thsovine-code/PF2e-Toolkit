@@ -177,6 +177,18 @@ Seek, Recall Knowledge and the other skill actions aimed at someone know what ea
 - Battle Medicine leaves the wounded condition; Treat Wounds removes it. Feats that change them (Risky Surgery, Mortal
   Healing) show as reminders on the card.
 
+**Abilities that roll.** A feat or class action whose rules give a set amount of damage and a save (Bone Burst, Mind
+Shards, most kineticist blasts) works like a save spell: its card shows the save, your DC and the damage at your level,
+and using it puts the target's results in the log, with the damage to roll and send.
+- The DC is your spell DC, your class DC or the higher of the two, as the ability says. With a Pathbuilder PDF, which gives
+  no class DC, or an ability that uses another class's DC, the badge shows the save alone: ask the GM.
+- An ability that heals a set amount (Nudge the Scales, Rallying Banner) has its healing to roll and give, like a spell.
+- Abilities with a choice of damage, or damage on top of a Strike, are still done by hand and marked so.
+
+**Feats that add to Harm and Heal.** With **Sap Life**, a Harm that does damage offers "Heal me" for the spell's rank: click it
+if a living creature was hurt. With **Communal Healing**, a Heal on one creature offers the spell's rank to another: you, or
+an ally in Owlbear. An undead character isn't offered healing meant for the living.
+
 **This turn: planning a turn.** A bar at the top of the cards column holds the turn you're planning, step by step.
 The Rolls column stays where it is beside it.
 - With it on, a card's action button (Plan, or a spell's ◆ buttons) adds the card to the bar instead of using it.
@@ -748,7 +760,7 @@ its own copies; it has not been switched over to this folder yet. Two of its tes
 check that app's own page and installer, not the rules (a note in `combat.test.js` and `reference.test.js` says so).
 
 To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run import-spells`, `import-reference`,
-`import-spell-slots`, `import-classes`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
+`import-spell-slots`, `import-classes`, `import-abilities`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
 (about 290 MB; the GM Aid holds them), so name the folder, for example
 `npm run import-spells -- "..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e"`. (`pf2e-master` beside it is an older version,
 without the Necromancer and other newer classes.)

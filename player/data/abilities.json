@@ -1,0 +1,11 @@
+{
+  "_about": "Abilities written by hand, over shared/data/reference/abilities.json (from Foundry) for the same name. rider: what a passive adds to a Harm or a Heal you cast (when: harms = it damages, heals = it heals one creature; heal: a formula with @rank, the spell's rank; to: me, or other = someone other than the one healed). false: Foundry's entry is wrong for this card, so it stays by hand. to alone: who Foundry's healing is for, where the text doesn't say it plainly (me, or ally).",
+  "Sap Life": { "rider": { "spell": "harm", "when": "harms", "heal": "@rank", "to": "me", "text": "If it damaged at least one living creature, you regain" } },
+  "Communal Healing": { "rider": { "spell": "heal", "when": "heals", "heal": "@rank", "to": "other", "text": "Another willing living creature in range regains" } },
+  "Epiphany at the Crossroads": { "to": "me" },
+  "Fated Not to Die": { "to": "me" },
+  "Restorative Teleportation": { "to": "me" },
+  "The Cycle Continues": { "to": "me" },
+  "Restore the Mind": { "to": "ally" },
+  "Solidarity": false
+}
