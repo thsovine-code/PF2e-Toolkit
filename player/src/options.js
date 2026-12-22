@@ -169,7 +169,7 @@
   /** What an ability with set healing does: { heal, many, self, only }, as healSpell; null for the others. */
   function abilityHeal(o) {
     if (!o || !o.ability || !o.ability.heal) return null;
-    if (o.ability.to) return { heal: o.ability.heal, many: false, self: o.ability.to === 'me', only: o.ability.to === 'me' };
+    if (o.ability.to) return { heal: o.ability.heal, many: false, self: o.ability.to !== 'ally', only: o.ability.to === 'me' };      // 'any': you or someone else (a potion)
     const text = String(o.text || ''), others = /\b(?:ally|allies|(?:a|one|the|each|another|triggering|willing|living|adjacent) creatures?)\b[^.]*\b(?:Hit Points|HP)\b|\b(?:Hit Points|HP)\b[^.]*\b(?:ally|allies|creature|target|to it|to them)\b|\b(?:It|The (?:target|creature|ally)) (?:regains|recovers)\b/i.test(text);
     const mine = /\byou (?:also |immediately |then )?(?:regain|recover)\b/i.test(text);
     return { heal: o.ability.heal, many: /\beach (?:ally|creature|living)\b[^.]*\b(?:Hit Points|HP)\b|\b(?:Hit Points|HP)\b[^.]*\beach (?:ally|creature)\b/i.test(text), self: mine || !/triggering (?:ally|creature)|\bto an ally\b/i.test(text), only: mine && !others };
@@ -465,6 +465,11 @@
    * once used. A spell cast at enemies (it has a save) or healing gives none. rank: the slot it was cast from. */
   function cardEffect(o, ch, rank) {
     const spell = o && o.spell, entry = o && EF.find(o.name);
+    // a consumable: the listed one at its grade, else what its text gives, for the player to check
+    if (o && o.item) {
+      if (entry && entry.kind === 'item') { const at = entry.versions.findIndex((v) => v.grade && o.name.includes('(' + v.grade + ')')); return at < 0 ? null : { entry, at }; }
+      return o.item.fx ? { form: JSON.parse(JSON.stringify(o.item.fx)) } : null;
+    }
     if (!o || o.pet || (entry ? entry.foe || (entry.kind === 'spell') !== !!spell : !spell || (spell.save && spell.save.statistic) || isSpellAttack(o) || vitalKind(o))) return null;
     if (!entry) { const form = EF.guess(o.name, o.text, spell.duration); return form && { form }; }
     // cantrips and focus spells are cast at half your level, rounded up
@@ -1111,6 +1116,7 @@
   function critSpecSources(ch) {
     const out = [];
     for (const o of (ch && (ch.options || []).concat(ch.passives || [])) || []) {
+      if (o.item) continue;
       const s = [o.requirements, o.text].filter(Boolean).join(' ').split(/(?<=[.!?])\s+|\n+/).find((x) => CRIT_SPEC_GRANT.test(x));
       if (s) out.push({ from: o.name, text: s.trim() });
     }
@@ -1732,7 +1738,7 @@
     const cf = confluxStrike(o);
     if (cf) return { count: cf.count, each: false, mapAdd: cf.count, samePenalty: false, secondPenalty: 0, melee: /\bmelee\b/i.test(cf.words), ranged: /\branged\b/i.test(cf.words), unarmed: false, twoHanded: /\bwith your two-handed weapon\b/i.test(o.text), eachWeapon: false,
       extraDice: 0, rollTwice: false, finisher: false, conflux: true, only: cf.only, hit: sentencesOf(o.text).filter((s) => /^(?:On a success|If the Strike hits)\b/i.test(s)), crit: sentencesOf(o.text).filter((s) => /^On a critical success\b/i.test(s)) };
-    if (!o || o.pet || o.strike || o.spell || (o.skill && !o.makes) || o.cost === 'reaction' || isAttack(o)) return null;
+    if (!o || o.pet || o.item || o.strike || o.spell || (o.skill && !o.makes) || o.cost === 'reaction' || isAttack(o)) return null;
     const text = (o.makes ? o.makes + ' ' : '') + (o.text || ''), hand = o.strikeBy || {}, carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
     if (!m) return null;
     // Spellstrike: one Strike with a spell in it. A melee one, unless the hybrid study or the feat says otherwise.
@@ -2015,7 +2021,7 @@
     const left = pool.total - turn.actionsUsed;
     let unlockedBy = null;
 
-    if (o.cost === null) checks.push(o.trainedOnly || o.group === 'exploration' ? 'Takes longer than a turn.' : 'No action cost given.');
+    if (o.cost === null) checks.push(o.item && o.item.time ? 'Takes ' + o.item.time + '.' : o.trainedOnly || o.group === 'exploration' ? 'Takes longer than a turn.' : 'No action cost given.');
     if (pool.cantAct) reasons.push('You can\'t act.');
     else if (typeof o.cost === 'number' && o.cost > left) reasons.push(left <= 0 ? 'No actions left.' : 'Needs ' + o.cost + ' actions; ' + left + ' left.');
     else if (o.cost === 'reaction') {
@@ -2052,6 +2058,13 @@
         reasons.push(own && !own.n ? 'You have none left (Gear).' : (ctx.dropped || []).includes(o.id) ? 'On the ground: pick it up first.' : way && way.bag ? 'In your ' + way.bag + ': get it out first.' : 'Not in hand: draw it first.');
       }
       else if (h.hands + lo.free < o.strike.hands.strike) reasons.push('Needs both hands: free your other hand.');
+    }
+    // A consumable: some left, and in hand unless it is affixed to something.
+    if (o.item) {
+      const own = gearFor({ gear: ctx.gear }, ctx.character, 'gear:' + o.item.key), way = own && G.reach(ctx.character, { gear: ctx.gear }, 'gear:' + o.item.key);
+      if (!own || !own.n) reasons.push('You have none left (Gear).');
+      else if (o.item.affixed) { if (way.bag) reasons.push('In your ' + way.bag + ': it has to be affixed to use it.'); }
+      else if (!lo.held.some((h) => h.id === 'gear:' + o.item.key)) reasons.push((ctx.dropped || []).includes('gear:' + o.item.key) ? 'On the ground: pick it up first.' : way.bag ? 'In your ' + way.bag + ': get it out first.' : 'Not in hand: draw it first.');
     }
     if (name === 'spellstrike' || (carriesSpell(o) && !/Spellstrike is charged/i.test(o.requirements || ''))) {
       if (states.spellstrikeSpent) reasons.push('Your Spellstrike is spent: recharge it first.');
@@ -2152,14 +2165,15 @@
     if (o.pet) return usePet(tracker, o, more && more.character);
     const tr = JSON.parse(JSON.stringify(tracker));
     const ch = more && more.character;
-    if (ch && o.spell && !o.spell.cantrip) {
+    const slots = !(more && more.keepSlots);      // keepSlots, keepItems: the player counts those (Settings, Automation)
+    if (slots && ch && o.spell && !o.spell.cantrip) {
       const info = spellUse(ch, tr.spells).byOption[o.id];
       const next = info && spendSpell(tr.spells, info, more.castRank);
       if (next) tr.spells = next;
     }
     // the spell a Spellstrike carries is cast with it (more.spell: { id, rank })
     const carried = ch && more.spell && (ch.options || []).find((x) => x.id === more.spell.id);
-    if (carried && !carried.spell.cantrip) {
+    if (slots && carried && !carried.spell.cantrip) {
       const info = spellUse(ch, tr.spells).byOption[carried.id], next = info && spendSpell(tr.spells, info, more.spell.rank);
       if (next) tr.spells = next;
     }
@@ -2213,6 +2227,10 @@
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
     const fx = ON_USE[C.key(o.name)];
     if (fx) fx(tr, { o, ch, pick: more && more.thrallPick });
+    if (o.item && ch && !(more && more.keepItems)) {
+      const after = usedUp(tr, ch, o.item.key);
+      if (after !== tr) Object.assign(tr, { gear: after.gear, held: after.held, dropped: after.dropped }, more && more.useId ? { takenOff: (tr.takenOff || []).slice(-29).concat(more.useId) } : null);      // which uses have come off a count (the log's "Put 1 back"), here so Undo covers it
+    }
     // A thrown weapon (a bola, a javelin) leaves the hand and lands near the target.
     if (o.strike && o.strike.attackType === 'ranged' && o.traits.some((t) => /^thrown/.test(t)) && (tr.held || []).some((h) => h.id === o.id)) {
       tr.held = tr.held.filter((h) => h.id !== o.id);
@@ -2225,6 +2243,26 @@
   const spellOf = (av) => (av && av.spell && av.strikes.length ? { id: av.spell.o.id, rank: av.spell.rank } : undefined);
 
   const crashSpell = (cr) => (cr && cr.spell ? { id: cr.spell.o.id, rank: cr.spell.rank } : undefined);
+
+  /** For a consumable that only has to be drawn first: { id, hands, cost: the Draw's actions, error: why it can't be, or '' }; else null.
+   * view: its card's (assess). free: "Change without spending actions" is on. */
+  function drawFirst(o, view, ctx, free) {
+    if (!o.item || o.item.affixed || !view || view.reasons.length !== 1 || !/^(?:Not in hand|On the ground|In your )/.test(view.reasons[0])) return null;
+    const id = 'gear:' + o.item.key, thing = itemsOf(ctx.character).find((i) => i.id === id), lo = loadout(ctx.character, ctx.held || defaultLoadout(ctx.character));
+    if (!thing) return null;
+    const down = (ctx.dropped || []).includes(id), way = down ? { bag: null, actions: 1 } : G.reach(ctx.character, { gear: ctx.gear }, id), cost = free ? 0 : way.actions;
+    const total = cost + (typeof o.cost === 'number' ? o.cost : 0), left = actionPool(ctx.conditions || []).total - (ctx.turn && !ctx.turn.ended ? ctx.turn.actionsUsed : 0);      // an ended turn: this starts the next
+    const error = way.bag && !free && lo.free < 2 ? 'Getting it out of your ' + way.bag + ' takes both hands free.' : lo.free < thing.hold ? (thing.hold > 1 ? 'Needs both hands free.' : 'Needs a hand free.') : total > left ? 'Needs ' + total + ' actions with the draw; ' + Math.max(0, left) + ' left.' : '';
+    return { id, hands: thing.hold, cost, error };
+  }
+  /** One of a consumable used up: one fewer, and the one in hand is gone. */
+  function usedUp(tracker, ch, key) {
+    const own = gearFor(tracker, ch, 'gear:' + key);
+    if (!own || !own.n) return tracker;
+    const tr = setGearCount(tracker, ch, key, own.n - 1);
+    tr.held = heldOf(tr, ch).filter((h) => h.id !== 'gear:' + key);
+    return tr;
+  }
 
   /** What assess needs, from a tracker. castRank: { option id: slot rank } and skillPick: { option id: skill } picked on
    * the cards. */
@@ -2316,7 +2354,7 @@
       const act = activityStrikes(o, ch, sim, (o2.picks || {})[o.id]);
       if (act) view.act = act;
       view.tu = thrallUse(o, ch, sim, (o2.picks || {})[o.id], castRank[o.id]);
-      sim = use(sim, o, entry.actions, { character: ch, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) || crashSpell(crashUse(o, ch, sim.spells, (o2.picks || {})[o.id])), thrallPick: (o2.picks || {})[o.id] });
+      sim = use(sim, o, entry.actions, { character: ch, keepSlots: o2.keepSlots, keepItems: o2.keepItems, castRank: castRank[o.id], skillPick: o2.skillPick, attacks: act && act.strikes.length ? act.mapAdd : undefined, weapons: act ? act.strikes.map((x) => x.weapon) : undefined, spell: spellOf(act) || crashSpell(crashUse(o, ch, sim.spells, (o2.picks || {})[o.id])), thrallPick: (o2.picks || {})[o.id] });
       if (o.strike) sim = afterStrike(sim, ch, o, loadout(ch, heldOf(sim, ch)), null);
       return { entry, o, view };
     }
@@ -2475,7 +2513,7 @@
   ];
   function kindOf(o) {
     if (o.core) return 'standard';
-    if ((o.strike && !o.strike.thrall) || o.source === 'Item') return 'gear';
+    if ((o.strike && !o.strike.thrall) || o.item || o.source === 'Item') return 'gear';
     return 'class';
   }
 
@@ -2659,7 +2697,7 @@
   return { applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
-    itemsOf, OBJECT_ID, setGearCount, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
+    itemsOf, OBJECT_ID, setGearCount, drawFirst, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,

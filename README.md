@@ -140,7 +140,21 @@ import says, with your changes over it:
 - **A change is marked** ("Import says 2"), and the open item has a button to go back. Changes are kept apart from the
   import: importing the file again keeps them, and what you didn't touch follows the new file. Undo works on all of it.
 
-Not yet: using a consumable from here, and adding items.
+Not yet: adding items.
+
+**Items.** The potions, elixirs, talismans and other consumables you carry have cards of their own, in the **Items** tab
+(the ones that wait for a trigger are with the reactions).
+
+- **Draw and use:** a potion has to be in hand, so its card offers both at once and spends the actions of both. With This
+  turn planning on, they are two steps. A talisman or fulu that is affixed needs no hand. An item that takes a minute or
+  more is only drawn, then used with a button of its own.
+- **The count goes down** as you use it, and the item leaves your hand. Used by accident? Its line in the rolls has **Put 1
+  back**. Undo works too.
+- **Healing:** Roll healing, then give it to yourself or an ally. Temporary Hit Points have a button as well.
+- **Bonuses:** a mutagen or another effect the app knows goes on you in one click, at the item's grade. For any other, the
+  app reads the bonus from the item's text and fills in the effect window: check it, then put it on you or an ally.
+- **What it can't do yet** is marked with a pencil and the item's words: damage and conditions from items, mostly. Scrolls,
+  wands, snares and catalysts have no card: their text is in Gear.
 
 **Hands.** The Hands panel shows what is in each hand and every weapon and shield the character carries, and an
 **Object** for anything your gear list doesn't have: Draw it and it fills a hand, as a weapon would, until you Stow or
@@ -541,6 +555,13 @@ with the bar off, your reactions are back among the other cards.
 - Drag its left edge to make it wider or narrower, and the grip under it to make it taller (This turn grows with it);
   double-click either for the default. Both are saved. Its scroll bar, like the side panel's and the rolls', is thin
   and in the theme's colours.
+
+**Automation** (Settings, Automation). What the app does for you, each with a switch. Off, it tells you what to do instead.
+
+- On by default: counting items as you use them, drawing an item as you use it, spending spell slots and Focus Points,
+  putting a skill action's result on, dying and wounded following your Hit Points, and recovery checks when your turn starts.
+- Off by default: rolling healing straight away, giving the healing rolled to whoever it is for, and putting a listed effect
+  on you when you use its card.
 
 **Settings** (⚙ in the top right): the pages down the left, the page's switches on the right (as the GM Aid's). A dot
 beside a page means something on it is changed from the default.

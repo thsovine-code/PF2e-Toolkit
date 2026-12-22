@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=db55247c">
+<link rel="stylesheet" href="src/styles.css?v=cfee5e83">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -56,6 +56,7 @@
               <template v-for="p in settingsPages" :key="p.key">
                 <template v-if="settingsTab === p.key">
                   <h3>{{ p.label }}</h3>
+                  <p class="quiet set-intro" v-if="p.intro">{{ p.intro }}</p>
                   <div class="opt opt-choice" v-if="p.key === 'cards'" role="group" aria-label="Card style">
                     <span class="opt-text"><span class="opt-label">Card style</span>
                       <span class="opt-hint">Line: one line a card, with its cost, name, numbers and traits; click the name for the whole card.</span></span>
@@ -540,7 +541,8 @@
             </div>
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
             <div class="lb" v-for="(p, i) in putsShown(e)" :key="'put' + i"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">{{ putText(p) }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
-            <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="e.effect.key && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
+            <div class="lb" v-if="e.item"><span class="quiet">{{ itemLeft(e) === null ? '' : itemLeft(e) + ' left.' }}</span> <button class="mini-btn" v-if="itemTaken(e) || itemLeft(e)" @click="itemBack(e)" :title="'Changes the count of ' + e.item.name + ' in Gear'">{{ itemTaken(e) ? 'Put 1 back' : 'Take 1 off' }}</button></div>
+            <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="(e.effect.key || e.item) && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
             <div class="ls quiet" v-if="e.allySend">GM Aid: {{ e.sendNote }}</div>
             <div class="outcome" v-if="e.outcome" :class="e.outcome.cls || e.outcome.label.toLowerCase().replace(/ /g, '-')">
               <div><b>{{ e.outcome.label }}:</b> {{ e.outcome.text }}</div>
@@ -559,6 +561,7 @@
               <div class="applied" v-if="e.outcome.applied.length">On you now: {{ e.outcome.applied.join(', ') }}</div>
               <div class="applied on-target" v-if="e.outcome.onTarget && e.outcome.onTarget.length">On {{ e.targetName }} now: {{ e.outcome.onTarget.join(', ') }}</div>
               <div class="quiet" v-if="e.outcome.notApplied">Roll only: nothing was put on you.</div>
+              <button class="mini-btn primary" v-if="e.outcome.waits" @click="putResult(e)">Put it on</button>
               <button class="mini-btn primary" v-if="e.outcome.heal && e.healed === undefined" @click="rollHealing(e)">Roll healing {{ e.outcome.heal.formula }}</button>
               <span class="quiet" v-else-if="e.outcome.heal">Healed {{ e.healed }} HP</span>
               <heal-btns v-if="e.outcome.heal && e.healed > 0" :e="e" :n="e.healed" :many="!!e.healMany"></heal-btns>
@@ -691,7 +694,7 @@
                   :title="prefs.view === 'fav' ? 'Back to the Now cards' : 'Your favorites as whole cards, below (' + favCount + ')'">&#9733;</button>
                 <button type="button" class="fs-arrow" v-if="favScroll.l" @click="scrollFavs(-1)" aria-label="More favorites to the left">&lsaquo;</button>
                 <div class="fs-row" ref="favRow" @scroll.passive="favScrollCheck" @wheel="favWheel">
-                  <button type="button" v-for="c in favChips" :key="c.o.id" class="fs-chip" :class="['gc-' + c.o.group, 'st-' + c.view.status, { open: favPick === c.o.id }]" @click.stop="favAct(c, undefined, $event)" :title="favTitle(c)">
+                  <button type="button" v-for="c in favChips" :key="c.o.id" class="fs-chip" :class="['gc-' + c.o.group, 'st-' + lookOf(c), { open: favPick === c.o.id }]" @click.stop="favAct(c, undefined, $event)" :title="favTitle(c)">
                     <span class="cost">{{ favCost(c.o) }}</span><span class="paw-wrap" v-if="c.o.group === 'companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}</button>
                   <span class="fs-empty" v-if="!favChips.length">Right-click a card and pick Pin to favorites</span>
                 </div>
@@ -892,6 +895,7 @@
             <!-- dying and wounded, worked out as HP change; the recovery check is rolled when your turn starts -->
             <div class="life" v-if="lifeLine" :class="{ dying: dying > 0 }">
               <span>{{ lifeLine }}</span>
+              <button class="mini-btn" v-if="dying > 0 && !prefs.autoRecovery" @click="recoveryCheck" title="A flat check against 10 + your dying value, at the start of your turn">Recovery check</button>
               <button class="mini-btn" v-if="dying > 0 && heroPoints > 0" @click="heroicRecovery" :title="'Spend all your hero points (' + heroPoints + ') to stop dying: stable at 0 HP, and wounded doesn\'t go up'">Heroic Recovery</button>
             </div>
             <div class="hero" title="Hero points: spend one to reroll a check (Reroll in the rolls), or all of them for Heroic Recovery when dying">
@@ -1181,7 +1185,7 @@
   </div>
   <!-- The Line card style: cost, name | the numbers that matter (traits), and the button; reminders under it. The name
        opens the whole card (and its header's ⌃ closes it again). -->
-  <div v-else-if="asLine" class="card-line" :class="['st-' + c.view.status, 'gc-' + c.o.group, { 'pet-card': !!c.o.pet, dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
+  <div v-else-if="asLine" class="card-line" :class="['st-' + (step ? c.view.status : lookOf(c)), 'gc-' + c.o.group, { 'pet-card': !!c.o.pet, dimmed: isDimmed(c.o.id) }]" v-hold="(e) => cardMenuAt(e, c.o)" :title="lineTip(c)">
     <div class="cl-main">
       <span class="cost cl-cost" v-if="c.o.costs">{{ glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost cl-cost" v-else>{{ glyph(c.o.cost) }}</span>
@@ -1193,13 +1197,15 @@
       <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
       </span>
-      <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
+      <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(step ? c.view.status : lookOf(c)) }}</span>
       <span class="cl-actions" v-if="c.o.group !== 'passive'">
-        <template v-if="c.o.costs">
+        <button v-if="!step && drawOf(c)" class="btn small primary" :class="{ muted: drawOf(c).error }" @click="drawAndUse(c)" :title="drawOf(c).error || (drawsAndUses(c.o) ? 'Draw it, then use it' : 'Draw it: Interact')">{{ drawOf(c).cost ? glyph(drawOf(c).cost) + ' ' : '' }}{{ drawsAndUses(c.o) ? 'Draw + use' : 'Draw' }}</button>
+        <template v-else-if="c.o.costs">
           <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft) }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
         </template>
         <button v-else-if="c.view.roll || (actView(c) && actView(c).strikes.length)" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll') + whyRoll(c)">{{ planning ? 'Plan' : c.o.strike || actView(c) ? 'Attack' : c.o.spell ? 'Cast' : 'Roll' }}</button>
         <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">{{ planning ? 'Plan' : c.o.spell ? 'Cast' : 'Use' }}</button>
+        <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">Use ({{ c.o.item.time }})</button>
       </span>
     </div>
     <div class="extras fx-offers cl-rem" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
@@ -1221,13 +1227,13 @@
       </li>
     </ul>
   </div>
-  <article v-else class="card" :class="['st-' + c.view.status, 'gc-' + c.o.group, { 'pet-card': !!c.o.pet, open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
+  <article v-else class="card" :class="['st-' + (step ? c.view.status : lookOf(c)), 'gc-' + c.o.group, { 'pet-card': !!c.o.pet, open: isOpen(c.o.id), planned: !!step, compact: prefs.cardStyle === 'compact', expanded: lined, dimmed: !step && isDimmed(c.o.id) }]"
     v-hold="(e) => step || cardMenuAt(e, c.o)" :title="!step && isDimmed(c.o.id) ? 'Dimmed for this encounter: right-click or long-press to bring it back' : null">
     <header @click="toggle(c.o.id)">
       <span class="cost" v-if="c.o.costs">{{ step && step.actions ? glyph(step.actions) : glyph(c.o.costs[0]) + '–' + glyph(c.o.costs[c.o.costs.length - 1]) }}</span>
       <span class="cost" v-else-if="c.o.cost">{{ glyph(c.o.cost) }}</span>
       <h3><span class="paw-wrap" v-if="c.o.group === 'companion'" :title="c.o.pet ? c.o.source + '\'s action' : 'Your action, for your companion'"><svg class="paw" viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="4.6" cy="10.2" rx="2.1" ry="2.7"/><ellipse cx="9.2" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="14.8" cy="5.6" rx="2.1" ry="2.8"/><ellipse cx="19.4" cy="10.2" rx="2.1" ry="2.7"/><path d="M12 11.2c-3.4 0-6.3 3.5-6.3 6.4 0 1.9 1.5 2.9 3.2 2.9 1.3 0 2-.7 3.1-.7s1.8.7 3.1.7c1.7 0 3.2-1 3.2-2.9 0-2.9-2.9-6.4-6.3-6.4z"/></svg></span>{{ c.o.name }}<span class="dist" v-if="moveSpeed(c.o)" :class="{ cut: distCut(c.o) }" :title="'How far it takes you' + (distCut(c.o) ? ' (' + speedNote + ')' : '')">{{ moveSpeed(c.o) }}</span><span class="fav-star" v-if="!step && isFav(c.o.id)" title="One of your favorites">&#9733;</span><span class="rank" v-if="rankOf(c)" :class="'r-' + rankOf(c)" :title="rankTip(rankOf(c)) + ' in ' + cap((c.view.roll && c.view.roll.skill) || c.o.skill)">{{ rankOf(c) }}</span></h3>
-      <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(c.view.status) }}</span>
+      <span class="status" v-if="c.view.status !== 'ready' && c.o.group !== 'passive'">{{ statusLabel(step ? c.view.status : lookOf(c)) }}</span>
       <button class="collapse" v-if="lined" @click.stop="expand(c.o.id)" title="Back to one line" aria-label="Back to one line">&#8963;</button>
     </header>
     <div class="src" v-if="!prefs.cardStyle === 'compact'">{{ c.o.source }}<span v-if="c.view.roll && c.view.roll.skill"> &middot; {{ cap(c.view.roll.skill) }}</span><span v-if="versus(c.o)">&nbsp;{{ versus(c.o) }}</span></div>
@@ -1235,7 +1241,7 @@
     <ul class="traits" v-if="c.o.traits.length && prefs.traits">
       <li v-for="t in c.o.traits" :key="t" :title="traitTip(t) || null" :class="{ tip: traitTip(t) }">{{ t.replace(/-/g, ' ') }}</li>
     </ul>
-    <p class="why blocked" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
+    <p class="why" :class="!step && lookOf(c) === 'draw' ? 'check' : 'blocked'" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
     <p class="why unlocked" v-if="c.view.unlockedBy">{{ c.view.unlockedBy }}</p>
     <p class="why third" v-if="!step && prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
     <p class="why check" v-for="k in c.view.checks" :key="k">{{ k }}</p>
@@ -1262,6 +1268,7 @@
     <p class="meta" v-if="c.o.types"><b>Damage type</b>
       <select class="act-pick" :value="pickOf(c.o).type || c.o.types[0]" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in c.o.types" :key="t" :value="t">{{ t }}</option></select>
       <label v-if="c.o.boost"><input type="checkbox" :checked="!!pickOf(c.o).boost" @change="setPick(c.o, { boost: $event.target.checked })"> Boosted (d{{ c.o.boost }}s)</label></p>
+    <p class="meta" v-if="c.o.item"><b>Gear</b> {{ itemLine(c.o) }}</p>
     <p class="meta" v-if="tempOf(c.o)"><b>Temporary HP</b> {{ tempOf(c.o) }}</p>
     <!-- a necromancer's thralls: what this does to them, and how many when that is yours to pick -->
     <p class="meta thrall-line" v-if="thrallView(c)"><b>Thralls</b> {{ thrallText(thrallView(c)) }}
@@ -1353,7 +1360,10 @@
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
     <div class="actions" v-if="c.o.group !== 'passive'">
-      <template v-if="c.o.costs">
+      <button v-if="!step && drawOf(c)" class="btn small primary" :class="{ muted: drawOf(c).error }" @click="drawAndUse(c)" :title="drawOf(c).error || (drawsAndUses(c.o) ? 'Draw it, then use it' : 'Draw it: Interact')">
+        <span class="cost">{{ drawOf(c).cost ? glyph(drawOf(c).cost) : '' }}{{ drawsAndUses(c.o) ? glyph(c.o.cost) : '' }}</span> {{ drawsAndUses(c.o) ? 'Draw and use' : 'Draw' }}
+      </button>
+      <template v-else-if="c.o.costs">
         <button v-for="n in c.o.costs" :key="n" class="btn small" :class="{ muted: c.view.status === 'blocked' || (!planning && n > actionsLeft), primary: step && step.actions === n }" @click="act(n)" :title="actTitle('Cast with ' + n + ' action' + (n > 1 ? 's' : '') + vitalTip(c.o, step, n))">{{ glyph(n) }}</button>
       </template>
       <button v-else-if="c.view.roll" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it and roll') + whyRoll(c)">
@@ -1365,6 +1375,7 @@
       <button v-else-if="c.o.cost" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()" :title="actTitle(c.view.status === 'blocked' ? 'Blocked: ' + c.view.reasons.join(' ') + ' Click to use anyway.' : 'Use it')">
         <span class="cost">{{ glyph(c.o.cost) }}</span> {{ planning ? 'Plan' : 'Use' }}
       </button>
+      <button v-else-if="c.o.item" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act()">Use ({{ c.o.item.time }})</button>
       <button v-if="c.view.roll && assuranceFor(c.o) && !planning" class="btn small" :class="{ muted: c.view.status === 'blocked' }" @click="act(undefined, { fixed: assuranceFor(c.o) })" :title="'Assurance: a result of ' + assuranceFor(c.o) + ' instead of rolling, with no other bonuses or penalties'">Assurance {{ assuranceFor(c.o) }}</button>
       <button v-if="c.view.roll" class="btn small ghost dice-btn" @click="rollOnly(c)" title="Roll only: roll it without spending anything" aria-label="Roll only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 20.2 7.2v9.6L12 21.5l-8.2-4.7V7.2z"/><path d="M12 7.6 16.4 15H7.6z"/><path d="M3.8 7.2 12 7.6l8.2-.4M3.8 7.2 7.6 15M20.2 7.2 16.4 15M3.8 16.8 7.6 15M20.2 16.8 16.4 15M7.6 15 12 21.5 16.4 15"/></svg></button>
       <span class="btn-pair" v-if="c.o.strike" role="group" aria-label="Roll damage">
@@ -1395,9 +1406,10 @@
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=37354784"></script>
-<script src="src/character.js?v=7ad1ff2e"></script>
+<script src="src/consumables.js?v=52033b5f"></script>
+<script src="src/character.js?v=ac4c5bfe"></script>
 <script src="src/gear.js?v=365f338e"></script>
-<script src="src/options.js?v=5b8abd19"></script>
+<script src="src/options.js?v=3d5c67d1"></script>
 <script src="src/abilities.js?v=dcf33e1a"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1406,6 +1418,6 @@
 <script src="src/gm-sync.js?v=fc6a1cb7"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=15565ca8"></script>
+<script src="src/app.js?v=0a3515d6"></script>
 </body>
 </html>

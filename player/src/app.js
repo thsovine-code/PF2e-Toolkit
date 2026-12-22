@@ -50,6 +50,7 @@
     { key: 'feat', label: 'Class & feat actions', encounter: true },
     { key: 'spell', label: 'Spells', encounter: true },
     { key: 'defense', label: 'Defense', encounter: true },
+    { key: 'item', label: 'Items', encounter: true },            // consumables (consumables.js); the ones on a trigger are with the reactions
     { key: 'move', label: 'Movement', encounter: true },
     { key: 'reaction', label: 'Reactions & free actions', encounter: true },
     { key: 'skill', label: 'Skill actions', encounter: true },
@@ -67,7 +68,7 @@
   /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
   const THIRD_GROUP = { key: 'third', label: 'Good third actions', encounter: true };
-  const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked' };
+  const STATUS_LABEL = { ready: 'Ready', unlocked: 'Unlocked', check: 'Check', blocked: 'Blocked', draw: 'Draw first' };
   const GLYPH = { 1: '◆', 2: '◆◆', 3: '◆◆◆', reaction: '⟲', free: '◇' };
   const DEGREE_LABEL = R.DEGREE_LABELS;
   const HEAD_RE = /^(Critical Success|Success|Failure|Critical Failure|Special|Heightened \([^)]*\)|Heightened|Amp|Craft Requirements|Activate|Effect|Stage \d+|Saving Throw|Onset|Maximum Duration)\b:?\s*/;
@@ -120,12 +121,13 @@
    * rather than the total, so the table sees the total that counts. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
    * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
-   * panels just above This turn. coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
+   * panels just above This turn. auto...: what the app does by itself (Settings, Automation). coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
   const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
+    autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -210,6 +212,17 @@
       { key: 'gapMarks', label: 'Mark what I do by hand', hint: 'A card whose text deals damage, heals, or gives a condition or bonus the app doesn\'t work out yet says so: "By hand: conditions".' },
       { key: 'traits', label: 'Traits' },
       { key: 'showText', label: 'Rules text open on every card' }
+    ] },
+    { key: 'automation', icon: '⚙', label: 'Automation', intro: 'What the app does for you. Switch off what you would rather do by hand: it then shows what to do, with a button where it can.', options: [
+      { key: 'autoItemCount', label: 'Count items as I use them', hint: 'Using a potion or a talisman takes one off its count in Gear. Its line in the rolls can put it back.' },
+      { key: 'autoItemDraw', label: 'Draw an item when I use it', hint: 'One button draws it and uses it, for the actions of both. Off: draw it first, then use it.' },
+      { key: 'autoSlots', label: 'Spend spell slots and Focus Points as I cast', hint: 'Off: click them in the Spells panel.' },
+      { key: 'autoHealRoll', label: 'Roll healing straight away', hint: 'For healing with no check: potions, spells, abilities. Off: a Roll healing button.' },
+      { key: 'autoHealApply', label: 'Give the healing rolled', hint: 'To the ally picked in Allies or on the card, else to you when it is an item of yours or can only heal you. Off: buttons for you and your allies.' },
+      { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
+      { key: 'autoResults', label: 'Put a skill action\'s result on', hint: 'Prone from a Trip, frightened from Demoralize, on your target or on you, once the result is known. Off: a button.' },
+      { key: 'autoLife', label: 'Dying and wounded follow my Hit Points', hint: 'Going down, being hit while down, and getting up again. The GM Aid keeps them itself while you are linked to it.' },
+      { key: 'autoRecovery', label: 'Recovery checks at the start of my turn', hint: 'Rolled for you while you are dying. Off: a button by your Hit Points.' }
     ] },
     { key: 'gear', icon: '⚖', label: 'Gear', options: [
       { key: 'coinBulk', label: 'Coins count towards Bulk', hint: 'Every 1,000 coins, of any kind, weigh 1 Bulk.' }
@@ -352,7 +365,7 @@
       /** The plan played out: { steps, end } (O.planTurn). */
       planResult() {
         if (!this.character || !this.tracker || !this.prefs.planTurn) return { steps: [], end: this.tracker };
-        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick });
+        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount });
       },
       unbuiltNames() { return Object.values(this.unbuilt).map((ch) => ch.name); },
       /** Saved characters an older version built, with no file kept to build them again from. */
@@ -652,19 +665,24 @@
       gearRows() { return this.gearRowsOf(this.loadout, this.shown); },
       gearRowsNow() { return this.gearRowsOf(this.loadoutNow, this.tracker); },
       /** Every option as the screen shows it: with a plan, as the next step after it. */
-      cards() {
+      allCards() {
         if (!this.character || !this.ctx) return [];
         return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctx) }));
       },
+      /** The ones to show: a used-up item's card goes (its line in Gear stays, to add more). */
+      cards() {
+        const none = new Set(((this.gearView && this.gearView.items) || []).filter((i) => !i.n).map((i) => i.key));
+        return this.allCards.filter((c) => !c.o.item || !none.has(c.o.item.key));
+      },
       /** Every option as the turn really stands. */
       cardsNow() {
-        if (!this.planPending) return this.cards;
+        if (!this.planPending) return this.allCards;
         return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctxNow) }));
       },
       counts() {
         const out = {};
         for (const g of GROUPS) out[g.key] = { all: 0, open: 0 };
-        for (const c of this.cards) { const k = sectionOf(c.o.group), n = out[k] || (out[k] = { all: 0, open: 0 }); n.all++; if (c.view.status !== 'blocked') n.open++; }
+        for (const c of this.cards) { const k = sectionOf(c.o.group), n = out[k] || (out[k] = { all: 0, open: 0 }); n.all++; if (this.lookOf(c) !== 'blocked') n.open++; }
         if (this.character) out.passive = { all: this.character.passives.length, open: this.character.passives.length };
         return out;
       },
@@ -768,7 +786,7 @@
           const list = [].concat(...(g.has || [g.key]).map((k) => O.sortCards(this.cards.filter((c) => c.o.group === k && match(c.o)), this.prefs.sortBy, view === 'now')));
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
-          const h = hide(list, g.key, (c) => (hideBlocked && c.view.status === 'blocked' ? 'blocked' : untrained(c) ? 'untrained' : niche(c) ? 'niche' : ''));
+          const h = hide(list, g.key, (c) => (hideBlocked && this.lookOf(c) === 'blocked' ? 'blocked' : untrained(c) ? 'untrained' : niche(c) ? 'niche' : ''));
           if (!h.keep.length && !h.hidden) continue;
           const sec = Object.assign({ group: g, cards: dimLast(h.keep) }, h);
           // Spells by rank: cantrips, each rank, focus spells.
@@ -1432,10 +1450,58 @@
         if (s.persisted) s.persisted().then((v) => { this.storeInfo.persisted = v; }, () => {});
       },
 
+      /* ---------- Consumables ---------- */
+      /** What a consumable's card needs first (O.drawFirst), or null: { id, hands, cost, error }. */
+      drawOf(c) { return c.o.item ? O.drawFirst(c.o, c.view, this.ctx, this.prefs.freeHands) : null; },
+      /** How a card looks: its status, or 'draw' for an item that only has to be drawn. */
+      lookOf(c) { const d = this.drawOf(c); return d && !d.error ? 'draw' : c.view.status; },
+      /** Whether one button draws it and uses it. Not what waits for a trigger, or takes minutes: those are only drawn. */
+      drawsAndUses(o) { return this.prefs.autoItemDraw && o.cost !== 'reaction' && o.cost !== null && !(o.cost === 'free' && o.trigger); },
+      /** "2 left, in hand", "1 left, affixed to armor" on its card. */
+      itemLine(o) {
+        const i = this.gearView && this.gearView.items.find((x) => x.key === o.item.key);
+        if (!i) return '';
+        return i.n + ' left' + (o.item.affixed ? (i.usage ? ', ' + i.usage : '') : i.held ? ', in hand' : i.ground ? ', on the ground' : /^in:/.test(i.place) ? ', in your ' + (this.gearView.places.find((p) => p.key === i.place) || { label: 'bag' }).label : '');
+      },
+      /** The card's button when it isn't in hand: draws it, and uses it too with that on (Settings, Automation). */
+      drawAndUse(c) {
+        const d = this.drawOf(c), row = d && this.gearRows.find((r) => r.id === d.id);
+        if (!row) return;
+        if (d.error) { this.flash(d.error); return; }
+        const both = this.drawsAndUses(c.o), plans = this.prefs.planTurn;
+        if (plans) {
+          this.changeHands('draw', row, d.hands);
+          if (both) this.act({ o: c.o, view: c.view });
+          return;
+        }
+        this.startIfEnded(c.o);
+        this.changeHands('draw', this.gearRowsNow.find((r) => r.id === d.id), d.hands, { now: true });
+        if (both && this.heldNow.some((h) => h.id === d.id)) this.act(this.cardsNow.find((x) => x.o.id === c.o.id));
+      },
+      /** A used item on its log entry (e.item): how many are left, and whether this use has come off the count (itemBack changes that). */
+      itemTaken(e) { return ((this.tracker && this.tracker.takenOff) || []).includes(e.item.use); },
+      itemLeft(e) { const i = this.gearView && this.gearView.items.find((x) => x.key === e.item.key); return i ? i.n : null; },
+      itemBack(e) {
+        const n = this.itemLeft(e), back = this.itemTaken(e);
+        if (n === null || (!back && !n)) return;
+        const tr = O.setGearCount(this.tracker, this.character, e.item.key, n + (back ? 1 : -1)), uses = tr.takenOff || [];
+        this.setTracker(Object.assign({}, tr, { takenOff: back ? uses.filter((u) => u !== e.item.use) : uses.concat(e.item.use) }));
+      },
+      /** What Settings, Automation has the app do with a card just used: roll its healing, put its listed effect on. */
+      doForMe(e) {
+        if (this.prefs.autoFx && e.effect && e.effect.key && !e.effect.allies && !e.effect.done && (!this.healTo || this.healTo.id === 'me')) this.putFromLog(e);
+        if (this.prefs.autoHealRoll && e.outcome && e.outcome.heal && e.healed === undefined) this.rollHealing(e);
+      },
+      /** The healing just rolled, given out when that is on: to whoever is picked, or you when it is yours. */
+      giveHealed(e) {
+        if (!this.prefs.autoHealApply || e.healMany || e.healedMe || e.healSent || !(e.healed > 0)) return;
+        if (this.healTo && (this.healTo.id !== 'me' || e.canHealMe)) this.healPicked(e.healed, e);
+        else if (!this.healTo && e.healMine && e.canHealMe) this.healMe(e, e.healed);
+      },
       /* ---------- This turn: the planned turn ---------- */
       /** Whether a card's action button plans the step: planning on, and not a reaction, which happens on someone
-       * else's turn. Free actions are planned like the rest. */
-      plansIt(o) { return !!this.prefs.planTurn && o.cost !== 'reaction'; },
+       * else's turn, nor an item that takes minutes. Free actions are planned like the rest. */
+      plansIt(o) { return !!this.prefs.planTurn && o.cost !== 'reaction' && !(o.item && o.cost === null); },
       /** A card's action button. step: the This turn step the card is a copy of (then it does it); else it plans the
        * step or, with planning off (or a reaction), does it. Doing it is always as the turn really stands. */
       act(card, actions, opts, step) {
@@ -1471,6 +1537,7 @@
       /* ---------- The favorites strip under This turn ---------- */
       /** A chip: plans the card (or does it, as its card's button would); a spell cast with 1 to 3 actions asks how many. */
       favAct(c, n, ev) {
+        if (this.drawOf(c)) { this.drawAndUse(c); return; }
         if (n === undefined && c.o.costs && c.o.costs.length > 1) {
           // the list opens over the chip clicked
           const strip = ev && ev.currentTarget.closest('.fav-strip');
@@ -1682,6 +1749,7 @@
         } else {
           const speed = this.moveSpeed(o), av = this.actView(c), a = O.skillAction(o);
           if (speed) bits.push(speed);
+          if (o.item) bits.push(this.itemLine(o));
           if (o.ability) { const b = this.saveBadge(o); if (b) bits.push(b.text); bits.push(this.abilityRoll(o)); }
           if (av && av.strikes.length) bits.push(this.signed(av.strikes[0].bonus) + (av.strikes.length > 1 ? ' ×' + av.strikes.length : '') + ' ' + this.damageLine(av.strikes[0].damage) + (av.spell ? ' with ' + av.spell.o.name : ''));
           else if (v.roll) bits.push(this.signed(v.roll.bonus) + (v.roll.skill ? ' ' + this.cap(v.roll.skill) : ''));
@@ -1758,7 +1826,7 @@
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
         const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length;
-        let tr = O.use(this.tracker, o, actions, { character: ch, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 } });
+        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 } });
         const sp = av.spell, tu = O.thrallUse(o, ch, this.tracker, this.activityPick[o.id]);
         if (opts && opts.planKey) tr.plan = (tr.plan || []).map((p) => (p.key === opts.planKey ? Object.assign({}, p, { done: true }) : p));
         const counts = av.mapAdd;
@@ -1830,11 +1898,11 @@
         this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
       },
       useNow(card, view, actions, opts, pre) {
-        const o = card.o;
+        const o = card.o, useId = o.item ? Date.now() + Math.random() : null;
         let roll = null;
         if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
         const castRank = this.castRank[o.id], crash = O.crashUse(o, this.character, this.tracker.spells, this.activityPick[o.id]), rolled = crash ? crash.o : O.pickedCard(o, this.activityPick[o.id]);
-        let tr = O.use(this.tracker, o, actions, { character: this.character, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id], spell: O.crashSpell(crash) });
+        let tr = O.use(this.tracker, o, actions, { character: this.character, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, useId, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id], spell: O.crashSpell(crash) });
         const before = this.tracker, tu = O.thrallUse(o, this.character, before, this.activityPick[o.id], castRank);
         if (o.strike) {
           // The damage as it was for this attack goes with the log entry, so Damage there still has a Finisher's dice after
@@ -1859,7 +1927,7 @@
         if (roll && roll.cardId && roll.degree) this.cardResult(roll, roll.degree);
         if (roll && o.perform) { roll.perform = o.id; if (roll.degree) this.performResult(roll, roll.degree); }
         const s = card.view.spell;
-        const spent = !s ? '' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : ' · cast for the day';
+        const spent = !s ? '' : !this.prefs.autoSlots && s.left > 0 ? ' · mark what it spends in the Spells panel' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : ' · cast for the day';
         if (!roll) {
           const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent, planKey: (opts && opts.planKey) || null });
           // A save spell: what each of the target's results does, and its damage to roll once for every target.
@@ -1886,6 +1954,7 @@
           if (regain) e.riders = (e.riders || []).concat({ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false });
           else if (o.regain) e.sub += ' · no spell cast from a slot this turn';
           if (crash && crash.spell) e.sub += ' · ' + crash.spell.o.name + ', rank ' + crash.spell.rank + ', spent';
+          if (o.item) e.item = { key: o.item.key, name: o.name, use: useId };
           this.addPuts(e, o, null);
           if (o.guard) e.sub += ' · ' + O.guardText(o, this.character, before);
           if (o.gives) e.riders = (e.riders || []).concat(this.giveRows(o));
@@ -1898,8 +1967,8 @@
           if (enc) e.sub += enc.rounds ? ' · lasts ' + enc.rounds + ' rounds' : ' · +' + enc.bonus;
           if (o.tap) Object.assign(e, { tap: o.tap, canHealMe: true });
           if (mends) {
-            Object.assign(e, { canHealMe: mends.self, healMany: mends.many });
-            e.outcome = { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : mends.many ? 'Each target regains ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } };
+            Object.assign(e, { canHealMe: mends.self, healMany: mends.many, healMine: mends.only || !!o.item });
+            e.outcome = { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : o.item ? 'Whoever it is used on regains ' : mends.many ? 'Each target regains ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } };
           }
           if (this.hlOn && (e.outcome && e.outcome.heal || e.alsoHeals)) this.hl = { key: ++hlSeq, checks: [], damage: null, cast: e.id };
           const save = vital && vital.heal && !vital.both ? null : O.saveResults(this.withDcNow(rolled), castRank);
@@ -1907,6 +1976,7 @@
           // An effect the card gives: a button on its log entry puts it on you.
           this.addFx(e, o, castRank, null, enc, harmonized);
           this.noteThralls(e, before);
+          this.doForMe(e);
         } else {
           if (spent) roll.sub += spent;
           this.noteThralls(roll, before);
@@ -1984,7 +2054,7 @@
       /** The log's Put on me: a listed effect straight on; one read from the card's text opens the form, filled in. */
       putFromLog(e) {
         const x = e.effect;
-        if (x.key) { const entry = EF.LIST.find((y) => y.key === x.key); this.addListedFx(entry, x.at, 'Your ' + (entry.kind === 'spell' ? 'spell' : 'action'), x); x.done = 'On you now'; return; }
+        if (x.key) { const entry = EF.LIST.find((y) => y.key === x.key); this.addListedFx(entry, x.at, e.item ? 'Item' : 'Your ' + (entry.kind === 'spell' ? 'spell' : 'action'), x); x.done = 'On you now'; return; }
         const m = /^(\d+)([rmh])$/.exec(x.form.lasts), f = JSON.parse(JSON.stringify(x.form));
         this.openFxAdd({ label: f.label, source: f.source, mods: f.mods.map((y) => Object.assign(this.blankMod(), y)), unit: m ? m[2] : f.lasts, count: m ? Number(m[1]) : 1 });
       },
@@ -2079,14 +2149,22 @@
       },
       /** Puts a skill action's outcome on its log entry; with a tracker, also what it does to the player, and returns
        * the tracker with that on. */
-      resolve(e, act, degree, tr) {
+      resolve(e, act, degree, given, asked) {
         const out = O.outcomeOf(act, degree, this.character.name);
+        const wait = !!given && !asked && !this.prefs.autoResults;      // told, with a button to put it on
+        let tr = wait ? null : given;
         let applied = [], onTarget = [];
         if (tr && out.self.length) { const res = O.applyOutcome(tr, out); tr = res.tracker; applied = res.applied; }
         // and what it does to the target it was rolled against
         if (tr && e.targetId) { const res = O.applyToTarget(tr, e.targetId, act, degree); tr = res.tracker; onTarget = res.applied; }
-        e.outcome = { label: DEGREE_LABEL[degree], text: out.text, applied, onTarget, notApplied: !tr && (out.self.length > 0 || O.targetEffects(act, degree).length > 0), damage: out.damage };
-        return tr;
+        e.outcome = { label: DEGREE_LABEL[degree], text: out.text, applied, onTarget, notApplied: !tr && !wait && (out.self.length > 0 || O.targetEffects(act, degree).length > 0), damage: out.damage };
+        if (wait && (out.self.length || (e.targetId && O.targetEffects(act, degree).length))) e.outcome.waits = degree;
+        return wait ? given : tr;
+      },
+      /** "Put it on", for a result that waited (Settings, Automation). */
+      putResult(e) {
+        const a = window.PF2ESkillActions.ACTIONS.find((x) => x.id === e.skillAction);
+        if (a && e.outcome && e.outcome.waits) this.setTracker(this.resolve(e, a, e.outcome.waits, this.tracker, true));
       },
       /** The GM says how it went (no DC typed): pick the degree on the log entry. */
       pickOutcome(e, degree) {
@@ -2109,11 +2187,12 @@
       rollHealing(e) {
         const h = e.outcome && e.outcome.heal;
         if (!h) return Promise.resolve(null);
-        if (/^\d+$/.test(h.formula)) { e.healed = Number(h.formula); return Promise.resolve(null); }   // Lay on Hands: nothing to roll
+        if (/^\d+$/.test(h.formula)) { e.healed = Number(h.formula); this.giveHealed(e); return Promise.resolve(null); }   // Lay on Hands: nothing to roll
         const title = /\bheal/i.test(e.title) ? e.title : e.title + ' healing';
         return this.rollWith(title, (rng) => Dice.roll(h.formula, rng), undefined, { ok: e.offTurnOk, src: e, heal: true }).then((r) => {
           e.healed = r.total;
           this.addLog({ title, sub: h.formula + ' [' + r.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' · Dice+' : ''), total: r.total, healing: true, src: e.id });
+          this.giveHealed(e);
           return r;
         });
       },
@@ -2213,7 +2292,7 @@
         this.addLog({ title: 'New turn', sub: 'Round ' + next.tracker.round + (this.notes.length ? ' · ' + this.notes.join(' ') : ''), divider: true });
         const rows = this.gainRows(O.turnRows(this.character, this.tracker));
         if (rows.length) this.addLog({ title: 'Start of your turn', riders: rows });
-        this.recoveryCheck();
+        if (this.prefs.autoRecovery) this.recoveryCheck();
       },
       endEncounter() {
         this.notes = [];
@@ -2504,7 +2583,7 @@
       /** What the app doesn't do for this item, or ''. */
       gearGap(i) {
         if (['weapon', 'shield'].includes(i.kind) && !i.card) return 'Carried only: it isn\'t among your sheet\'s ' + (i.kind === 'shield' ? 'shields' : 'weapons') + ', so it has no numbers here.';
-        return i.kind === 'consumable' ? 'Using it isn\'t automatic yet: follow its text, and lower the count.' : '';
+        return i.kind === 'consumable' && !this.character.options.some((o) => o.item && o.item.key === i.key) ? 'It has no card: follow its text, and lower the count.' : '';
       },
 
       /* ---------- Hands ---------- */
@@ -2553,13 +2632,15 @@
         const before = tr.hp ? tr.hp.current : this.hpMax, tempBefore = (tr.hp && tr.hp.temp) || 0;
         tr.hp = O.applyHp(tr.hp, this.hpMax, change.kind, n);
         // Down, hit while down, or back up: dying, wounded and unconscious follow.
-        const life = O.afterHp(tr.conditions, before, tr.hp.current, { hurt: change.kind === 'damage' && n > tempBefore });
+        const life = this.lifeAfter(tr.conditions, before, tr.hp.current, { hurt: change.kind === 'damage' && n > tempBefore });
         tr.conditions = life.conditions;
         this.hpInput = '';
         this.setTracker(tr);
         const title = { damage: 'Took ' + n + ' damage', heal: 'Healed ' + n, temp: n + ' temporary HP', set: 'HP set to ' + tr.hp.current + ' (was ' + before + ')' }[change.kind];
         this.logLife({ title, sub: 'HP ' + tr.hp.current + '/' + this.hpMax + (tr.hp.temp ? ' (+' + tr.hp.temp + ' temp)' : '') }, life);
       },
+      /** O.afterHp, or nothing changed while the player keeps dying and wounded by hand (Settings, Automation). */
+      lifeAfter(conds, before, after, how) { return this.prefs.autoLife ? O.afterHp(conds, before, after, how) : { conditions: conds, notes: [], dead: false }; },
       /** A log entry for an HP change, with what it did to dying ("Down: dying 1"); going down offers to make it a
        * critical hit's (dying 1 more), as only the player knows that. */
       logLife(entry, life) {
@@ -2761,7 +2842,7 @@
           const theirs = { current: hp.current, temp: hp.temp };
           if (!last || last.current !== theirs.current || last.temp !== theirs.temp) {
             if (mine.current !== theirs.current || mine.temp !== theirs.temp) {
-              let life = O.afterHp(tr.conditions, mine.current, theirs.current, { hurt: theirs.current < mine.current });
+              let life = this.lifeAfter(tr.conditions, mine.current, theirs.current, { hurt: theirs.current < mine.current });
               // Synced, dying and wounded come with the GM Aid's conditions: only unconscious, which it doesn't have, is this side's.
               if (this.gmSynced) {
                 const out = (list) => list.some((c) => c.key === 'unconscious'), before = out(tr.conditions), after = out(life.conditions);
@@ -2895,8 +2976,9 @@
       givenTo(group) { return this.allyRows.filter((a) => a.given.some((g) => g.group === group)); },
       /** The effect a log entry offers, made ready to give. */
       giveFromLog(e) {
+        if (!e.effect.key) { this.putFromLog(e); this.fxAdd.allies = true; return; }      // read from a text: checked first
         const entry = EF.LIST.find((y) => y.key === e.effect.key);
-        this.openGive({ kind: 'effect', many: !!entry.many, title: e.title, entry: e, effect: O.encored(EF.fromList(entry, entry.give === undefined ? e.effect.at : entry.give, { source: entry.kind === 'spell' ? 'Spell' : 'Action', inTurn: O.isMyTurn(this.tracker) }), e.effect) });
+        this.openGive({ kind: 'effect', many: !!entry.many, title: e.title, entry: e, effect: O.encored(EF.fromList(entry, entry.give === undefined ? e.effect.at : entry.give, { source: e.item ? 'Item' : entry.kind === 'spell' ? 'Spell' : 'Action', inTurn: O.isMyTurn(this.tracker) }), e.effect) });
       },
 
       /** Settings: which token is yours ('' for the one named like the character). */

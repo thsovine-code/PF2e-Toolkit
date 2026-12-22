@@ -268,6 +268,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   backpack (usage 'wornbackpack') two actions, and neither makes a Swap. An item in hand keeps its `place` (Stow puts it back there). Change a count with
   `O.setGearCount`, not `G.setCount`: at none it leaves the hands. assess reads `ctx.gear`. options.js needs gear.js, so the page loads that first.
   App: `handRows` (the panel's list), `drawGroups` (its menu), `handCost`, `gearRowFor`.
+- Gear, part 3: consumables (BUILD 19; tests in consumables.test.js). `player/src/consumables.js` (`BLConsumables`, `U` in character.js; the page loads it first) is pure:
+  `activation`, `healing`, `temp`, `bonuses` (a form for the effect window) and `card(i, splitText, key)`. Cards are in `ch.options`: id 'use:' + gear key, group 'item' ("Items"; 'gear' is the
+  Gear tab's view) or 'reaction', `o.item` = { key, usage, affixed, time?, fx? }, `o.ability.to` 'any' (you or an ally) or 'me'.
+  - assess blocks one that is used up or not in hand; `O.drawFirst(o, view, ctx, free)` is what a Draw needs when that is all that's missing. `use` takes one off the count
+    (not with `more.keepItems`) and puts `more.useId` in `tracker.takenOff`, which the log's Put 1 back reads (so Undo covers it).
+  - App: `allCards` is every card, `cards` leaves out the used-up items; `lookOf(c)` ('draw'), `drawAndUse`, `drawsAndUses`, `itemBack`.
+- Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
+  player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
+  `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.
 - The gear list alone from Foundry: `npm run import-reference -- <packs/pf2e> --only gear` (the whole pf2e folder: some texts come from other packs).
 - Sharing with the GM Aid: `shared/src/pc-sync.js` (`PF2EPcSync`: the messages and their checks; the GM Aid's
   `obr-bridge/pc-sync.js` must stay the same file) and `player/src/gm-sync.js` (`BLGmSync`, pure).

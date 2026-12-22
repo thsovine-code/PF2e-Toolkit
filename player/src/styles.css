@@ -360,6 +360,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .g-spell .card { border-top-color: var(--verdigris); }
 .g-companion .card { border-top-color: var(--amber); }
 .g-defense .card { border-top-color: var(--violet); }
+.g-item .card { border-top-color: var(--amber); }
 .g-move .card { border-top-color: var(--slate); }
 .g-reaction .card { border-top-color: var(--sky); }
 .g-skill .card, .g-utility .card { border-top-color: var(--bone-faint); }
@@ -372,7 +373,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .card h3 { font-size: 15px; flex: 1; }
 .card .status { font-size: 10px; text-transform: uppercase; letter-spacing: .6px; padding: 1px 6px; border-radius: 8px; border: 1px solid; }
 .st-unlocked .status { color: var(--gold); border-color: var(--gold-dim); }
-.st-check .status { color: var(--amber); border-color: var(--amber-dim); }
+.st-check .status, .st-draw .status { color: var(--amber); border-color: var(--amber-dim); }
 .st-blocked .status { color: var(--garnet); border-color: var(--garnet-dim); }
 .card .src { font-size: 11.5px; color: var(--bone-faint); }
 .traits { display: flex; flex-wrap: wrap; gap: 3px; list-style: none; margin: 2px 0; padding: 0; }
@@ -746,6 +747,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .g-spell .card-line { border-left-color: var(--verdigris); }
 .g-companion .card-line { border-left-color: var(--amber); }
 .g-defense .card-line { border-left-color: var(--violet); }
+.g-item .card-line { border-left-color: var(--amber); }
 .g-move .card-line { border-left-color: var(--slate); }
 .g-reaction .card-line, .rc-cards .card-line { border-left-color: var(--sky); }
 .g-skill .card-line, .g-utility .card-line { border-left-color: var(--bone-faint); }
@@ -766,7 +768,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .cl-traits { margin-left: 5px; font-size: 11.5px; color: var(--bone-faint); }
 .card-line .status { flex: 0 0 auto; font-size: 9.5px; text-transform: uppercase; letter-spacing: .6px; padding: 1px 5px; border-radius: 8px; border: 1px solid; }
 .card-line.st-blocked .status { color: var(--garnet); border-color: var(--garnet-dim); }
-.card-line.st-check .status { color: var(--amber); border-color: var(--amber-dim); }
+.card-line.st-check .status, .card-line.st-draw .status { color: var(--amber); border-color: var(--amber-dim); }
 .card-line.st-unlocked .status { color: var(--gold); border-color: var(--gold-dim); }
 .cl-actions { flex: 0 0 auto; display: flex; gap: 4px; }
 .cl-actions .btn { padding: 3px 9px; }
@@ -780,6 +782,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .gc-spell { --gc: var(--verdigris); }
 .gc-companion { --gc: var(--amber); }
 .gc-defense { --gc: var(--violet); }
+.gc-item { --gc: var(--amber); }
 .gc-move { --gc: var(--slate); }
 .gc-reaction { --gc: var(--sky); }
 .gc-skill, .gc-utility { --gc: var(--bone-faint); }

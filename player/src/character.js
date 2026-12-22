@@ -3,9 +3,9 @@
  * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
  * Works in Node (require) and in the browser (window.BLCharacter). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'));
-  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls);
-})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U) {
   const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -652,6 +652,10 @@
         level: 0, source: 'Basic action (Aid)', core: true, group: 'utility', skill: null, trainedOnly: false });
     }
 
+    // The consumables carried, each with a card of its own (consumables.js).
+    const carried = gearOf(build, sheet, options, gear, !!own);
+    for (const i of carried.items) { const c = U.card(i, splitText, key); if (c) options.push(c); }
+
     // What each trait used on a card means, for the chips' tooltips.
     const traitInfo = {};
     if (libs.traits) {
@@ -681,12 +685,12 @@
     // Numbers that grow with level are formulas in the lists ("(ceil(@actor.level/2))d8"): on a card they are this
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
-    for (const o of options.concat(passives)) if (!o.spell && !o.strike) Object.assign(o, abilityFor(o, L, Object.assign(abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), { guns: gunDice(options) })));
+    for (const o of options.concat(passives)) if (!o.spell && !o.strike && !o.item) Object.assign(o, abilityFor(o, L, Object.assign(abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), { guns: gunDice(options) })));
     for (const o of options.concat(passives)) Object.assign(o, handFor(o.name, L.raw));
     return {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
-      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: gearOf(build, sheet, options, gear, !!own), built: BUILD
+      options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried, built: BUILD
     };
   }
   /* ---------- What an ability rolls (abilities.json) ----------
@@ -741,7 +745,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 18;
+  const BUILD = 19;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -881,8 +885,8 @@
     const out = {};
     if (!ch) return out;
     const push = (id, r) => { (out[id] = out[id] || []).push(r); };
-    const cards = (ch.options || []).filter((o) => !o.spell && !o.strike && o.name && o.name.length > 3);
-    const sources = (ch.passives || []).concat((ch.options || []).filter((o) => !o.core && !o.strike && !o.spell));
+    const cards = (ch.options || []).filter((o) => !o.spell && !o.strike && !o.item && o.name && o.name.length > 3);
+    const sources = (ch.passives || []).concat((ch.options || []).filter((o) => !o.core && !o.strike && !o.spell && !o.item));
     for (const src of sources) {
       const text = [src.trigger, src.requirements, src.text].filter(Boolean).join(' ');
       const named = cards.filter((t) => t.id !== src.id && mentionRe(t.name).test(text));
@@ -937,7 +941,7 @@
     const out = { fortitude: [], reflex: [], will: [] };
     if (!ch) return out;
     const seen = new Set();
-    for (const o of (ch.passives || []).concat((ch.options || []).filter((x) => !x.core && !x.strike && !x.spell))) {
+    for (const o of (ch.passives || []).concat((ch.options || []).filter((x) => !x.core && !x.strike && !x.spell && !x.item))) {
       for (const sentence of String(o.text || '').split(/(?<=[.!?])\s+|\n+/)) {
         const u = readSaveUpgrade(sentence);
         if (!u) continue;
