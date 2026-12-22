@@ -73,8 +73,9 @@
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
   /* The Exploration page's sections (O.exploreSection), in order. */
   const EXPLORE_GROUPS = [
-    { key: 'exploration', label: 'Exploration & downtime' }, { key: 'heal', label: 'Healing' }, { key: 'skill', label: 'Skills' },
-    { key: 'spell', label: 'Longer spells' }, { key: 'item', label: 'Items' }, { key: 'utility', label: 'Other actions' }
+    { key: 'exploration', label: 'Exploration' }, { key: 'heal', label: 'Healing' }, { key: 'skill', label: 'Skills' },
+    { key: 'spell', label: 'Longer spells' }, { key: 'item', label: 'Items' }, { key: 'utility', label: 'Other actions' },
+    { key: 'downtime', label: 'Downtime' }
   ];
   const FIGHT_TABS = ['offense', 'defense', 'reaction'];      // no tab of their own while exploring: All has them
   const THIRD_GROUP = { key: 'third', label: 'Good third actions', encounter: true };
@@ -134,7 +135,7 @@
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
    * panels just above This turn. auto...: what the app does by itself (Settings, Automation). coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
-  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
+  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, exploreStrip: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
@@ -203,6 +204,7 @@
     { key: 'turn', icon: '⚔', label: 'Your turn', options: [
       { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
       { key: 'planExplore', label: 'Plan activities in a This exploration bar', hint: 'While exploring, activities (Treat Wounds, Refocus, Repair, longer spells) go in the bar first, with the time they will take and what that would end. Off: they are done at once.' },
+      { key: 'exploreStrip', label: 'Your 10-minute activities as chips under This exploration', hint: 'The ones you are trained in or that need no skill, after any you pinned: click one to add it, with no need to find its card.', needs: 'planExplore' },
       { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.', needs: 'planTurn' },
       { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), as one-line cards, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn' },
       { key: 'favStrip', label: 'Favorites as chips under This turn', hint: 'Your pinned cards as names with their action cost, along its bottom left: click one to add it (spells with a choice of actions ask how many). Reactions stay in their column. Arrows show when there are more than fit. The ★ at the start opens the whole Favorites cards, in place of the Favorites tab.', needs: 'planTurn' },
@@ -328,6 +330,7 @@
         busy: false,
         condPick: '',
         castRank: {},          // { spell option id: the slot rank picked on its card }
+        timeTold: {},          // { option id: the minutes the GM said it takes, typed on its card }
         skillPick: {},         // { option id: the skill picked on its card (Aid, Escape) }
         spellMode: {},         // { Harm or Heal's option id: 'heal' | 'harm', picked on its card }
         clockWhat: '',         // what the time added to the exploration clock was for
@@ -614,7 +617,9 @@
       holdDice() { return !!(this.diceOn && !OB.rollsToTable(this.turn.state, this.prefs.turnRollsOnly, false)); },
       /** The favorites strip under This turn (Settings: Your turn), and its chips (O.favoriteChips), as the grid shows them. */
       favStripOn() { return !!(this.prefs.favStrip && this.planOn); },
-      favChips() { return this.favStripOn && this.character ? O.favoriteChips(this.cards, (this.prefs.favorites || {})[this.activeId]) : []; },
+      /** The strip along the bar's bottom: the favorites, or while exploring your 10-minute activities (O.activityChips). */
+      actStripOn() { return !!(this.exploring && this.prefs.planExplore && this.prefs.exploreStrip); },
+      favChips() { return this.actStripOn && this.character ? O.activityChips(this.cards, this.character, (this.prefs.favorites || {})[this.activeId]) : this.favStripOn && this.character ? O.favoriteChips(this.cards, (this.prefs.favorites || {})[this.activeId]) : []; },
       favPicked() { return this.favPick ? this.favChips.find((c) => c.o.id === this.favPick) || null : null; },
       /* ---------- The roll highlight ---------- */
       hlOn() { return !!(this.prefs.rollHighlight && this.character); },
@@ -865,7 +870,7 @@
         if (this.exploring) {
           const r = this.exploreResult, todo = r.steps.filter((s) => s.view), n = todo.length, open = todo.reduce((x, s) => x + s.open, 0), done = r.steps.length - n;
           const own = todo.filter((s) => !s.min).length;
-          return { over: false, text: [n ? O.timeText(r.add) + ' planned' : 'nothing planned', r.add ? 'the clock goes from ' + O.timeText(r.start) + ' to ' + O.timeText(r.start + r.add) : '', open ? 'fills ' + O.timeText(open) + ' of your open time' : '', own ? own + ' with time to add yourself' : '', done ? done + ' done' : ''].filter(Boolean).join(' · ') };
+          return { over: false, text: [n ? O.timeText(r.add) + ' planned' : 'nothing planned', r.add ? 'the clock goes from ' + O.timeText(r.start) + ' to ' + O.timeText(r.start + r.add) : '', open ? 'fills ' + O.timeText(open) + ' of your open time' : '', own ? own + ' off the clock' : '', done ? done + ' done' : ''].filter(Boolean).join(' · ') };
         }
         const left = this.actionsLeft;
         let n = 0, free = 0;
@@ -950,9 +955,12 @@
           }
           return out;
         }
-        for (const g of GROUPS) {
+        // While exploring, its section is two: Exploration, then Downtime.
+        const groups = !this.exploring ? GROUPS : [].concat(...GROUPS.map((g) => (g.key !== 'exploration' ? [g] : [{ key: g.key, label: 'Exploration' }, { key: 'downtime', label: 'Downtime', has: [g.key] }])));
+        for (const g of groups) {
           if (view === 'now' && !g.encounter) continue;
-          if (view !== 'now' && view !== 'all' && view !== g.key) continue;
+          if (view !== 'now' && view !== 'all' && view !== g.key && !(g.key === 'downtime' && view === 'exploration')) continue;
+          const part = (o) => !this.exploring || o.group !== 'exploration' || O.isDowntime(o) === (g.key === 'downtime');
           // In an encounter exploration and downtime are out of the way; a search still finds them.
           if (g.key === 'exploration' && !this.exploring && !q) continue;
           if (g.key === 'passive') {
@@ -962,7 +970,7 @@
           }
           // (every reaction stays here, the ones in the Reactions column too)
           // each of the section's groups sorted on its own, in the section's order (the Strikes first in Offense)
-          const list = [].concat(...(g.has || [g.key]).map((k) => O.sortCards(this.cards.filter((c) => c.o.group === k && match(c.o)), this.prefs.sortBy, view === 'now')));
+          const list = [].concat(...(g.has || [g.key]).map((k) => O.sortCards(this.cards.filter((c) => c.o.group === k && match(c.o) && part(c.o)), this.prefs.sortBy, view === 'now')));
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
           const h = hide(list, g.key, (c) => (hideBlocked && this.lookOf(c) === 'blocked' ? 'blocked' : untrained(c) ? 'untrained' : niche(c) ? 'niche' : ''));
@@ -1120,7 +1128,7 @@
         }
       },
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
-      activeId() { this.runeEdit = null; this.clockAsk = null; this.clockShare = false; this.patients = []; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
+      activeId() { this.runeEdit = null; this.clockAsk = null; this.clockShare = false; this.timeTold = {}; this.patients = []; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
       'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
@@ -1731,10 +1739,10 @@
           if (!this.exploring && this.tracker.turn.ended && !this.turn.state && card.o.cost !== 'reaction') { this.startIfEnded(card.o); card = this.cardsNow.find((x) => x.o.id === card.o.id) || card; }
         }
         const now = this.cardsNow.find((x) => x.o.id === card.o.id) || card;
-        if (step && this.exploring) { this.setPatients(step.patients || []); this.clockShare = !!step.share; }
+        if (step && this.exploring) { this.setPatients(step.patients || []); this.clockShare = !!step.share; this.tellTime(card.o, step.min); }
         if (step) { this.use(now, actions !== undefined ? actions : step.actions, Object.assign({}, opts, { planKey: step.key, mode: step.mode })); return; }
         // Harm or Heal keeps whether it heals or harms on its step, so picking the other for the next one leaves it alone.
-        if (this.plansIt(card.o)) { this.addStep(Object.assign({ id: card.o.id, actions }, this.exploring && this.healNow(card.o) && this.patients.length ? { patients: this.patients } : null, O.vitalKind(card.o) ? { mode: this.vitalMode(card.o) } : null), card.o.name); return; }
+        if (this.plansIt(card.o)) { this.addStep(Object.assign({ id: card.o.id, actions }, this.exploring && this.healNow(card.o) && this.patients.length ? { patients: this.patients } : null, this.exploring && this.timeTold[card.o.id] !== undefined ? { min: this.timeTold[card.o.id] } : null, O.vitalKind(card.o) ? { mode: this.vitalMode(card.o) } : null), card.o.name); this.tellTime(card.o); return; }
         this.use(now, actions, opts);
       },
       stepDone(tr, key) { for (const f of ['plan', 'explorePlan']) if (tr[f]) tr[f] = tr[f].map((p) => (p.key === key ? Object.assign({}, p, { done: true }) : p)); },
@@ -1775,7 +1783,7 @@
       favCost(o) { return o.costs && o.costs.length > 1 ? this.glyph(o.costs[0]) + '–' + this.glyph(o.costs[o.costs.length - 1]) : this.glyph(o.costs ? o.costs[0] : o.cost); },
       favTitle(c) {
         const v = c.view;
-        return c.o.name + ': ' + (this.plansIt(c.o) ? 'add it to This turn' : 'use it now') + (v.status === 'blocked' ? '. Blocked: ' + v.reasons.join(' ') : v.status === 'check' ? '. Check: ' + v.checks.join(' ') : '');
+        return c.o.name + ': ' + (this.plansIt(c.o) ? 'add it to This ' + (this.exploring ? 'exploration' : 'turn') : 'use it now') + (v.status === 'blocked' ? '. Blocked: ' + v.reasons.join(' ') : v.status === 'check' ? '. Check: ' + v.checks.join(' ') : '');
       },
       scrollFavs(dir) { const el = this.$refs.favRow; if (el) el.scrollBy({ left: dir * Math.max(80, el.clientWidth * 0.7), behavior: 'smooth' }); },
       /** A mouse wheel over the strip scrolls it sideways. */
@@ -2157,6 +2165,7 @@
         if (opts && opts.planKey) this.stepDone(tr, opts.planKey);
         const took = this.takeTime(tr, o.name, timed, opts && opts.timed && opts.timed.keep);
         tr = took.tr;
+        this.tellTime(o);      // the next time is the GM's to say again
         if (who.length && this.prefs.autoTreated) tr = O.treat(tr, o, this.character, who, took.start);
         if (roll) Object.assign(roll, took.entry, who.length ? { treat: { id: o.id, who, start: took.start, due: !this.prefs.autoTreated }, healMany: who.length > 1 } : null);
         this.setTracker(tr);
@@ -2573,11 +2582,26 @@
         this.addLog({ title: (what || 'Exploring') + ': ' + O.timeText(min), sub: this.timeSub(r) || undefined, clock: this.timeByHand(min) });
       },
       /** The minutes a card moves the clock by, here and now: none in an encounter. */
-      timeOf(o) { return this.exploring ? O.activityTime(o, this.character) : 0; },
+      timeOf(o) { return this.exploring ? O.minutesOf(o, this.character, this.timeTold[o.id]) : 0; },
+      /** The time box of an activity the GM times: what is in it (typed, or the usual), or null for a card without one.
+       * step: the planned step it is for; without one, the card's own. */
+      toldFor(o, step) {
+        const usual = o && this.exploring ? O.toldTime(o, this.character) : 0, said = !usual ? null : step ? step.min : this.timeTold[o.id];
+        return usual ? (said !== undefined ? said : usual) : null;
+      },
+      /** What the GM said it takes, in minutes; empty (or not a number) is back to the usual. */
+      tellTime(o, value, step) {
+        const n = value === '' || value === undefined ? NaN : Math.round(Number(value)), min = Number.isFinite(n) ? Math.min(1440, Math.max(0, n)) : undefined;
+        if (step) { this.planWith((p) => p.map((x) => { if (x.key !== step.key) return x; const y = Object.assign({}, x, { min }); if (min === undefined) delete y.min; return y; })); return; }
+        const next = Object.assign({}, this.timeTold);
+        if (min === undefined) delete next[o.id]; else next[o.id] = min;
+        this.timeTold = next;
+      },
+      timeHint(o) { return O.timeNote(o, this.character); },
       /** A planned step's time, as the steps before it leave things. */
       stepTime(s) {
         const t = s.time;
-        return !t.min ? t.note : t.shared ? 'in the same time as ' + t.shared : t.add === t.min ? '+' + O.timeText(t.min) : t.add ? 'fills ' + t.open + ' min, and +' + O.timeText(t.add) : 'fills ' + O.timeText(t.min) + ' of your open time';
+        return !t.min ? (this.toldFor(s.o, s.entry) !== null ? 'the clock stays' : t.note) : t.shared ? 'in the same time as ' + t.shared : t.add === t.min ? '+' + O.timeText(t.min) : t.add ? 'fills ' + t.open + ' min, and +' + O.timeText(t.add) : 'fills ' + O.timeText(t.min) + ' of your open time';
       },
       shareStep(entry, on) { this.planWith((p) => p.map((x) => (x.key === entry.key ? Object.assign({}, x, { share: on }) : x))); },
       timeLine(o) {
@@ -4055,7 +4079,7 @@
   /* The card. It reads everything from the app: each of the app's methods, computed values and the data below is here
    * under the same name, so its template reads like the app's own. Its action buttons call act(), which plans or does
    * the step. */
-  const ROOT_DATA = ['open', 'healFor', 'castRank', 'spellMode', 'skillPick', 'healPick', 'prefs', 'activityPick'];
+  const ROOT_DATA = ['open', 'healFor', 'castRank', 'spellMode', 'skillPick', 'timeTold', 'healPick', 'prefs', 'activityPick'];
   const forwarded = { computed: {}, methods: {} };
   for (const k of Object.keys(ROOT.computed).concat(ROOT_DATA)) forwarded.computed[k] = function () { return this.$root[k]; };
   for (const k of Object.keys(ROOT.methods)) forwarded.methods[k] = function (...a) { return this.$root[k](...a); };

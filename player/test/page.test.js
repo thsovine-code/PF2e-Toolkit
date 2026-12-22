@@ -42,7 +42,7 @@ test('page: the bar goes above This turn with Layout: Top, and the panels follow
 });
 
 test('page: favorites strip, reminder chips and the roll highlight are wired', () => {
-  assert.match(html, /<div class="fav-strip" v-if="favStripOn"/);
+  assert.match(html, /<div class="fav-strip" v-if="favStripOn \|\| actStripOn"/);
   assert.match(html, /<button class="fav-tab" v-if="!favStripOn"/);
   assert.equal((html.match(/class="rem-chips/g) || []).length, 2, 'on full cards and line cards');
   assert.equal((html.match(/v-if="prefs\.reminders && !prefs\.reminderChips && cardReminders\(c\)\.length"/g) || []).length, 2);

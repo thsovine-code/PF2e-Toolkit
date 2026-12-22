@@ -127,6 +127,9 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .step-time b { color: var(--gold); font-weight: 600; }
 .step-time .ends { color: var(--garnet-text); }
 .step-time label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.time-told { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 5px; font-size: 12px; color: var(--bone-dim); }
+.time-told input { width: 58px; padding: 3px 5px; font: 600 12px/1.3 var(--font-mono); }
+.fs-chip b { color: var(--bone-dim); font-weight: 600; font-size: 10.5px; }
 .ongoing .extras { align-items: center; }
 .ongoing .init-row { margin-top: 8px; }
 .init-notes { margin: 6px 0 0; font-size: 12.5px; }
@@ -395,7 +398,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .g-move .card { border-top-color: var(--slate); }
 .g-reaction .card { border-top-color: var(--sky); }
 .g-skill .card, .g-utility .card { border-top-color: var(--bone-faint); }
-.g-exploration .card { border-top-color: var(--slate-dim); }
+.g-exploration .card, .g-downtime .card { border-top-color: var(--slate-dim); }
 .g-passive .card { border-top-color: var(--surface-line); background: transparent; }
 .card.st-unlocked { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(201, 164, 92, .25), 0 0 14px rgba(201, 164, 92, .12); }
 .card.st-blocked { opacity: .55; }
@@ -782,7 +785,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .g-move .card-line { border-left-color: var(--slate); }
 .g-reaction .card-line, .rc-cards .card-line { border-left-color: var(--sky); }
 .g-skill .card-line, .g-utility .card-line { border-left-color: var(--bone-faint); }
-.g-exploration .card-line { border-left-color: var(--slate-dim); }
+.g-exploration .card-line, .g-downtime .card-line { border-left-color: var(--slate-dim); }
 .g-passive .card-line { background: transparent; }
 .card-line.st-unlocked { border-color: var(--gold); border-left-color: var(--gold); }
 .card-line.st-blocked { opacity: .55; }

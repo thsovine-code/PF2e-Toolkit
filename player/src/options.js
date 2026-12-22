@@ -1994,12 +1994,14 @@
   }
   function costNumber(o) { return typeof o.cost === 'number' ? o.cost : 0; }
 
+  const trainedIn = (ch, s) => { const r = C.skillRank(ch, s); return r ? r !== 'U' : C.isTrained(ch, s); };
   /** The skills a card lets the player pick from on the card, best first: Aid takes any skill you are trained in (skill
    * 'trained'), Escape Acrobatics as well as Athletics (alt). [] when there is no choice. */
   function skillChoices(o, ch) {
     if (!o || !ch || o.strike || o.spell || !o.skill) return [];
     const list = o.skill === 'trained' ? C.SKILLS.concat(Object.keys(ch.sheet.skills || {}).filter((s) => / lore$/.test(s))).filter((s) => C.isTrained(ch, s))
-      : o.alt && o.alt.length ? [o.skill].concat(o.alt) : [];
+      : o.alt && o.alt.length ? [o.skill].concat(o.alt)
+      : o.choice && o.skill !== 'lore' ? o.choice.filter((s) => !o.trainedOnly || trainedIn(ch, s)) : [];      // Identify Magic: any of its skills you are trained in
     const bonus = (s) => { const b = C.skillBonus(ch, s); return b === null || b === undefined ? -Infinity : b; };
     return [...new Set(list)].sort((a, b) => bonus(b) - bonus(a));
   }
@@ -2020,7 +2022,7 @@
         skill = choices.includes(picked) ? picked : choices[0];
         base = C.skillBonus(ch, skill);
       } else if (skill === 'trained') return null;       // Aid with no trained skill: the GM decides what you roll
-      else if (skill === 'lore' || o.choice) { const best = C.bestSkill(ch, (o.choice || []).concat(Object.keys(ch.sheet.skills || {}).filter((s) => / lore$/.test(s)))); if (!best) return null; skill = best.skill; base = best.bonus; }
+      else if (skill === 'lore' || o.choice) { const best = C.bestSkill(ch, (o.choice || []).concat(skill !== 'lore' ? [] : Object.keys(ch.sheet.skills || {}).filter((s) => / lore$/.test(s)))); if (!best) return null; skill = best.skill; base = best.bonus; }
       else base = C.skillBonus(ch, skill);
       if (base === null || base === undefined) return null;
       target = skill === 'perception' ? R.perceptionTarget() : R.skillTarget(skill);
@@ -2093,7 +2095,7 @@
     if (t.includes('open') && turn.attacks > 0) reasons.push('Open: only before your first attack.');
     if (t.includes('finisher')) { if (!states.panache) reasons.push('Finisher: you need panache.'); else unlockedBy = unlockedBy || 'You have panache.'; }
     if (t.includes('stance')) checks.push('Stance: one at a time, in an encounter.');
-    if (o.trainedOnly && o.skill && !C.isTrained(ctx.character, o.skill)) reasons.push('Needs training in ' + o.skill.charAt(0).toUpperCase() + o.skill.slice(1) + '.');
+    if (o.trainedOnly && o.skill && ![o.skill].concat(o.choice || []).some((s) => C.isTrained(ctx.character, s))) reasons.push('Needs training in ' + (o.choice || [o.skill]).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(' or ') + '.');
 
     // Hands: a weapon has to be in hand to Strike with it, with enough hands free to use it (a bow is fired with two).
     const lo = loadout(ctx.character, ctx.held || defaultLoadout(ctx.character));
@@ -2776,6 +2778,32 @@
     }
     return min >= 10 && min < 60 ? min : 0;
   }
+  const TOLD_MINUTES = { 'learn a spell': 60, 'gather information': 120 };
+  /** For an exploration activity whose time the GM says: the minutes to start from (the rules' usual ones, else 10), or 0
+   * for every other card: one with a time of its own, and downtime, which takes days. */
+  function toldTime(o, ch) {
+    const k = o ? C.key(o.name) : '';
+    if (!o || o.group !== 'exploration' || o.cost !== null || o.spell || o.item || isDowntime(o) || ACTIVITY_MINUTES[k] || activityTime(o, ch)) return 0;
+    const m = /\bspend (\d+|an?|one) (minute|hour)s?\b/i.exec(o.text || '');
+    return TOLD_MINUTES[k] || (m && !OTHER_TIMES[k] ? (Number(m[1]) || 1) * (/hour/i.test(m[2]) ? 60 : 1) : 10);
+  }
+  const TOLD_MOST = 1440;
+  /** The minutes a card moves the clock by. told: what the GM said, for one with a toldTime; under 10 the clock stays. */
+  function minutesOf(o, ch, told) {
+    const usual = toldTime(o, ch);
+    if (!usual) return activityTime(o, ch);
+    const min = Number.isFinite(told) ? Math.min(TOLD_MOST, Math.max(0, Math.round(told))) : usual;
+    return min >= 10 ? min : 0;
+  }
+  const isDowntime = (o) => (o.traits || []).includes('downtime') && !o.traits.includes('exploration');
+  /** The activities of the strip under This exploration, as cards: the ones pinned to the favorites, then every one that
+   * takes 10 minutes and needs no skill or one you are trained in. */
+  function activityChips(cards, ch, ids) {
+    const at = new Map((ids || []).map((id, i) => [id, i]));
+    const pinned = (cards || []).filter((c) => at.has(c.o.id) && isActivity(c.o, ch)).sort((a, b) => at.get(a.o.id) - at.get(b.o.id));
+    const trained = (o) => !o.skill || [o.skill].concat(skillChoices(o, ch)).some((s) => trainedIn(ch, s));
+    return pinned.concat((cards || []).filter((c) => !at.has(c.o.id) && !c.o.spell && !c.o.item && isActivity(c.o, ch) && minutesOf(c.o, ch) === 10 && trained(c.o)));
+  }
   /** Where the open time starts in the clock's list. */
   function openFrom(log) { let i = log.length; while (i && !log[i - 1].what) i--; return i; }
   const minutesIn = (list) => list.reduce((n, x) => n + x.min, 0);
@@ -2808,16 +2836,16 @@
 
   /** Whether a card is an activity, which the This exploration bar plans: an exploration one, or one that takes minutes. */
   function isActivity(o, ch) { return !!o && (o.group === 'exploration' || activityTime(o, ch) > 0); }
-  const OTHER_TIMES = { 'learn a spell': '1 hour for each rank of the spell', 'gather information': 'usually 2 hours', coerce: 'at least 1 minute', 'make an impression': 'at least 1 minute', 'treat disease': 'at least 8 hours' };
+  const OTHER_TIMES = { 'learn a spell': '1 hour for each rank of the spell', 'gather information': 'usually 2 hours', coerce: 'at least 1 minute', 'make an impression': 'at least 1 minute', 'treat disease': 'at least 8 hours', 'decipher writing': 'usually 1 minute a page, an hour for a cipher', 'sense direction': 'usually a minute or so' };
   /** What an activity that doesn't move the clock says of its time. */
   function timeNote(o, ch) {
     const k = C.key(o.name), t = (o.spell && o.spell.time) || (o.item && o.item.time);
     if (activityTime(o, ch)) return '';
-    return FASTER[k] && has1(ch, FASTER[k]) ? 'under 10 minutes' : t ? 'takes ' + t : OTHER_TIMES[k] || 'the GM says how long';
+    return FASTER[k] && has1(ch, FASTER[k]) ? 'under 10 minutes' : t ? 'takes ' + t : OTHER_TIMES[k] || (isDowntime(o) ? 'downtime' : 'the GM says how long');
   }
   /**
    * The This exploration plan played out: each step not done yet as things will stand by then. plan: [{ key, id, share, patients,
-   * done }]. opts: { castRank, skillPick, keepSlots, keepItems, durations, uses, name (a patient's key to its name) }.
+   * min (what the GM said it takes), done }]. opts: { castRank, skillPick, keepSlots, keepItems, durations, uses, name (a patient's key to its name) }.
    * Returns { steps: [{ entry, o, view, min, add (what the clock moves by), shared, shareWith (what it could share its time
    * with), open (minutes of open time it fills), note, ends: [long effects it would end], waits: treatedNow then }], add, start, end }.
    */
@@ -2827,7 +2855,7 @@
     const steps = (plan || []).map((entry) => {
       const o = byId.get(entry.id) || null;
       if (!o || entry.done) return { entry, o, view: null };
-      const view = assess(o, contextOf(sim, ch, o2.castRank, o2.skillPick)), min = activityTime(o, ch), can = min ? shareable(sim) : null;
+      const view = assess(o, contextOf(sim, ch, o2.castRank, o2.skillPick)), min = minutesOf(o, ch, entry.min), can = min ? shareable(sim) : null;
       const fit = min ? fitTime(sim, min, entry.share) : { add: 0, start: clockOf(sim).at, shared: null };
       const step = { entry, o, view, min, add: fit.add, shared: fit.shared, shareWith: can && can.what, open: fit.shared ? 0 : min - fit.add, note: timeNote(o, ch), ends: o2.durations ? timeEnds(sim, fit.add).long : [], waits: treatedNow(sim) };
       if (fit.shared) step.open = 0;
@@ -2941,12 +2969,12 @@
 
   const TEN_MINUTES = /\b(?:(?:[1-9]\d+) minutes?|hours?|days?|weeks?|months?|years?|daily|unlimited)\b/i;
   const TURN_ONLY = new Set(['delay', 'ready', 'prepare to aid', 'interact', 'release']);      // about turns, or free outside them
-  /** Where a card goes on the Exploration page: 'heal', 'exploration', 'skill', 'spell' (minutes to cast, or lasting 10
+  /** Where a card goes on the Exploration page: 'heal', 'exploration', 'downtime', 'skill', 'spell' (minutes to cast, or lasting 10
    * minutes or more), 'item', 'utility', or null: a fight's (All and a search still have it). */
   function exploreSection(o, ch) {
     if (!o || o.strike || o.pet || o.cost === 'reaction' || o.group === 'reaction' || o.group === 'passive') return null;
     if (healingCheck(o, ch, NaN) || vitalKind(o) === 'heal' || healSpell(o, ch) || abilityHeal(o) || (o.item && o.traits.includes('healing'))) return 'heal';
-    if (o.group === 'exploration') return 'exploration';
+    if (o.group === 'exploration') return isDowntime(o) ? 'downtime' : 'exploration';
     if (o.spell) return TEN_MINUTES.test(o.spell.duration || '') || /minute|hour|day/i.test(o.spell.time || '') ? 'spell' : null;
     if (o.item) return o.item.ammo ? null : 'item';
     if (o.traits.includes('attack') || TURN_ONLY.has(C.key(o.name))) return null;
@@ -3157,7 +3185,7 @@
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, clearClock,
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,
-    isActivity, timeNote, planExplore, togetherBy, toggleOngoing, scoutBonus, initiativeBonuses, initiative,
+    isActivity, toldTime, minutesOf, isDowntime, activityChips, timeNote, planExplore, togetherBy, toggleOngoing, scoutBonus, initiativeBonuses, initiative,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,
     freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,

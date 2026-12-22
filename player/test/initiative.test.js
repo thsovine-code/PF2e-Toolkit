@@ -17,8 +17,8 @@ test('plan: what each activity takes, what it shares and fills, and what it woul
   const heroism = EF.make({ label: 'Heroism', lasts: '10m', mods: [{ type: 'status', value: 1, targets: ['attack'] }] }, { inTurn: true }).effect;
   const tr = fresh({ effects: [heroism] }), before = JSON.stringify(tr);
   const p = O.planExplore(tr, ch(), steps('Treat Wounds', { n: 'Repair', share: true }, 'Identify Alchemy', 'Coerce'), on);
-  assert.deepEqual(p.steps.map((s) => [s.min, s.add, s.shared]), [[10, 10, null], [10, 0, 'Treat Wounds'], [10, 10, null], [0, 0, null]]);
-  assert.deepEqual([p.add, p.start, O.clockOf(p.end).total], [20, 0, 20]);
+  assert.deepEqual(p.steps.map((s) => [s.min, s.add, s.shared]), [[10, 10, null], [10, 0, 'Treat Wounds'], [10, 10, null], [10, 10, null]]);
+  assert.deepEqual([p.add, p.start, O.clockOf(p.end).total], [30, 0, 30]);
   assert.deepEqual(p.steps.map((s) => s.ends), [['Heroism'], [], [], []]);
   assert.match(p.steps[3].note, /at least 1 minute/);
   assert.equal(JSON.stringify(tr), before);
@@ -110,4 +110,43 @@ test('a live fight after initiative was rolled by hand keeps the number', () => 
   const live = O.modeStep(rolled, { live: true, auto: true, carry: true, character: ch() });
   assert.deepEqual([live.init.total, live.round, live.turn.ended], [21, 0, true]);
   assert.equal(O.endEncounter(live, ch()).init.total, undefined);
+});
+
+test('the GM says how long: 10 minutes unless the rules say, or what is typed', () => {
+  const t = (n) => O.toldTime(opt(ch(), n), ch()), m = (n, told) => O.minutesOf(opt(ch(), n), ch(), told);
+  assert.deepEqual(['Coerce', 'Make an Impression', 'Decipher Writing', 'Gather Information', 'Learn a Spell'].map(t), [10, 10, 10, 120, 60]);
+  assert.deepEqual(['Treat Wounds', 'Refocus', 'Impersonate', 'Craft', 'Earn Income', 'Treat Disease', 'Trip'].map(t), [0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(O.toldTime(opt(ch(), 'Repair'), having('Quick Repair')), 0);
+  const feat = (text) => O.toldTime({ name: 'X', cost: null, group: 'exploration', traits: ['exploration'], text }, ch());
+  assert.deepEqual([feat('You spend 1 minute briefing up to four allies.'), feat('You spend 1 hour building a campfire.'), feat('You spend 10 minutes meditating.'), feat('You look around.')], [1, 60, 0, 10]);
+  assert.deepEqual([m('Coerce'), m('Coerce', 30), m('Coerce', 5), m('Coerce', 0), m('Coerce', 9999), m('Treat Wounds', 50), m('Craft', 30)], [10, 30, 0, 0, 1440, 10, 0]);
+  const p = O.planExplore(fresh(), ch(), steps({ n: 'Coerce', min: 40 }, { n: 'Coerce', min: 1 }, 'Gather Information', 'Craft'), on);
+  assert.deepEqual(p.steps.map((s) => s.add), [40, 0, 120, 0]);
+});
+
+test('the strip: 10-minute activities you are trained in, after the pinned ones', () => {
+  const c = ch(), cards = c.options.map((o) => ({ o })), names = (ids, who) => O.activityChips(cards, who || c, ids).map((x) => x.o.name);
+  const all = names();
+  for (const n of ['Treat Wounds', 'Refocus', 'Repair', 'Coerce']) assert.ok(all.includes(n), n);
+  for (const n of ['Gather Information', 'Learn a Spell', 'Craft', 'Trip']) assert.ok(!all.includes(n), n);
+  assert.ok(!names([], Object.assign({}, c, { skillRanks: Object.assign({}, c.skillRanks, { crafting: 'U' }), sheet: Object.assign({}, c.sheet, { skills: Object.assign({}, c.sheet.skills, { crafting: undefined }) }) })).includes('Repair'));
+  assert.deepEqual(names([id('Gather Information'), id('Repair'), id('Trip')]).slice(0, 2), ['Gather Information', 'Repair']);
+  assert.equal(names([id('Repair')]).filter((n) => n === 'Repair').length, 1);
+});
+
+test('downtime has a section of its own', () => {
+  const at = (n) => O.exploreSection(opt(ch(), n), ch());
+  assert.deepEqual(['Craft', 'Earn Income', 'Subsist', 'Repair', 'Track'].map(at), ['downtime', 'downtime', 'downtime', 'exploration', 'exploration']);
+});
+
+test('Identify Magic, Learn a Spell and Decipher Writing go by any of their skills you are trained in', () => {
+  const c = ch(), view = (n, pick) => O.assess(opt(c, n), O.contextOf(fresh(), c, {}, pick));      // a bard: Occultism and Society, no Arcana
+  assert.deepEqual(O.skillChoices(opt(c, 'Identify Magic'), c), ['occultism']);
+  assert.ok(!view('Identify Magic').reasons.some((r) => /training/.test(r)));
+  assert.equal(view('Identify Magic').roll.skill, 'occultism');
+  assert.deepEqual(O.skillChoices(opt(c, 'Decipher Writing'), c).slice().sort(), ['occultism', 'society']);
+  assert.equal(view('Decipher Writing', { [id('Decipher Writing')]: 'occultism' }).roll.skill, 'occultism');
+  const none = Object.assign({}, c, { skillRanks: Object.assign({}, c.skillRanks, { occultism: 'U' }), sheet: Object.assign({}, c.sheet, { skills: Object.assign({}, c.sheet.skills, { occultism: undefined }) }) });
+  assert.match(O.assess(opt(none, 'Identify Magic'), O.contextOf(fresh(), none)).reasons.join(), /Arcana or Nature or Occultism or Religion/);
+  assert.ok(O.activityChips(c.options.map((o) => ({ o })), c).some((x) => x.o.name === 'Identify Magic'));
 });
