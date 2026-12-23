@@ -750,7 +750,7 @@
       let rec = findIn(features, name) || findIn(actions, name) || findIn(feats, name);
       if (!rec) return false;
       // a feature with no more than the words around its action, which has the same name: the action has the rules (Unleash Psyche)
-      if (key(name) === 'unleash psyche') rec = findIn(actions, name) || rec;
+      if (['unleash psyche', 'overdrive', 'explode'].includes(key(name))) rec = findIn(actions, name) || rec;
       // a psychic's subconscious mind names its psyche action on a line of its own
       const mind = /(?:^|\n)Psyche Action ([^\n]+)/.exec(rec.text || ''), does = mind && findIn(actions, mind[1].trim());
       if (does) add(option('action:' + slug(does.name), does, { source: 'From ' + rec.name }));
@@ -867,12 +867,23 @@
       const t = !o.spell && !o.strike && ikonAction(o);
       if (t && !options.some((x) => x.id === t.card.id)) { o.text = t.immanence; options.push(t.card); }
     }
+    // An eidolon's abilities are actions of their own too, from the level they come at.
+    for (const o of passives) if (isEidolon(o)) { const cut = eidolonActions(o, conv.level); o.text = cut.text; for (const c of cut.cards) if (!options.some((x) => x.id === c.id)) options.push(c); }
+    // A commander's tactics: every one, for the player to say which are prepared (options.js, folio). The ones the file names count as such.
+    if (key(build.class) === 'commander') {
+      for (const o of options) if (o.traits.includes('tactic')) { o.tactic = true; o.told = true; }
+      for (const rec of actions.values()) if ((rec.traits || []).some((t) => key(t) === 'tactic')) { const o = option('action:' + slug(rec.name), rec, { source: 'Tactic' }); o.tactic = true; add(o); }
+    }
+    if (key(build.class) === 'alchemist') { const v = vialStrike(findIn(gear, 'Versatile Vial'), build, sheet, conv.level, passives); if (v) options.push(v); }
     // Numbers that grow with level are formulas in the lists ("(ceil(@actor.level/2))d8"): on a card they are this
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
     for (const o of options.concat(passives)) if (!o.spell && !o.strike && !o.item) Object.assign(o, abilityFor(o, L, Object.assign(abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), { guns: gunDice(options) })));
     for (const o of options.concat(passives)) if (o.spell && !o.strike) Object.assign(o, spellByHand(o, L, abilityVars(sheet, conv.level, skillRanksOf(build, sheet))));
     for (const o of options.concat(passives)) { const v = o.variants; Object.assign(o, handFor(o.name, L.raw), v ? { variants: v } : null); }
+    // a result's line can have a number in it that grows: {floor(@level/6)}d4
+    const now = abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), told = (r) => (r && /\{/.test(JSON.stringify(r)) ? Object.fromEntries(Object.entries(r).map(([k, t]) => [k, t.replace(/\{([^}]+)\}/g, (x, f) => plainFormula(f, now) || '0')])) : r);
+    for (const o of options.concat(passives)) if (o.results) o.results = told(o.results);
     // A psychic's conscious mind amps its psi cantrips: each such card has the amped version to pick.
     for (const p of passives) for (const [n, list] of Object.entries(p.amps || {})) for (const o of options) {
       if (o.spell && o.spell.cantrip && !o.strike && key(o.name) === key(n)) o.variants = (o.variants || [{ label: 'Not amped' }]).concat([].concat(list).map((a) => Object.assign({ label: 'Amped' }, a, { amp: true })));
@@ -936,7 +947,8 @@
   /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap, put... }. */
   function handFor(name, raw) {
     const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
-    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'perRank', 'penalties', 'note', 'later', 'leaves', 'mentions', 'misses', 'amps', 'attackBy', 'costs', 'ikon', 'weaponDamage']) if (e[k]) out[k] = e[k];
+    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'perRank', 'penalties', 'note', 'later', 'leaves', 'mentions', 'misses', 'amps', 'attackBy', 'costs', 'maps', 'ikon', 'weaponDamage']) if (e[k]) out[k] = e[k];
+    if (e.skill === false) out.skill = null;      // its text names a skill it asks no check of
     return out;
   }
   /** What an entry by hand says of a spell: its damage and save where the spell list has none (cast), and its versions. The rank stays in the formulas (options.js spellEntries). */
@@ -998,6 +1010,39 @@
     card.group = groupFor(card);
     card.skill = skillIn(card.text);
     return { card, immanence: o.text.slice(0, m.index).trim() };
+  }
+  /* An eidolon's own actions stand in its text as "Initial (1st)—Dragon Breath ◆◆ (eidolon) ...". */
+  const isEidolon = (o) => !!o && /^feature:/.test(o.id) && /\beidolon$/i.test(o.name) && /(?:^|\n)\s*Initial \(1st\)/.test(o.text || '');
+  /** Those actions as cards, the ones the summoner's level gives: { cards, text (the eidolon's, without them) }. */
+  function eidolonActions(o, level) {
+    const re = /(?:^|\n)\s*(Initial|Symbiosis|Transcendence) \((\d+)(?:st|nd|rd|th)\)\s*[—–-]\s*/g, text = o.text || '', heads = [], cards = [];
+    for (let m; (m = re.exec(text));) heads.push({ at: m.index, from: re.lastIndex, level: Number(m[2]) });
+    let kept = heads.length ? text.slice(0, heads[0].at) : text;
+    heads.forEach((h, i) => {
+      const end = i + 1 < heads.length ? heads[i + 1].at : text.length, body = text.slice(h.from, end), m = /^([^◆(\n]+?)\s*(?:(◆+)|\((reaction|free action)\))\s*(?:\(([^)]*)\))?\s*/.exec(body);
+      if (!m || h.level > level) { kept += text.slice(h.at, end); return; }
+      const parts = splitText(body.slice(m[0].length).trim().replace(/\n(?=(?:Effect|Requirements|Trigger|Frequency) )/g, '\n\n'));
+      // (Drain Life is a spell of the same name as well)
+      const name = m[1].trim() + (key(m[1]) === 'drain life' ? ' (eidolon)' : '');
+      const card = { id: 'eidolon:' + slug(name), name, cost: m[2] ? m[2].length : m[3] === 'reaction' ? 'reaction' : 'free', traits: [...new Set((m[4] || '').split(',').map(key).filter(Boolean).concat('eidolon', 'summoner'))], trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text, level: h.level, source: 'From ' + o.name, group: null, skill: null, trainedOnly: false };
+      card.group = groupFor(card);
+      cards.push(card);
+    });
+    return { cards, text: kept.trim() };
+  }
+  /** An alchemist's versatile vial thrown as a bomb: dice, splash and item bonus by level (Foundry's list), and what the research field changes. */
+  function vialStrike(rec, build, sheet, level, passives) {
+    if (!rec) return null;
+    const n = 1 + [4, 12, 18].filter((l) => level >= l).length, mods = sheet.abilityMods || {}, has = (x) => passives.some((p) => key(p.name) === x);
+    // the file's rank; a PDF has none, and the class's own steps tell it
+    const rank = Number((build.proficiencies || {})[rec.category]) || (has('alchemical weapon mastery') ? 6 : has('alchemical weapon expertise') ? 4 : 2);
+    const type = has('toxicologist') ? 'poison' : rec.damage.type, spec = rank >= 4 ? (rank / 2) * (has('greater weapon specialization') ? 2 : has('weapon specialization') ? 1 : 0) : 0;
+    const splash = has('bomber') && level >= 5 ? Math.max(n, Number(mods.int) || 0) : n;
+    const o = bombStrike({ key: 'vial', name: rec.name }, Object.assign({}, rec, { damage: { formula: n + 'd6', type }, splash, attackBonus: n - 1 }), { [rec.category]: rank }, sheet, level, false);
+    o.strike.damage = U.bombDamage(Object.assign({}, rec, { damage: { formula: n + 'd6', type }, splash }), spec);
+    Object.assign(o.strike, { bomb: false, vial: true, hands: { hold: 0, strike: 1, twoHand: null } });
+    if (type !== rec.damage.type) o.traits = o.traits.map((t) => (t === rec.damage.type ? type : t));
+    return Object.assign(o, { id: 'strike:vial', text: rec.text || '', note: has('bomber') ? 'It can deal cold, electricity or fire damage instead.' + (level >= 5 ? ' Splash: your Intelligence modifier if that is more.' : '') : '' });
   }
   /** The Strikes an ikon's usage fits (abilities.json ikon: one or more { melee | ranged, groups, types, names, traits, unarmed }), or null for one that is no weapon. */
   function ikonStrikes(o, options) {
@@ -1074,7 +1119,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 34;
+  const BUILD = 35;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -1308,5 +1353,5 @@
     return best;
   }
 
-  return { BUILD, isIkon, ikonAction, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, isIkon, ikonAction, isEidolon, eidolonActions, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

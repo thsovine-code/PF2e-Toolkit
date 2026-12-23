@@ -85,7 +85,7 @@ test('every entry gives a plain roll at levels 1 to 20, and names a real save', 
   }
   assert.ok(n > 100);
   // the ones by hand name abilities the lists have
-  const known = new Set(['feats', 'actions', 'features'].flatMap((f) => require('../../shared/data/reference/' + f + '.json')).concat(getLibs().spells, getLibs().gear).map((r) => r.name).concat('Thrall Strike'));
+  const known = new Set(['feats', 'actions', 'features'].flatMap((f) => require('../../shared/data/reference/' + f + '.json')).concat(getLibs().spells, getLibs().gear).map((r) => r.name).concat('Thrall Strike', 'Drain Life (eidolon)'));
   for (const name of Object.keys(getLibs().abilities)) if (name !== '_about') assert.ok(known.has(name), name);
 });
 

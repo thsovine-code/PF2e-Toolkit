@@ -401,6 +401,11 @@
         <button class="mini" :disabled="!thrallCount" @click="adjustThralls(-1)" aria-label="One thrall fewer" title="One thrall destroyed or gone">&minus;</button>
         <button class="mini" @click="adjustThralls(1)" aria-label="One thrall more" title="One thrall more">+</button>
       </div>
+      <div class="map thralls" v-if="vials" :class="{ hot: vials.left > 0 }" title="Your versatile vials. Quick Alchemy and throwing one take them off; 10 minutes of exploration bring 2 back.">
+        <span>{{ vials.left }} of {{ vials.max }} vials</span>
+        <button class="mini" :disabled="!vials.left" @click="adjustVials(-1)" aria-label="One versatile vial fewer">&minus;</button>
+        <button class="mini" :disabled="vials.left >= vials.max" @click="adjustVials(1)" aria-label="One versatile vial more">+</button>
+      </div>
       </template>
       <label class="dc target-pick" v-if="targets.length" title="Rolls are made against this target's AC or DC, unless a DC is typed">Target
         <select :value="tracker.targetId || ''" @change="pickTarget($event.target.value)">
@@ -1369,12 +1374,17 @@
           <button class="btn small ghost" v-if="spellPanels.some(en => en.pools.some(p => p.kind === 'focus'))" @click="refocus()" title="10 minutes: a Focus Point back, or more with a feat that says so">Refocus</button>
         </section>
       </teleport>
-      <teleport defer :to="barOn ? '#foot-states' : '#side-states'" v-if="(barOn || sideOn) && states.length">
+      <teleport defer :to="barOn ? '#foot-states' : '#side-states'" v-if="(barOn || sideOn) && (states.length || tactics.mine.length || tactics.rest.length)">
         <section class="panel states-panel">
-          <h4>States</h4>
+          <h4 v-if="states.length">States</h4>
           <button v-for="s in states" :key="s.key" class="state" :class="{ on: !!tracker.states[s.key] !== !!s.off }" :aria-pressed="!!tracker.states[s.key] !== !!s.off" :title="s.tip" @click="toggleState(s.key)">
             <span class="dot"></span>{{ s.label }}
           </button>
+          <template v-if="tactics.mine.length || tactics.rest.length">
+            <h4>Tactics prepared</h4>
+            <button v-for="o in tactics.mine" :key="o.id" class="state on" :disabled="o.told" :title="o.told ? 'Named in your file' : 'Take it off'" @click="toggleFolio(o.id)"><span class="dot"></span>{{ o.name }}</button>
+            <select class="act-pick" @change="toggleFolio($event.target.value); $event.target.value = ''" aria-label="Prepare a tactic"><option value="">Prepare a tactic...</option><option v-for="o in tactics.rest" :key="o.id" :value="o.id">{{ o.name }}</option></select>
+          </template>
         </section>
       </teleport>
     </div>
@@ -1784,9 +1794,9 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/gear.js?v=a20a303e"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
-<script src="src/character.js?v=12af9814"></script>
+<script src="src/character.js?v=2f132512"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=a0007e8c"></script>
+<script src="src/options.js?v=50569866"></script>
 <script src="src/abilities.js?v=87c02add"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1796,6 +1806,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=70e6c0b9"></script>
+<script src="src/app.js?v=68e5a91a"></script>
 </body>
 </html>

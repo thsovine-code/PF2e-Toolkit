@@ -156,7 +156,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoStance: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoStratagem: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoStance: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -257,7 +257,7 @@
       { key: 'autoInitSend', label: 'Send my initiative to the GM', hint: 'To the GM Aid, as you roll it. Off: a button in the rolls.' },
       { key: 'autoTreated', label: 'Remember who was treated', hint: 'And when they can be again: Treat Wounds and Battle Medicine. Off: a button in the rolls.' },
       { key: 'autoGear', label: 'My gear changes my numbers', hint: 'Attacks, damage, AC, saves, skills and Speed follow what you wear, wield and invest here. Off: the Gear tab only says what would change.' },
-      { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
+      { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb, a versatile vial or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
       { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
       { key: 'autoItemDraw', label: 'Draw an item when I use it', hint: 'One button draws it and uses it, for the actions of both. Off: draw it first, then use it.' },
       { key: 'autoSlots', label: 'Spend spell slots, Focus Points, staff charges and wands as I cast', hint: 'Off: click them in the Spells panel.' },
@@ -265,6 +265,7 @@
       { key: 'autoHealApply', label: 'Give the healing rolled', hint: 'To the ally picked in Allies or on the card, else to you when it is an item of yours or can only heal you. Off: buttons for you and your allies.' },
       { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
       { key: 'autoStance', label: 'Keep track of my stance, kinetic aura, divine spark or unleashed psyche', hint: 'Channel Elements starts your aura and an overflow impulse ends it. Shift Immanence and transcendences move your spark. Using a stance puts you in it, with its bonuses and attacks, and ends the one before. Unleash Psyche is on for 2 rounds. Off: switch them on and off in States.' },
+      { key: 'autoStratagem', label: 'Use my stratagem\'s d20 for the next Strike', hint: 'Devise a Stratagem rolls it and keeps it; the next Strike it fits uses it, with Intelligence when that is better and Strategic Strike on. Off: roll it yourself.' },
       { key: 'autoResults', label: 'Put a skill action\'s result on', hint: 'Prone from a Trip, frightened from Demoralize, on your target or on you, once the result is known. Off: a button.' },
       { key: 'autoLife', label: 'Dying and wounded follow my Hit Points', hint: 'Going down, being hit while down, and getting up again. The GM Aid keeps them itself while you are linked to it.' },
       { key: 'autoNextPlan', label: 'End turn clears This turn', hint: 'And shows your next turn, with every action back, to plan while the others act. Off: the steps stay on the bar until your next turn starts.', needs: 'planTurn' },
@@ -875,7 +876,7 @@
       /** What each spell draws on (slots, Focus Points, copies), worked out once for all the cards. */
       /** What the character's other feats say about each card: { optionId: [reminders] }. */
       // (worked out without the pets' cards: your feats are about your own actions, not your companion's Stride)
-      reminders() { return this.character ? C.reminders(Object.assign({}, this.character, { options: this.character.options.filter((o) => o.group !== 'companion') })) : {}; },
+      reminders() { return this.character ? C.reminders(Object.assign({}, this.character, { options: this.character.options.filter((o) => o.group !== 'companion' && O.inFolio(o, this.tracker)) })) : {}; },
       /** The marks on the cards whose text does something the app doesn't, by card id. */
       cardGaps() {
         const out = {}, ch = this.character;
@@ -895,7 +896,7 @@
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }))
           .concat(this.staffNow && this.staffNow.pool ? [{ name: this.staffNow.list.find((x) => x.prepared).name, pools: [Object.assign({ use: this.staffNow.pool }, this.staffNow.pool)] }] : []);
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, picks: this.activityPick, countAmmo: !this.prefs.waveAmmo } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), stratagem: this.tracker.stratagem, vialsUsed: this.tracker.vialsUsed, folio: this.tracker.folio, dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, picks: this.activityPick, countAmmo: !this.prefs.waveAmmo } : null; },
       ctx() { return this.planPending || this.nextUp ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo, picks: this.activityPick }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -929,7 +930,7 @@
       counts() {
         const out = {};
         for (const g of GROUPS) out[g.key] = { all: 0, open: 0 };
-        for (const c of this.cards) { const k = sectionOf(c.o.group), n = out[k] || (out[k] = { all: 0, open: 0 }); n.all++; if (this.lookOf(c) !== 'blocked') n.open++; }
+        for (const c of this.cards) if (O.inFolio(c.o, this.tracker)) { const k = sectionOf(c.o.group), n = out[k] || (out[k] = { all: 0, open: 0 }); n.all++; if (this.lookOf(c) !== 'blocked') n.open++; }
         if (out.reaction && !this.exploring) { out.reaction.all += this.moments.length; out.reaction.open += this.moments.length; }
         if (this.character) out.passive = { all: this.character.passives.length, open: this.character.passives.length };
         return out;
@@ -997,7 +998,7 @@
       sections() {
         const q = this.search.trim().toLowerCase();
         const kind = this.kindFilter;
-        const match = (o) => (kind === 'all' || O.kindOf(o) === kind)
+        const match = (o) => (kind === 'all' || O.kindOf(o) === kind) && (!!q || O.inFolio(o, this.tracker))
           && (!q || o.name.toLowerCase().includes(q) || o.traits.some((t) => t.includes(q)) || (o.source || '').toLowerCase().includes(q));
         const dimLast = (list) => list.filter((c) => !this.dimmed.has(c.o.id)).concat(list.filter((c) => this.dimmed.has(c.o.id)));
         // Hide niche actions (Settings, Cards): off the cards unless searched for or pinned to the favorites
@@ -1118,7 +1119,13 @@
         if (this.tracker.readied) out.readied = O.offTurnStrikes(this.character, this.ctxNow, this.tracker.readied).filter((s) => s.roll);
         return out;
       },
-      states() { return this.character ? O.statesFor(this.character) : []; },
+      states() { return this.character ? O.statesFor(this.character, this.tracker) : []; },
+      /** A commander's tactics, for the panel: the ones prepared, and the rest to pick from. */
+      tactics() {
+        const all = this.character ? this.character.options.filter((o) => o.tactic) : [], by = (a, b) => a.name.localeCompare(b.name);
+        return { mine: all.filter((o) => O.inFolio(o, this.tracker)).sort(by), rest: all.filter((o) => !O.inFolio(o, this.tracker)).sort(by) };
+      },
+      vials() { const max = O.vialMax(this.character); return max ? { max, left: O.vialsLeft(this.character, this.tracker) } : null; },
       conditionMods() { return this.tracker ? this.tracker.conditions : []; },
       /** AC, saves and Perception with conditions, effects and the raised shield. */
       defenses() {
@@ -2275,12 +2282,23 @@
         if (av && av.strikes.length) {
           const n = av.strikes.length;
           const checks = av.strikes.map((s) => ({ label: o.name + ': ' + s.weapon.name + (n > 1 ? ' ' + (s.i + 1) : ''), bonus: s.bonus, twice: av.activity.rollTwice }));
-          this.withD20s(checks, (pre) => this.useActivity(card, av, actions, opts, pre), { ok: o.cost === 'reaction', hl: true });
+          this.strikeD20s(av.strikes[0].weapon, checks, (pre) => this.useActivity(card, av, actions, opts, pre), { ok: o.cost === 'reaction', hl: true });
           return;
         }
         const view = card.view.roll, fixed = opts && opts.fixed;
+        // Devise a Stratagem: its d20 is rolled now, and kept for the Strike.
+        if (O.isDevise(o) && this.prefs.autoStratagem) {
+          this.withD20s([{ label: o.name, bonus: 0 }], (pre) => {
+            const n = (pre && pre[0] && pre[0].dice[0]) || Dice.d20();
+            this.useNow(card, view, actions, opts, null);
+            const t = this.target;
+            this.writeTracker(O.setStratagem(this.tracker, n, t && !t.dead ? t.id : ''));
+            if (this.log[0]) this.log[0].sub += ' · d20 ' + n + ', for your next Strike' + (t && !t.dead ? ' against ' + t.name : '');
+          }, { hl: false });
+          return;
+        }
         const times = (view && O.isSpellAttack(o) && (O.pickedCard(o, this.activityPick[o.id], actions).times)) || 1;      // an attack against each of up to three targets (Magnetic Pinions)
-        this.withD20s(view && !fixed ? Array.from({ length: times }, () => ({ label: this.checkLabel(o, view), bonus: view.bonus })) : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0], times, pre), { ok: o.cost === 'reaction', hl: true });
+        this.strikeD20s(o, view && !fixed ? Array.from({ length: times }, () => ({ label: this.checkLabel(o, view), bonus: view.bonus })) : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0], times, pre), { ok: o.cost === 'reaction', hl: true });
       },
       /** A card as it works when used: what comes at a later moment (a stance's, an aura's) waits for its own button. */
       nowOf(o) { return o.later ? Object.assign({}, o, { ability: null, variants: null, cast: null, sure: null, put: null, gives: null, temp: null, regain: null }) : o; },
@@ -2901,6 +2919,8 @@
       /** A spent pip clicked: the action back, and the attack with it when the last thing used was an attack. */
       giveBackAction() { const tr = O.giveBackAction(this.tracker, this.character); if (tr !== this.tracker) this.setTracker(tr); },
       /** The − and + by the attack count: put it right by hand (an attack made outside the app, or one taken back). */
+      adjustVials(n) { this.setTracker(O.adjustVials(this.tracker, this.character, n)); },
+      toggleFolio(id) { if (id) this.setTracker(O.toggleFolio(this.tracker, id)); },
       /** One thrall more or fewer, by hand: made outside the app, or destroyed by an enemy (which your features may care about). */
       adjustThralls(by) {
         this.setTracker(O.loseThralls(this.tracker, -by));
@@ -3091,7 +3111,7 @@
       /** A Strike off your turn, from the Reactions column: spends your reaction and rolls with no multiple attack penalty,
        * or with a readied Strike's. */
       rollOffTurn(s, readied) {
-        this.withD20s([{ label: s.o.name + (readied ? ' readied Strike' : ' reaction Strike'), bonus: s.roll.bonus }], (pre) => this.rollOffTurnNow(s, readied, pre && pre[0]), { ok: true, hl: true });
+        this.strikeD20s(s.o, [{ label: s.o.name + (readied ? ' readied Strike' : ' reaction Strike'), bonus: s.roll.bonus }], (pre) => this.rollOffTurnNow(s, readied, pre && pre[0]), { ok: true, hl: true });
       },
       rollOffTurnNow(s, readied, pre) {
         const o = s.o;
@@ -3102,6 +3122,7 @@
         tr = O.spendEffects(tr, O.rollTargets(o, this.ctxNow), this.character);
         tr.turn.reactionUsed = true;
         if (readied) delete tr.readied;
+        if (O.stratagemFits(o, tr)) O.dropStratagem(tr);
         const before = this.tracker, useId = Date.now() + Math.random();
         Object.assign(tr, O.spendShots(tr, this.character, [o], { keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo, useId }));
         this.setTracker(tr);
@@ -3171,6 +3192,7 @@
           this.flash(this.loadoutNow.buckler ? 'Your buckler hand is holding a weapon: free it to raise the buckler.' : 'Draw your shield first (Hands panel).');
           return;
         }
+        if (key === 'stratagem') { this.setTracker(O.dropStratagem(JSON.parse(JSON.stringify(this.tracker)))); return; }
         if (key === 'aura') { this.setTracker(O.setAura(this.tracker, this.character, !this.tracker.states.aura)); return; }
         if (/^spark:/.test(key)) { this.setTracker(O.setSpark(this.tracker, this.character, this.tracker.states[key] ? '' : key.slice(6))); return; }
         if (/^stance:/.test(key)) { this.setTracker(O.setStance(this.tracker, this.character, this.tracker.states[key] ? null : this.optionOf(key.slice(7)))); return; }
@@ -4253,6 +4275,12 @@
        * and rollCheck rolls them itself. One check at a time while Dice+ rolls, so a second click doesn't spend twice. */
       /* opts.ok: to the table off your turn too (reactions, saves, flat checks); opts.hl: the roll highlight spins for
        * them while Dice+ rolls (the log entries land them). */
+      /** The d20s of Strikes; the first is your stratagem's, when it fits. first: that Strike's card. */
+      strikeD20s(first, checks, done, opts) {
+        if (!checks.length || !O.stratagemFits(first, this.tracker)) { this.withD20s(checks, done, opts); return; }
+        const n = { dice: [this.tracker.stratagem.d20], dicePlus: false }, rest = checks.slice(1);
+        if (rest.length) this.withD20s(rest, (pre) => done([n].concat(pre || rest.map(() => null))), opts); else done([n]);
+      },
       withD20s(checks, done, opts) {
         if (!checks.length || !this.diceOn) { done(null); return; }
         if (!this.toTable(opts)) { this.keptHere(); done(null); return; }

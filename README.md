@@ -503,6 +503,14 @@ attack that belongs to a stance says which one to enter first.
 - **Spirit Striking** is a switch on your Strikes: leave it off if your file's damage has it already.
 - **Runes** you trace aren't in the app's lists, so their own effects are up to you. Trace Rune, Invoke Rune and your feats have cards.
 
+**Alchemist, Inventor, Investigator, Commander and Summoner.**
+
+- **Versatile vials**: a counter beside the multiple attack penalty, with − and +. Quick Alchemy asks whether it makes a consumable (one vial) or a quick vial (none), and the Versatile Vial card throws one with its damage, splash and item bonus for your level. A new day fills them up; the 2 that come back every 10 minutes of exploration are added by hand.
+- **Overdrive** is a Crafting check against the DC of your level, and its result switches the extra damage on. Explode has its damage and save. Whether an unstable action keeps working is your flat check: the app doesn't track it.
+- **Devise a Stratagem** rolls its d20 and keeps it (States shows it). The next Strike it fits against that creature uses it, with Intelligence when that is better and Strategic Strike on. Settings, Automation turns this off.
+- **Tactics prepared** (in the States panel): pick the tactics you prepared today; only those are among your cards, and a search finds the rest.
+- **Your eidolon's own actions** are cards from the level it gets them, with your spell DC. Its attack and damage numbers aren't in the file, so its Strikes are rolled by hand.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.

@@ -278,7 +278,7 @@
     const r = putOnTarget(tracker, t.id, p.list);
     return { tracker: r.tracker, done: (r.applied.length ? r.applied.join(', ') : 'Already') + ' on ' + t.name };
   }
-  function extraOn(tracker, id) { const s = SE.state(tracker.extras); return Object.assign({}, tracker, { extras: Object.assign({}, s, { on: s.on.filter((x) => x !== id).concat(id) }) }); }
+  function extraOn(tracker, id) { const s = SE.state(tracker.extras), od = /^overdrive/; return Object.assign({}, tracker, { extras: Object.assign({}, s, { on: s.on.filter((x) => x !== id && !(od.test(id) && od.test(x))).concat(id) }) }); }
 
   /* ---------- What a card gives you, by hand (abilities.json buff) ----------
    * One or more effects, each { label?, lasts, mods: ["+1 circumstance ac,reflex | against ranged attacks"], once?, note?, many?, allies?, on?, level?, has?, unless? }. A mod's
@@ -358,6 +358,7 @@
   function guardText(o, ch, tracker) {
     const g = o && o.guard;
     if (!g || !ch) return '';
+    if (g.perception) return 'the attack is against your Perception DC, ' + (10 + statWith(ch.sheet.perception, R.perceptionTarget(), whoOf(ch, tracker)).value);
     if (g.ally) return 'your ally\'s AC is ' + g.ally + ' higher against it';
     const s = ch.sheet, who = whoOf(ch, tracker), at = (base, t, n) => statWith(base, t, who, shieldMods(ch, tracker, t).concat({ label: o.name, type: 'circumstance', value: n })).value;
     const ac = g.ac ? 'AC ' + at(s.ac, R.acTarget(), g.ac) + ' against it' : '';
@@ -479,7 +480,7 @@
    * a higher ally in either is typed in. */
   function performDc(o, ch, tracker) {
     if (!o || !ch) return null;
-    if (o.perform === 'linger') return { dc: R.levelDc(ch.level), why: 'standard for level ' + ch.level };
+    if (o.perform === 'linger' || o.vs === 'level') return { dc: R.levelDc(ch.level), why: 'standard for level ' + ch.level };
     const will = ch.sheet && ch.sheet.saves && Number(ch.sheet.saves.will);
     return o.perform === 'fortissimo' && Number.isFinite(will) ? { dc: 10 + will, why: 'your Will DC' } : null;
   }
@@ -612,6 +613,43 @@
     if (!o.traits.includes('fire') && !(o.variant && o.variant.element === 'fire')) return list;
     return list.map((d) => (d.type === 'fire' && !d.persistent ? Object.assign({}, d, { formula: d.formula.replace(/d(?:4|6|8|10|12)\b/g, (x) => BIGGER[x]) }) : d));
   }
+
+  /* ---------- Devise a Stratagem ----------
+   * tracker.stratagem = { d20, target? }: the d20 rolled, for the next Strike against that creature. states.stratagem shows it. */
+  const isDevise = (o) => !!o && C.key(o.name) === 'devise a stratagem' && !o.happens;
+  const setStratagem = (tracker, d20, target) => Object.assign({}, tracker, { stratagem: Object.assign({ d20 }, target ? { target } : null), states: Object.assign({}, tracker.states, { stratagem: true }) });
+  function dropStratagem(tr) { delete tr.stratagem; if (tr.states && tr.states.stratagem) tr.states = Object.assign({}, tr.states, { stratagem: false }); return tr; }
+  /** Whether a Strike uses it: a ranged weapon, or one with the agile or finesse trait. at: the tracker, or a card's context. */
+  function stratagemFits(o, at) {
+    const s = at && at.stratagem;
+    if (!s || !o || !o.strike || o.strike.pet || o.strike.thrall || (s.target && at.targetId && s.target !== at.targetId)) return false;
+    return o.traits.some((t) => t === 'agile' || t === 'finesse') || (o.strike.attackType === 'ranged' && !o.traits.some((t) => /^thrown/.test(t)));
+  }
+  /** What Intelligence adds over the ability the Strike goes by. */
+  function stratagemGain(o, ctx) {
+    if (!stratagemFits(o, ctx)) return 0;
+    const m = Object.assign({ str: 0, dex: 0, int: 0 }, (ctx.character.sheet || {}).abilityMods), used = o.strike.attackType === 'ranged' ? m.dex : o.traits.includes('finesse') ? Math.max(m.str, m.dex) : m.str;
+    return Math.max(0, m.int - used);
+  }
+
+  /* ---------- Versatile vials ----------
+   * An alchemist has 2 + Intelligence of them a day: tracker.vialsUsed counts the ones gone. turn.quickVials: the quick ones Quick Alchemy made, until the turn ends. */
+  const vialMax = (ch) => ((ch && ch.options) || []).some((o) => o.strike && o.strike.vial) ? Math.max(0, 2 + (Number((ch.sheet.abilityMods || {}).int) || 0)) : 0;
+  const vialsLeft = (ch, tracker) => Math.max(0, vialMax(ch) - (Number(tracker && tracker.vialsUsed) || 0));
+  /** n vials more (or fewer) by hand: a new tracker. */
+  const adjustVials = (tracker, ch, n) => Object.assign({}, tracker, { vialsUsed: Math.max(0, Math.min(vialMax(ch), (Number(tracker.vialsUsed) || 0) - n)) });
+  function useVial(tr, o, ch, pick, keep) {
+    if (!vialMax(ch)) return tr;
+    const v = C.key(o.name) === 'quick alchemy' ? variantOf(o, pick) : null;
+    if (v && !v.vial) { tr.turn.quickVials = (tr.turn.quickVials || 0) + 1; return tr; }
+    if (o.strike && o.strike.vial && tr.turn.quickVials > 0) { tr.turn.quickVials--; return tr; }
+    return (v || (o.strike && o.strike.vial)) && !keep ? adjustVials(tr, ch, -1) : tr;
+  }
+
+  /* ---------- A commander's tactics ----------
+   * tracker.folio: the ids of the tactics prepared. The ones the file names are always in. */
+  const inFolio = (o, tracker) => !o.tactic || !!o.told || ((tracker && tracker.folio) || []).includes(o.id);
+  const toggleFolio = (tracker, id) => { const f = tracker.folio || []; return Object.assign({}, tracker, { folio: f.includes(id) ? f.filter((x) => x !== id) : f.concat(id) }); };
 
   /* ---------- The divine spark ----------
    * states['spark:' + an ikon's id] is where the spark is: one ikon at a time. Its immanence (buff, and extras with state 'spark') goes with it. tracker.ikonWeapons:
@@ -1102,16 +1140,16 @@
     if (!info) return null;
     const rank = C.skillRank(ch, 'medicine');
     const top = rank ? RANK_ORDER.indexOf(rank) : RANK_ORDER.length - 1;
-    const medic = has1(ch, 'medic dedication');
+    const medic = has1(ch, 'medic dedication'), forensic = !info.wounded && has1(ch, 'forensic medicine methodology') ? Number(ch.level) || 0 : 0;      // more Hit Points on a success
     const tiers = HEAL_TIERS.filter((t) => RANK_ORDER.indexOf(t.rank) <= Math.max(1, top))
-      .map((t) => Object.assign({}, t, { medic: medic ? MEDIC_ADD[t.dc] || 0 : 0 }));
+      .map((t) => Object.assign({}, t, { medic: (medic ? MEDIC_ADD[t.dc] || 0 : 0) + forensic }));
     let best = tiers[0];
     for (const t of tiers) {
       t.avg = Number.isFinite(bonus) ? Math.round(healAverage(bonus, t) * 10) / 10 : null;
       if (t.avg !== null && t.avg > best.avg) best = t;
     }
     const quick = info.wounded && has1(ch, 'continual recovery');
-    return { name: o.name, wounded: info.wounded, immune: (quick ? 'With Continual Recovery, the patient can be treated again after 10 minutes.' : info.immune) + (info.more || ''), tiers, best: best.dc };
+    return { name: o.name, wounded: info.wounded, immune: (quick ? 'With Continual Recovery, the patient can be treated again after 10 minutes.'  : forensic ? 'The patient is immune to your Battle Medicine for 1 hour.' : info.immune) + (info.more || ''), tiers, best: best.dc };
   }
   /** The tier for a DC picked on the card, else the one that heals the most on average. */
   function healTier(hc, dc) { return hc.tiers.find((t) => t.dc === Number(dc)) || hc.tiers.find((t) => t.dc === hc.best) || hc.tiers[0]; }
@@ -1889,6 +1927,7 @@
     // Laughing Shadow's bigger bonus takes the place of the stance's own: off-guard target, other hand free (or by hand, when flanking)
     const shadow = states.cascade && known.has('cascade-shadow') && (on.includes('cascade-shadow') || (targetOffGuard(tracker) && loadout(ch, heldOf(tracker, ch)).free > 0));
     for (const id of Object.keys(ALWAYS_EXTRAS)) if (known.has(id)) on.push(id);
+    if (tracker.stratagem && known.has('strategic') && !on.includes('strategic')) on.push('strategic');      // on the Strikes it fits (strikeView)
     // the ones a feat gives while you are in a stance or a state of its own
     for (const x of extrasOf(ch)) if (x.state && states[x.state] && !on.includes(x.id)) on.push(x.id);
     for (const [id, a] of Object.entries(AUTO_EXTRAS)) if (known.has(id) && states[a.state] && !(id === 'precise' && on.includes('finisher')) && !(id === 'cascade' && shadow)) on.push(id);
@@ -1988,7 +2027,7 @@
   }
 
   /** Class states this character can have, so the screen only offers those. */
-  function statesFor(ch) {
+  function statesFor(ch, tracker) {
     const names = new Set((ch.options || []).concat(ch.passives || []).map((o) => C.key(o.name)));
     const text = (ch.options || []).map((o) => o.requirements || '').join(' ');
     const out = [];
@@ -1996,6 +2035,7 @@
     const sh = (ch.shields && ch.shields[0]) || ch.shield;
     if (sh) out.push({ key: 'shieldRaised', label: 'Shield raised', tip: 'A shield in hand (or a buckler with that hand free of weapons): its bonus to AC until your next turn.' });
     if (names.has('panache') || /panache/i.test(text)) out.push({ key: 'panache', label: 'Panache', tip: 'Finishers need it; using one ends it.' });
+    if (tracker && tracker.stratagem) out.push({ key: 'stratagem', label: 'Stratagem: d20 ' + tracker.stratagem.d20, tip: 'Your next Strike against that creature uses this d20, with Intelligence when that is better. Click to let it go.' });
     if (names.has('unleash psyche')) out.push({ key: 'psyche', label: 'Psyche unleashed', tip: 'Your spells deal twice their rank more damage, and you can use psyche actions, for 2 rounds or until you are knocked out.' });
     if (names.has('channel elements')) out.push({ key: 'aura', label: 'Kinetic aura', tip: 'Your impulses need it. Channel Elements starts it; an overflow impulse, being knocked out or Dismissing it ends it, and your stance impulse with it.' });
     if (names.has('channel elements') && names.has('fire gate')) out.push({ key: 'fireJunction', label: 'Fire impulse junction', tip: 'The fire damage of your impulses of 2 actions or more has dice one size bigger, once a round. Off when you don\'t have the junction, or have used one this round.' });
@@ -2018,6 +2058,8 @@
   /** How many attacks using an option adds to the turn's count: 1 for an attack, the Strikes an activity makes, else
    * 0. A reaction's Strike is on someone else's turn, so it adds none. */
   function attackCount(o) {
+    if (o.maps) return o.maps;      // an eidolon's Strikes count in your multiple attack penalty
+    if ((o.traits || []).includes('tactic')) return 0;      // your allies'
     if (isAttack(o)) return 1;
     const cf = confluxStrike(o);
     if (cf) return cf.count;
@@ -2058,6 +2100,7 @@
     const cf = confluxStrike(o);
     if (cf) return { count: cf.count, each: false, mapAdd: cf.count, samePenalty: false, secondPenalty: 0, melee: /\bmelee\b/i.test(cf.words), ranged: /\branged\b/i.test(cf.words), unarmed: false, twoHanded: /\bwith your two-handed weapon\b/i.test(o.text), eachWeapon: false,
       extraDice: 0, rollTwice: false, finisher: false, conflux: true, only: cf.only, hit: sentencesOf(o.text).filter((s) => /^(?:On a success|If the Strike hits)\b/i.test(s)), crit: sentencesOf(o.text).filter((s) => /^On a critical success\b/i.test(s)) };
+    if (o && !o.makes && (o.traits || []).some((t) => t === 'eidolon' || t === 'tandem' || t === 'tactic')) return null;      // its Strikes are an eidolon's, or your allies'
     if (!o || o.pet || (o.item && !o.makes) || o.strike || o.spell || (o.skill && !o.makes) || o.cost === 'reaction' || isAttack(o)) return null;
     const text = (o.makes ? o.makes + ' ' : '') + (o.text || ''), hand = o.strikeBy || {}, carries = carriesSpell(o), m = MAKES_STRIKES.exec(text) || (carries && ['Make a melee Strike', 'a']);
     if (!m) return null;
@@ -2151,7 +2194,7 @@
     const ikon = o.ikonOf && ikonsOf(ch).find((k) => k.id === o.ikonOf), fit = (ikon && ikon.ikonStrikes) || [];      // an ikon's Strikes are made with that ikon
     for (const w of ch.options || []) {
       if (fit.length && !fit.includes(w.id)) continue;
-      if (!w.strike || w.strike.thrall || w.strike.pet) continue;      // a thrall's or a companion's Strike is commanded, not one of yours
+      if (!w.strike || w.strike.thrall || w.strike.pet || w.strike.vial) continue;      // a thrall's or a companion's Strike is commanded, not one of yours
       const melee = w.strike.attackType !== 'ranged';
       if ((a.melee && !melee && !(a.spell && rangedSpellstrike(ch, w))) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed') && !(monk && w.traits.includes('monk') && melee))) continue;
       if (a.only && !(a.only.re ? a.only.re.test(w.name) : w.strike.weaponGroup === a.only.group)) continue;
@@ -2318,7 +2361,8 @@
   function rollFor(o, ctx) {
     const at = rollStat(o, ctx);
     if (!at) return null;
-    const mods = (ctx.more || []).slice();
+    const mods = (ctx.more || []).slice(), smart = stratagemGain(o, ctx);
+    if (smart) mods.push({ label: 'Intelligence (stratagem)', type: 'untyped', value: smart });
     if (isAttack(o)) mods.push(...R.multipleAttackPenalty((ctx.turn.attacks || 0) + 1, o.strike ? o.strike.agile : false));
     if (o.attackBy) { const n = impulseItem(ctx.character, ctx.gear); if (n) mods.push({ label: 'Gate Attenuator', type: 'item', value: n }); }
     if (o.check && !o.strike) mods.push({ label: o.name, type: 'circumstance', value: o.check });
@@ -2390,6 +2434,9 @@
     if (!ctx.exploring) kineticRules(o, states, turn, ctx, reasons, checks);
     if (channelled(o, turn)) unlockedBy = unlockedBy || 'Free with Channel Elements' + (o.costs ? ', as 1 action.' : '.');
     ikonRules(o, ctx.character, states, turn, reasons, checks);
+    if (o.strike && o.strike.vial && !turn.quickVials && !vialsLeft(ctx.character, ctx)) reasons.push('No versatile vial left: make a quick one with Quick Alchemy.');
+    if (o.tactic && !inFolio(o, ctx)) checks.push('It isn\'t among the tactics you have prepared.');
+    if (stratagemFits(o, ctx)) unlockedBy = unlockedBy || 'Your stratagem: this Strike uses its d20, ' + ctx.stratagem.d20 + '.';
     const sb = stanceBlock(o, ctx.character, states, ctx.effects || []);
     if (sb && sb.reason) reasons.push(sb.reason); else if (sb) checks.push(sb.check);
     if (o.trainedOnly && o.skill && ![o.skill].concat(o.choice || []).some((s) => C.isTrained(ctx.character, s))) reasons.push('Needs training in ' + (o.choice || [o.skill]).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(' or ') + '.');
@@ -2606,6 +2653,8 @@
       tr.effects = spent(tr.effects, weapons.map(strikeStat).concat(at ? [at.target] : [], damages.map(damageStat)), whoOf(ch, tr));
     }
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
+    if (ch) Object.assign(tr, useVial(tr, o, ch, more.thrallPick, more.keepItems));
+    if (tr.stratagem && stratagemFits(o.strike ? o : (more.weapons || [])[0], tr)) dropStratagem(tr);
     if (turn.freeImpulse && !(o.traits || []).includes('infusion')) delete turn.freeImpulse;
     if (ch) Object.assign(tr, useIkon(useImpulse(tr, o, ch, more.keepStance), o, ch, more.thrallPick, more.keepStance));
     const fx = ON_USE[C.key(o.name)];
@@ -2700,7 +2749,7 @@
    * the cards. */
   function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
-    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: turnOf(tracker), exploring: exploring(tracker), uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker),
+    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: turnOf(tracker), exploring: exploring(tracker), uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker), stratagem: tracker.stratagem, vialsUsed: tracker.vialsUsed, folio: tracker.folio,
       dropped: tracker.dropped || [], gear: tracker.gear, staff: tracker.staff, wands: tracker.wands, spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
@@ -2856,6 +2905,7 @@
     const tr = JSON.parse(JSON.stringify(ended.tracker));
     const notes = ended.notes.slice();
     tr.turn = freshTurn();
+    dropStratagem(tr);
     tr.extras = supportOff(tr.extras);                // a companion's Support lasts until the start of your next turn
     delete tr.readied;                                // a readied action not used by now is lost
     // A preparation to Aid is lost too, and a raised shield comes down (a tracker without states gets them here).
@@ -2939,7 +2989,9 @@
     delete tr.readied;
     tr.dimmed = [];
     tr.turn = freshTurn();
+    dropStratagem(tr);
     tr.extras = supportOff(tr.extras);
+    if (tr.extras && tr.extras.on) tr.extras = Object.assign({}, tr.extras, { on: tr.extras.on.filter((x) => !/^overdrive/.test(x)) });      // it lasts a minute
     tr.round = 1;
     delete tr.panacheEnds; delete tr.psycheTurns;
     tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, psyche: false, rage: false, aidReady: false, spellstrikeSpent: false, cascade: false });
@@ -3417,7 +3469,7 @@
   function newDay(tracker) {
     const tr = clearClock(endEncounter(tracker, { options: [] }));
     for (const c of (tr.conditions || []).filter((x) => x.until)) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
-    return Object.assign(tr, { states: Object.assign({}, tr.states, { aura: false }), uses: {}, usedAt: {}, treated: {}, focusSpent: 0, explorePlan: (tr.explorePlan || []).filter((p) => !p.done), spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
+    return Object.assign(tr, { states: Object.assign({}, tr.states, { aura: false }), uses: {}, usedAt: {}, treated: {}, focusSpent: 0, vialsUsed: 0, explorePlan: (tr.explorePlan || []).filter((p) => !p.done), spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
   }
 
   /** The filter beside the search: basic actions everyone has, what comes from gear (Strikes, items), and the rest (class
@@ -3603,7 +3655,7 @@
   function offTurnStrikes(ch, ctx, readied) {
     const lo = loadout(ch, ctx.held || defaultLoadout(ch));
     const turn = Object.assign({}, ctx.turn || freshTurn(), { attacks: readied ? readied.attacks || 0 : 0 });
-    return (ch.options || []).filter((o) => o.strike && !o.strike.thrall && !o.strike.pet && !(o.strike.stance && !(ctx.states || {})[o.strike.stance]) && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
+    return (ch.options || []).filter((o) => o.strike && !o.strike.thrall && !o.strike.pet && !o.strike.vial && !(o.strike.stance && !(ctx.states || {})[o.strike.stance]) && (!o.strike.hands || !o.strike.hands.hold || lo.weapons.some((w) => w.id === o.id)))
       .map((o) => ({ o, roll: rollFor(o, Object.assign({}, ctx, { turn })) }));
   }
 
@@ -3623,7 +3675,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    setAura, channelled, impulseItem, junctionDice, ikonsOf, sparkOf, setSpark, sparkTo, ikonWeapon, weaponEntries, CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    isDevise, setStratagem, dropStratagem, stratagemFits, vialMax, vialsLeft, adjustVials, inFolio, toggleFolio, setAura, channelled, impulseItem, junctionDice, ikonsOf, sparkOf, setSpark, sparkTo, ikonWeapon, weaponEntries, CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };
