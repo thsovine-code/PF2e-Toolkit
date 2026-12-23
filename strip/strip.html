@@ -5,7 +5,7 @@
   <!-- The portraits are the tokens' own pictures, wherever the GM keeps them: any secure address. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'">
   <title>Overhead strip</title>
-  <link rel="stylesheet" href="strip.css?v=0504d68f">
+  <link rel="stylesheet" href="strip.css?v=4a40d95a">
 </head>
 <!-- The strip itself, over the top of the map. -->
 <body data-mode="panel">
@@ -13,9 +13,16 @@
     <div id="round" class="round"></div>
     <ol id="row" class="row" aria-label="Turn order"></ol>
     <div class="ends"><button id="fold" type="button" class="fold" title="Fold the strip away" aria-label="Fold the strip away">&#9652;</button></div>
-    <div id="name" class="name" aria-hidden="true"></div>
+    <!-- The name and Hit Points under a portrait, each a button where they may be changed; and what is typed for them. -->
+    <div id="name" class="name"></div>
+    <form id="edit" class="name edit" hidden><label id="edit-what" for="typed"></label><input id="typed" type="text" autocomplete="off" spellcheck="false" maxlength="60"></form>
+    <div id="menu" class="menu" role="menu" hidden>
+      <button id="menu-init" type="button" role="menuitem">Set initiative</button>
+      <button id="menu-drop" type="button" role="menuitem">Remove from initiative</button>
+    </div>
+    <div id="said" class="name said" role="status"></div>
   </div>
   <button id="folded" type="button" class="folded" title="Show the strip" hidden></button>
-  <script type="module" src="strip.js?v=f8096f03"></script>
+  <script type="module" src="strip.js?v=feb1659b"></script>
 </body>
 </html>

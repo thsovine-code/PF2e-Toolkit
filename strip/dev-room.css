@@ -1,6 +1,7 @@
 body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: #e8e2d4; background: #14131a; }
 #map { position: fixed; inset: 0; background: repeating-conic-gradient(#4d5a43 0 25%, #56644b 0 50%) 0 0 / 120px 120px; }
 #clicks { position: absolute; left: 12px; bottom: 12px; padding: 4px 8px; background: #14131a; }
+.token { position: absolute; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; background: #2a2732; display: grid; place-items: center; text-align: center; font-size: 11px; pointer-events: none; }
 aside { position: fixed; right: 12px; bottom: 12px; width: 330px; padding: 10px; border-radius: 8px; background: #1e1c24; }
 .buttons { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 button { padding: 4px 8px; border: 1px solid #3a3644; border-radius: 5px; background: #2a2732; color: #e8e2d4; cursor: pointer; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'">
   <title>Overhead strip</title>
-  <link rel="stylesheet" href="window.css?v=cbe06ae0">
+  <link rel="stylesheet" href="window.css?v=478322f7">
 </head>
 <!-- The extension's button in Owlbear: settings for your own screen, and what the strip is doing. -->
 <body data-mode="window">
@@ -17,7 +17,17 @@
   <label class="slide" for="top">Distance from the top <output id="top-says" for="top"></output></label>
   <input id="top" type="range" min="0" max="400" step="4">
   <label class="check" id="as-player-row" hidden><input id="as-player" type="checkbox"> Show me what players see</label>
-  <p class="muted small">These are for your screen only. This is a test version: it reads the tokens and changes nothing.</p>
-  <script type="module" src="strip.js?v=f8096f03"></script>
+  <p class="muted small">These are for your screen only.</p>
+  <div id="table" hidden>
+    <h2>For everyone at the table</h2>
+    <label class="check"><input id="bars" type="checkbox"> <span>Players see a health bar where I hide the Hit Points, without the numbers</span></label>
+  </div>
+  <h2>On the strip</h2>
+  <ul class="small muted">
+    <li>Click a portrait to go to its token.</li>
+    <li>Click the name or the Hit Points under it to change them: -7, +5, 30, t5 (temporary), 20/60.</li>
+    <li>Right-click a portrait to set its initiative or take it out.</li>
+  </ul>
+  <script type="module" src="strip.js?v=feb1659b"></script>
 </body>
 </html>

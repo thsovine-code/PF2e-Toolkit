@@ -22,7 +22,10 @@
     tok('hand', 'token-7', 5, {}, '', { text: { plainText: 'Merchant' } }),
     tok('barrel', 'Barrel', null, {})
   ];
-  let round = 1;
+  // Where they stand on the map, and whose they are.
+  items.forEach((i, n) => { i.position = { x: 200 + (n % 4) * 260, y: 330 + Math.floor(n / 4) * 170 }; i.createdUserId = i.id === 'kim' ? 'player-1' : 'gm-1'; });
+  let round = 1, camera = { x: 0, y: 0 }, runs = false, room = {};
+  try { room = JSON.parse(localStorage.getItem('strip-dev-room')) || {}; } catch (e) { /* none yet */ }
   const setActive = (id) => { items = items.map((i) => { const m = JSON.parse(JSON.stringify(i.metadata)); if (m[I]) m[I].active = i.id === id; if (m[TURN]) m[TURN].round = round; return Object.assign({}, i, { metadata: m }); }); };
   setActive('ogre');
 
@@ -52,13 +55,46 @@
       case 'OBR_SCENE_ITEMS_GET_ALL_ITEMS': return answer({ items });
       case 'OBR_SCENE_ITEMS_SUBSCRIBE': subs.add(win); return;
       case 'OBR_VIEWPORT_GET_WIDTH': return answer({ width: window.innerWidth });
+      case 'OBR_VIEWPORT_GET_HEIGHT': return answer({ height: window.innerHeight });
+      case 'OBR_VIEWPORT_GET_SCALE': return answer({ scale: 1 });
+      case 'OBR_VIEWPORT_ANIMATE_TO': camera = m.data.transform.position; draw(); return answer({});
+      case 'OBR_ACTION_SET_HEIGHT': document.getElementById('window').style.height = m.data.height + 'px'; return answer({});
+      case 'OBR_PLAYER_GET_ID': return answer({ id: 'player-1' });
+      case 'OBR_ROOM_GET_PERMISSIONS': return answer({ permissions: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'] });
+      case 'OBR_ROOM_GET_METADATA': return answer({ metadata: room });
+      // Kept in this browser, so a player's view (the role button) has what the GM set.
+      case 'OBR_ROOM_SET_METADATA': room = Object.assign({}, room, m.data.update); localStorage.setItem('strip-dev-room', JSON.stringify(room)); answer({}); win.postMessage({ id: 'OBR_ROOM_METADATA_EVENT_CHANGE', data: { metadata: room } }, location.origin); return;
+      case 'OBR_SCENE_ITEMS_GET_ITEMS': return answer({ items: items.filter((i) => m.data.ids.includes(i.id)) });
+      case 'OBR_SCENE_ITEMS_GET_ITEM_BOUNDS': { const i = items.find((x) => m.data.ids.includes(x.id)); return answer({ bounds: { min: { x: i.position.x - 35, y: i.position.y - 35 }, max: { x: i.position.x + 35, y: i.position.y + 35 } } }); }
+      case 'OBR_SCENE_ITEMS_UPDATE_ITEMS': {
+        if (role !== 'GM' && m.data.updates.some((u) => (items.find((i) => i.id === u.id) || {}).createdUserId !== 'player-1')) return win.postMessage({ id: m.id + '_ERROR' + m.nonce, data: { message: 'No permission' } }, location.origin);
+        const before = items;
+        items = items.map((i) => Object.assign({}, i, m.data.updates.find((u) => u.id === i.id)));
+        answer({});
+        changed();
+        // The GM Aid runs the turns: a moment later it puts the initiative of its own tokens back as it has it.
+        if (runs) setTimeout(() => { items = items.map((i) => { const was = before.find((b) => b.id === i.id); return i.metadata[L] && was ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: was.metadata[I] }) }) : i; }); changed(); }, 700);
+        return;
+      }
       case 'OBR_POPOVER_OPEN': openPanel(m.data); return answer({});
       case 'OBR_POPOVER_CLOSE': { const f = panels.get(m.data.id); if (f) { f.remove(); panels.delete(m.data.id); } return answer({}); }
       default: return;
     }
   });
 
-  const changed = () => { for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin); };
+  function draw() {
+    const map = document.getElementById('map');
+    map.style.backgroundPosition = camera.x + 'px ' + camera.y + 'px';
+    for (const e of [...map.querySelectorAll('.token')]) e.remove();
+    for (const i of items) {
+      if (i.visible === false && role !== 'GM') continue;
+      const e = document.createElement('span');
+      e.className = 'token'; e.textContent = (i.text && i.text.plainText) || i.name;
+      e.style.left = i.position.x + camera.x + 'px'; e.style.top = i.position.y + camera.y + 'px';
+      map.appendChild(e);
+    }
+  }
+  const changed = () => { draw(); for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin); };
   const edit = (id, fn) => { items = items.map((i) => (i.id === id ? fn(JSON.parse(JSON.stringify(i))) : i)); changed(); };
   const active = () => items.find((i) => i.metadata[I] && i.metadata[I].active);
   const isDead = (i) => ((i.metadata[T] || {}).conditions || []).some((c) => c.key === 'dead');
@@ -84,6 +120,8 @@
   button('fight', () => swap([I]));
   button('plain', () => swap([L, T, TURN]));
   button('role', () => { location.search = '?role=' + (role === 'GM' ? 'PLAYER' : 'GM'); });
+  button('runs', () => { runs = !runs; document.getElementById('runs').textContent = 'GM Aid runs the turns: ' + (runs ? 'yes' : 'no'); });
+  draw();
   let clicks = 0;
   document.getElementById('map').onclick = () => { document.getElementById('clicks').textContent = 'Click the map: ' + (++clicks); };
 })();

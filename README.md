@@ -1082,21 +1082,36 @@ yet: that players get the extension when the GM turns it on in the room.
 ### Overhead strip (test version)
 
 `strip/` is a small Owlbear extension of its own: the turn order across the top of the map as portraits, after the GM
-Aid's strip. It only reads what is on the tokens already, so it works with the GM Aid and the Bone Ledger as they are, and
-with only Owlbear's Initiative Tracker and Stat Bubbles.
+Aid's strip. It keeps nothing of its own on the tokens: it reads and changes what Owlbear's Initiative Tracker and Stat
+Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are, and with neither.
 
 - Each portrait has its initiative and a frame in its side's colour (green for PCs, red for enemies, yellow for allies, grey
-  for the rest). Red rises over it with its wounds. The one whose turn it is stands bigger, those who have acted are dimmed,
-  the ones at 0 HP are grey, and the dead are counted at the end. Without the GM Aid nobody has a side, a round or a death.
+  for the rest). Red rises over it with its wounds, and a health bar runs along its foot. The one whose turn it is stands
+  bigger, those who have acted are dimmed, the ones at 0 HP are grey, and the dead are counted at the end. Without the GM
+  Aid there are no sides, rounds or deaths.
 - Its name, and its Hit Points if you may see them, show under the one whose turn it is, or the one you point at.
 - Players don't get tokens they can't see, or the health of a token whose numbers the GM hides. The GM sees both, a hidden
   token with a dashed frame, and can look at it as the players do.
-- The extension's button turns it on and off and sets the portraits' size and how far down it sits, for your own screen. The
-  ▴ on the strip folds it away. It covers the map under it, so clicks there go to the strip.
+- **Click a portrait** and the map moves to its token. **Right-click** it to set its initiative or take it out of the
+  order; taken out on its own turn, the turn goes to the next one.
+- **Click the name or the Hit Points** under a portrait to change them: `-7` damage, `+5` healing, `30` sets them, `t5`
+  temporary (`t0` takes them away), `20/60` sets the maximum too. Enter or clicking away keeps it, Esc doesn't. A token
+  with no Hit Points yet has **+ HP**. A new name goes on the token's label, if it has one, and on the token itself, except
+  a PC with a label, whose player's Bone Ledger finds the token by its own name.
+- The GM can change any of them; players their own tokens, and others Owlbear lets them change, but no GM Aid creature that
+  isn't theirs and none whose Hit Points are hidden.
+- **With the GM Aid**, Hit Points changed here reach it (its setting "Take HP changes made in Owlbear"), but not a maximum or
+  a creature's temporary ones. While it runs a live encounter it keeps the initiative of its own tokens and puts a change
+  back; the strip then says so. Names aren't passed on to it.
+- **A health bar without numbers** (the GM's setting, for the whole table): players see about how hurt a token is whose Hit
+  Points the GM hides, never the numbers.
+- The extension's button turns it on and off and sets the portraits' size and how far down it sits (the very top at
+  first), for your own screen. The ▴ on the strip folds it away. It covers the map under it, so clicks there go to the strip.
 
 To try it: `node player/serve.js 8772`, then add `http://localhost:8772/strip/manifest.json` in Owlbear as a custom
 extension. From this computer only you see it. `http://localhost:8772/strip/dev-room.html` plays an Owlbear room without one.
-Tried in a real Owlbear room by the GM on 23 December 2026, from this computer; not yet by players, who need it hosted.
+Tried in a real Owlbear room by the GM on 23 December 2026, from this computer, when it
+only read; not yet with the changes above, nor by players, who need it hosted.
 
 ## Shared core
 

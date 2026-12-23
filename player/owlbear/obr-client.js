@@ -106,11 +106,26 @@ export function createOwlbear(origins) {
       close: (id) => call('OBR_POPOVER_CLOSE', { id })
     },
     viewport: {
-      getWidth: () => call('OBR_VIEWPORT_GET_WIDTH', {}).then((r) => r.width)
+      getWidth: () => call('OBR_VIEWPORT_GET_WIDTH', {}).then((r) => r.width),
+      getHeight: () => call('OBR_VIEWPORT_GET_HEIGHT', {}).then((r) => r.height),
+      getScale: () => call('OBR_VIEWPORT_GET_SCALE', {}).then((r) => r.scale),
+      animateTo: (transform) => call('OBR_VIEWPORT_ANIMATE_TO', { transform })
+    },
+    // The extension's own window (its button's), and what is kept for the whole room.
+    action: {
+      setHeight: (height) => call('OBR_ACTION_SET_HEIGHT', { height })
+    },
+    room: {
+      getMetadata: () => call('OBR_ROOM_GET_METADATA', {}).then((r) => r.metadata || {}),
+      setMetadata: (update) => call('OBR_ROOM_SET_METADATA', { update }),
+      onMetadataChange: (cb) => subscribe('OBR_ROOM_METADATA_SUBSCRIBE', 'OBR_ROOM_METADATA_EVENT_CHANGE', 'OBR_METADATA_ROOM_UNSUBSCRIBE', (d) => d.metadata || {}, cb),
+      getPermissions: () => call('OBR_ROOM_GET_PERMISSIONS', {}).then((r) => r.permissions || []),
+      onPermissionsChange: (cb) => subscribe('OBR_ROOM_PERMISSIONS_SUBSCRIBE', 'OBR_ROOM_PERMISSIONS_EVENT_CHANGE', 'OBR_PERMISSIONS_ROOM_UNSUBSCRIBE', (d) => d.permissions || [], cb)
     },
     items: {
       getAll: () => call('OBR_SCENE_ITEMS_GET_ALL_ITEMS', {}).then((r) => r.items || []),
       get: (ids) => call('OBR_SCENE_ITEMS_GET_ITEMS', { ids }).then((r) => r.items || []),
+      getBounds: (ids) => call('OBR_SCENE_ITEMS_GET_ITEM_BOUNDS', { ids }).then((r) => r.bounds),
       update: (updates) => (updates.length ? call('OBR_SCENE_ITEMS_UPDATE_ITEMS', { updates }) : Promise.resolve()),
       onChange: (cb) => subscribe('OBR_SCENE_ITEMS_SUBSCRIBE', 'OBR_SCENE_ITEMS_EVENT_CHANGE', 'OBR_SCENE_ITEMS_UNSUBSCRIBE', (d) => d.items || [], cb)
     },

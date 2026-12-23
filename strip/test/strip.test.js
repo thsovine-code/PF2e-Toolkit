@@ -61,8 +61,10 @@ test('strip: with no GM Aid it still has the order; before the first turn nobody
 });
 
 test('strip: settings are put right, whatever was saved', () => {
-  assert.deepStrictEqual(ST.prefsOf(null), { on: true, size: 64, top: 56, folded: false, asPlayer: false });
-  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, folded: 'yes', asPlayer: true }), { on: false, size: 110, top: 0, folded: false, asPlayer: true });
+  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, folded: false, asPlayer: false });
+  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, folded: false, asPlayer: true });
+  // The first version saved where it began (56) along with anything else that was set: that is no choice.
+  assert.deepStrictEqual([ST.prefsOf({ size: 80, top: 56 }).top, ST.prefsOf({ top: 100 }).top, ST.prefsOf({ v: 2, top: 56 }).top], [0, 100, 56]);
 });
 
 test('strip: the panel is as wide as its portraits, which shrink before the row scrolls', () => {
@@ -80,14 +82,17 @@ test('strip: the panel is as wide as its portraits, which shrink before the row 
 /* A stand-in Owlbear for the background page. */
 function fakeRoom(items, role) {
   const calls = [];
-  const r = { calls, items, ready: true, width: 1600, refuse: '', changed: null, readied: null };
+  const r = { calls, items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null };
   const note = (what) => async (...a) => { if (r.refuse) throw new Error(r.refuse); calls.push([what, ...a]); };
   r.obr = {
-    player: { getRole: async () => { if (!role) throw new Error('late'); return role; } },
-    items: { getAll: async () => r.items, onChange: (fn) => { r.changed = fn; } },
+    player: { getRole: async () => { if (!role) throw new Error('late'); return role; }, getId: async () => 'me' },
+    room: { getMetadata: async () => r.room, setMetadata: async (u) => { if (r.refuse) throw new Error(r.refuse); r.room = Object.assign({}, r.room, u); r.roomed(r.room); }, onMetadataChange: (fn) => { r.roomed = fn; },
+      getPermissions: async () => r.can, onPermissionsChange: (fn) => { r.canned = fn; } },
+    items: { getAll: async () => r.items, get: async (ids) => r.items.filter((i) => ids.includes(i.id)), getBounds: async () => ({ min: { x: 100, y: 200 }, max: { x: 300, y: 400 } }), onChange: (fn) => { r.changed = fn; },
+      update: async (updates) => { if (r.refuse) throw new Error(r.refuse); r.writes.push(updates); r.set(r.items.map((i) => Object.assign({}, i, updates.find((u) => u.id === i.id)))); } },
     scene: { isReady: async () => r.ready, onReadyChange: (fn) => { r.readied = fn; } },
     popover: { open: note('open'), close: note('close') },
-    viewport: { getWidth: async () => r.width }
+    viewport: { getWidth: async () => r.width, getHeight: async () => 900, getScale: async () => 0.5, animateTo: async (t) => { r.went = t; } }
   };
   r.set = (list) => { r.items = list; r.changed(list); };
   r.take = () => calls.splice(0).map((c) => c[0]);
@@ -96,10 +101,10 @@ function fakeRoom(items, role) {
 const wait = (ms) => new Promise((done) => setTimeout(done, ms || 5));
 /* t: the test, which stops the strip when it ends: a failed one must not leave its timers running. */
 function run(t, r, prefs) {
-  const sent = [], p = prefs || {};
-  const s = ST.start({ obr: r.obr, url: 'https://x.example/strip.html', readPrefs: () => p, send: (m) => sent.push(m), resizeMs: 10, retryMs: 10 });
+  const sent = [], said = [], p = prefs || {};
+  const s = ST.start({ obr: r.obr, url: 'https://x.example/strip.html', readPrefs: () => p, send: (m) => sent.push(m), say: (m) => said.push(m.text), resizeMs: 10, retryMs: 10 });
   t.after(() => s.stop());
-  return { s, sent, p, last: () => sent[sent.length - 1] };
+  return { s, sent, said, p, last: () => sent[sent.length - 1] };
 }
 
 test('strip: the panel opens in the middle of the top once there is a turn order, and closes when it is over', async (t) => {
@@ -110,7 +115,7 @@ test('strip: the panel opens in the middle of the top once there is a turn order
   await wait();
   const o = r.calls[0][1];
   assert.deepStrictEqual(r.take(), ['open']);
-  assert.deepStrictEqual([o.id, o.anchorPosition, o.disableClickAway, o.hidePaper, o.width], [ST.POPOVER, { left: 800, top: 56 }, true, true, last().look.width]);
+  assert.deepStrictEqual([o.id, o.anchorPosition, o.disableClickAway, o.hidePaper, o.width], [ST.POPOVER, { left: 800, top: 0 }, true, true, last().look.width]);
   assert.strictEqual(last().gm, false);
   r.set(room().map((i) => { const m = Object.assign({}, i.metadata); delete m[I]; return Object.assign({}, i, { metadata: m }); }));
   await wait();
@@ -175,6 +180,143 @@ test('strip: Owlbear refusing is said, and tried again; not knowing the role sho
   await wait(40);
   assert.deepStrictEqual([r.take(), last().error], [['open'], '']);
   await s.stop();
+});
+
+/* ----- changing things ----- */
+const bub = (r) => { const b = r.update.metadata[B]; return [b.health, b['max health'], b['temporary health']]; };
+const kim = (hpNow, extra) => token('kim', 'Kim', { [L]: { key: 'pc:k' }, [B]: Object.assign({ 'armor class': 22, group: 1 }, hpNow), other: 7 }, extra);
+
+test('strip: Hit Points as they are typed', () => {
+  assert.deepStrictEqual(['-7', ' + 5', '30', '=30', 't5', '5 temp', '20/60', '\u22127'].map(ST.parseHp), [{ kind: 'damage', n: 7 }, { kind: 'heal', n: 5 }, { kind: 'set', n: 30 }, { kind: 'set', n: 30 },
+    { kind: 'temp', n: 5 }, { kind: 'temp', n: 5 }, { kind: 'both', n: 20, max: 60 }, { kind: 'damage', n: 7 }]);
+  assert.deepStrictEqual(['', 'x', '5-3', '--2', '1.5', '20/0', null, '999999'].map(ST.parseHp), Array(8).fill(null));
+  const k = () => kim(hp(40, 60, { 'temporary health': 5 }));
+  assert.deepStrictEqual(['-7', '-3', '-99', '+5', '+50', '30', '90', 't9', 't0', '20/80'].map((x) => bub(ST.changeHp(k(), x)).join()),
+    ['38,60,0', '40,60,2', '0,60,0', '45,60,5', '60,60,5', '30,60,5', '60,60,5', '40,60,9', '40,60,0', '20,80,5']);
+  assert.deepStrictEqual([ST.changeHp(k(), 't3'), ST.changeHp(k(), '40')], [{}, {}], 'nothing to change');
+  const m = ST.changeHp(k(), '-7').update;
+  assert.deepStrictEqual([m.id, m.type, m.metadata.other, m.metadata[L], m.metadata[B]['armor class'], m.metadata[B].group], ['kim', 'IMAGE', 7, { key: 'pc:k' }, 22, 1], 'the rest of the token is kept');
+  assert.ok(ST.changeHp(k(), 'ten').error);
+  // A token with none yet
+  const bare = token('b', 'Bandit');
+  assert.deepStrictEqual([bub(ST.changeHp(bare, '30')), bub(ST.changeHp(bare, '20/60'))], [[30, 30, 0], [20, 60, 0]]);
+  assert.match(ST.changeHp(bare, '-5').error, /maximum first/);
+});
+
+test('strip: a new name goes on the label, and on the token itself but for a labelled PC', () => {
+  const label = (text) => ({ text: { plainText: text, richText: [], type: 'PLAIN', style: { fontSize: 24 } } });
+  assert.deepStrictEqual(ST.changeName(token('a', 'Ogre'), '  Big   Ogre ').update, { id: 'a', type: 'IMAGE', name: 'Big Ogre' });
+  const both = ST.changeName(token('a', 'ogre-3.png', { [L]: { key: 'c:o' } }, label('Ogre')), 'Big Ogre').update;
+  assert.deepStrictEqual([both.name, both.text.plainText, both.text.style.fontSize, both.text.richText[0].children[0].text], ['Big Ogre', 'Big Ogre', 24, 'Big Ogre']);
+  const pc = ST.changeName(token('a', 'Kim', { [L]: { key: 'pc:k' } }, label('Kim')), 'Kim the Bold').update;
+  assert.deepStrictEqual([pc.name, pc.text.plainText], [undefined, 'Kim the Bold']);
+  assert.deepStrictEqual(ST.changeName(token('a', 'Ogre'), 'Ogre'), {});
+  assert.ok(ST.changeName(token('a', 'Ogre'), '   ').error);
+});
+
+test('strip: initiative set and taken away; the turn goes on to the next one', () => {
+  const list = room(), ogre = list.find((i) => i.id === 'ogre'), wolf = list.find((i) => i.id === 'wolf');
+  assert.deepStrictEqual(ST.changeInit(ogre, ' 9,5 ').update.metadata[I], { count: '9.5', active: true });
+  assert.deepStrictEqual(ST.changeInit(wolf, '-2').update.metadata[I], { count: '-2', active: false });
+  assert.deepStrictEqual(ST.changeInit(wolf, '15'), {});
+  assert.ok(ST.changeInit(wolf, 'soon').error && ST.changeInit(wolf, '').error);
+  const gone = ST.dropInit(list, ogre, { gm: true }).updates;
+  assert.deepStrictEqual([gone.length, gone[0].id, I in gone[0].metadata, gone[0].metadata[L].key, gone[1].id, gone[1].metadata[I]], [2, 'ogre', false, 'c:o', 'wolf', { count: '15', active: true }]);
+  assert.strictEqual(ST.dropInit(list, wolf, { gm: true }).updates.length, 1, 'not its turn: only itself');
+  assert.strictEqual(ST.dropInit(list, ogre, { gm: false }).updates.length, 1, 'a player only changes their own');
+});
+
+test('strip: who may change what', () => {
+  const list = room(), by = (id) => list.find((i) => i.id === id), open = { id: 'me', can: ['CHARACTER_UPDATE'] }, owner = { id: 'me', can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'] };
+  const may = (who, ids) => (ids || ['kim', 'ogre', 'wolf', 'hand']).map((id) => ST.mayEdit(by(id), who));
+  assert.deepStrictEqual(may({ gm: true }), [true, true, true, true]);
+  assert.deepStrictEqual(may(open), [true, false, false, true], 'a player: no GM Aid creature');
+  assert.deepStrictEqual(may(owner), [false, false, false, false]);
+  assert.deepStrictEqual(may({ id: 'me', can: [] }), [false, false, false, false]);
+  by('kim').createdUserId = 'me'; by('wolf').createdUserId = 'me';
+  assert.deepStrictEqual(may(owner), [true, false, true, false], 'their own, a creature too');
+  by('hand').metadata[B] = hp(3, 9, { hide: true });
+  assert.strictEqual(ST.mayEdit(by('hand'), open), false, 'hidden Hit Points');
+  assert.deepStrictEqual(ST.view(list, false, { who: owner }).tiles.map((t) => t.edit), [true, false, true, false]);
+  assert.deepStrictEqual(ST.view(list, true).tiles.map((t) => t.edit), Array(5).fill(false), 'nobody said who: nothing');
+});
+
+test('strip: a health bar without numbers, where the GM hides them', () => {
+  const list = room(), look = (gm, bars) => { const t = ST.view(list, gm, { bars }).tiles.find((x) => x.id === 'ogre'); return [t.hp, t.hurt]; };
+  assert.deepStrictEqual(look(false, false), [null, null]);
+  assert.deepStrictEqual(look(false, true), [null, 60]);
+  assert.deepStrictEqual(look(true, true), [{ now: 20, max: 50, temp: 0 }, 60]);
+  const rough = (now, max) => { list.find((i) => i.id === 'ogre').metadata[B] = hp(now, max, { hide: true }); return ST.view(list, false, { bars: true }).tiles.find((x) => x.id === 'ogre').hurt; };
+  assert.deepStrictEqual([rough(50, 50), rough(49, 50), rough(33, 50), rough(1, 50), rough(0, 50)], [0, 5, 35, 95, 100], 'about how much, so the total can\'t be worked out');
+  assert.deepStrictEqual([ST.roomOf(null), ST.roomOf({ [ST.ROOM]: { bars: true } }), ST.roomOf({ [ST.ROOM]: 'x' })], [{ bars: false }, { bars: true }, { bars: false }]);
+});
+
+test('strip: changes from the panel are written; going to a token puts it in the middle', async (t) => {
+  const r = fakeRoom(room(), 'GM'), { s, said, last } = run(t, r);
+  await s.started;
+  assert.deepStrictEqual(await s.act({ act: 'hp', id: 'kim', value: '-10' }), { ok: true });
+  assert.deepStrictEqual(last().view.tiles[0].hp, { now: 46, max: 60, temp: 0 });
+  await s.act({ act: 'name', id: 'hand', value: 'Blue Bandit' });
+  await s.act({ act: 'init', id: 'hand', value: '30' });
+  await wait();
+  assert.deepStrictEqual([last().view.tiles[0].name, last().view.tiles[0].init], ['Blue Bandit', 30]);
+  await s.act({ act: 'drop', id: 'ogre' });
+  await wait();
+  assert.deepStrictEqual(last().view.tiles.map((x) => [x.name, x.active]), [['Blue Bandit', false], ['Kim', false], ['Wolf', true], ['Spy', false]]);
+  assert.strictEqual(r.writes.length, 4);
+  await s.act({ act: 'go', id: 'kim' });
+  assert.deepStrictEqual(r.went, { scale: 0.5, position: { x: 700, y: 300 } });
+  assert.deepStrictEqual(said, []);
+  await s.act({ act: 'hp', id: 'kim', value: 'lots' });
+  await s.act({ act: 'hp', id: 'nobody', value: '3' });
+  r.refuse = 'Not allowed';
+  await s.act({ act: 'hp', id: 'kim', value: '3' });
+  assert.deepStrictEqual([said.length, /Type -7/.test(said[0]), /any more/.test(said[1]), /Not allowed/.test(said[2]), r.writes.length], [3, true, true, true, 4]);
+});
+
+test('strip: a player changes only what they may, whatever a page asks', async (t) => {
+  const list = room();
+  list[0].createdUserId = 'me';
+  const r = fakeRoom(list, 'PLAYER'), { s, said, last } = run(t, r);
+  await s.started;
+  assert.deepStrictEqual(last().view.tiles.map((x) => x.edit), [true, false, false, false]);
+  assert.strictEqual((await s.act({ act: 'hp', id: 'kim', value: '-1' })).ok, true);
+  assert.strictEqual((await s.act({ act: 'hp', id: 'ogre', value: '0' })).ok, false);
+  assert.strictEqual((await s.act({ act: 'go', id: 'spy' })).ok, false, 'a token they can\'t see');
+  assert.deepStrictEqual([r.writes.length, r.went, said.length], [1, null, 2]);
+  assert.deepStrictEqual(await s.table({ bars: true }), { ok: false });
+  r.canned(['CHARACTER_UPDATE']); await wait();
+  assert.deepStrictEqual(last().view.tiles.map((x) => x.edit), [true, false, false, true]);
+});
+
+test('strip: the GM Aid putting something back is said; anybody else\'s change, or a token that isn\'t its, is not', async (t) => {
+  const r = fakeRoom(room(), 'GM'), { s, said } = run(t, r), before = r.items;
+  await s.started;
+  await s.act({ act: 'init', id: 'kim', value: '3' });
+  r.set(r.items.map((i) => Object.assign({}, i, { position: { x: 9, y: 9 } })));
+  assert.deepStrictEqual(said, []);
+  r.set(before);
+  assert.deepStrictEqual(said, ['The GM Aid put its initiative back. Change it there.']);
+  r.set(before);
+  await s.act({ act: 'hp', id: 'kim', value: '20/90' });
+  r.set(r.items.map((i) => (i.id === 'kim' ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [B]: hp(20, 60, { 'temporary health': 5 }) }) }) : i)));
+  assert.strictEqual(said[1], 'The GM Aid put its maximum Hit Points back. Change it there.');
+  await s.act({ act: 'init', id: 'hand', value: '3' });
+  r.set(before);
+  assert.strictEqual(said.length, 2);
+});
+
+test('strip: the GM\'s choice of bars is the room\'s', async (t) => {
+  const r = fakeRoom(room(), 'GM'), gm = run(t, r);
+  await gm.s.started;
+  assert.deepStrictEqual(await gm.s.table({ bars: true }), { ok: true });
+  assert.deepStrictEqual([r.room[ST.ROOM], gm.last().room], [{ v: 1, bars: true }, { bars: true }]);
+  const p = fakeRoom(room(), 'PLAYER'), player = run(t, p);
+  p.room = { [ST.ROOM]: { v: 1, bars: true } };
+  await player.s.started;
+  assert.deepStrictEqual([player.last().view.tiles[1].hurt, player.last().view.tiles[1].hp], [60, null]);
+  p.roomed({}); await wait();
+  assert.strictEqual(player.last().view.tiles[1].hurt, null);
 });
 
 test('strip: the manifest\'s paths are whole paths from the site root, to files that exist', () => {
