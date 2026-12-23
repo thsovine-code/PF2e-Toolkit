@@ -18,7 +18,7 @@ test('the action pool: three actions, less what stunned or slowed take, plus qui
 });
 
 test('costs: a two-action activity is blocked with one action left, and a used reaction blocks the rest', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   let tr = O.freshTracker();
   assert.strictEqual(see(ch, 'Sudden Charge', tr).status, 'ready');
   tr = O.use(tr, opt(ch, 'Stride'));
@@ -31,7 +31,7 @@ test('costs: a two-action activity is blocked with one action left, and a used r
 });
 
 test('the multiple attack penalty: every attack-trait action counts, agile weapons take less', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   let tr = O.freshTracker();
   assert.strictEqual(see(ch, 'Guisarme', tr).roll.bonus, 30);
   tr = O.use(tr, opt(ch, 'Trip'));                                   // an Athletics attack counts too
@@ -45,7 +45,7 @@ test('the multiple attack penalty: every attack-trait action counts, agile weapo
 });
 
 test('conditions change the numbers through the shared rules: frightened, prone, clumsy', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   assert.strictEqual(see(ch, 'Guisarme', withConds(['frightened', 2])).roll.bonus, 28);
   assert.strictEqual(see(ch, 'Guisarme', withConds(['prone'])).roll.bonus, 28, 'prone: -2 circumstance to attacks');
   assert.strictEqual(see(ch, 'Guisarme', withConds(['frightened', 1], ['sickened', 2])).roll.bonus, 28, 'status penalties do not stack');
@@ -53,7 +53,7 @@ test('conditions change the numbers through the shared rules: frightened, prone,
 });
 
 test('prone: only Crawl and Stand move you, Stand lights up, and standing takes off the off-guard prone brought', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   let tr = withConds(['prone']);
   assert.ok(tr.conditions.some((c) => c.key === 'off-guard'));
   assert.deepStrictEqual(see(ch, 'Stride', tr).reasons, ['Prone: only Crawl or Stand.']);
@@ -66,7 +66,7 @@ test('prone: only Crawl and Stand move you, Stand lights up, and standing takes 
 });
 
 test('grabbed and restrained: no moving, Escape lights up, restrained also stops attacks', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const grabbed = withConds(['grabbed']);
   assert.match(see(ch, 'Stride', grabbed).reasons[0], /Grabbed/);
   assert.strictEqual(see(ch, 'Escape', grabbed).status, 'unlocked');
@@ -76,7 +76,7 @@ test('grabbed and restrained: no moving, Escape lights up, restrained also stops
 });
 
 test('traits: one flourish a turn, press needs an attack first, open only before one', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   let tr = O.use(O.freshTracker(), opt(ch, 'Sudden Charge'));
   assert.match(see(ch, 'Whirlwind Strike', tr).reasons.join(' ') + see(ch, 'Sudden Charge', tr).reasons.join(' '), /flourish/);
   const press = { id: 'x:press', name: 'Test Press', cost: 1, traits: ['press'], requirements: '', frequency: '', group: 'offense' };
@@ -95,7 +95,7 @@ test('requirements the app knows: shield raised, panache; ones it does not are l
   const raised = O.use(O.freshTracker(), opt(bard, 'Raise a Shield'));
   assert.strictEqual(raised.states.shieldRaised, true);
   assert.strictEqual(O.assess(sb, ctxFor(bard, raised)).status, 'unlocked');
-  assert.deepStrictEqual(O.assess(sb, ctxFor(character('yaratza'), raised)).reasons, ['You have no shield.']);
+  assert.deepStrictEqual(O.assess(sb, ctxFor(character('fighter'), raised)).reasons, ['You have no shield.']);
 
   const sw = character('swashbuckler');
   const fin = opt(sw, 'Confident Finisher');
@@ -104,7 +104,7 @@ test('requirements the app knows: shield raised, panache; ones it does not are l
   assert.strictEqual(O.assess(fin, ctxFor(sw, withPanache)).status, 'unlocked');
   assert.strictEqual(O.use(withPanache, fin).states.panache, false, 'a finisher spends panache');
 
-  const ch = character('yaratza');
+  const ch = character('fighter');
   assert.deepStrictEqual(see(ch, 'Brutish Shove').reasons, ['Press: make an attack first.'], 'a press action, before any attack');
   const bs = see(ch, 'Brutish Shove', O.use(O.freshTracker(), opt(ch, 'Guisarme')));
   assert.strictEqual(bs.status, 'unlocked', 'after a Strike');
@@ -112,7 +112,7 @@ test('requirements the app knows: shield raised, panache; ones it does not are l
 });
 
 test('the loadout: what a character starts holding, and what is free', () => {
-  const y = character('yaratza'), sw = character('swashbuckler'), bard = character('bard'), ranger = character('ranger');
+  const y = character('fighter'), sw = character('swashbuckler'), bard = character('bard'), ranger = character('ranger');
   const names = (ch) => O.loadout(ch, O.defaultLoadout(ch)).held.map((h) => h.name + '/' + h.hands);
   assert.deepStrictEqual(names(y), ['Guisarme/2']);
   assert.deepStrictEqual(names(sw), ['Flail/1', 'Buckler/0'], 'a buckler is strapped on and takes no hand');
@@ -211,7 +211,7 @@ test('sweep and twin: what this turn\'s Strikes hit before, and at whom', () => 
 });
 
 test('hands: a Strike needs its weapon in hand, and a bow both hands to fire', () => {
-  const y = character('yaratza');
+  const y = character('fighter');
   let tr = O.freshTracker(y);
   assert.strictEqual(see(y, 'Guisarme', tr).status, 'ready');
   assert.strictEqual(see(y, 'Fist', tr).status, 'ready', 'fists need nothing drawn');
@@ -232,7 +232,7 @@ test('hands: a Strike needs its weapon in hand, and a bow both hands to fire', (
 });
 
 test('hands: free-hand maneuvers, Climb, two-handed grips and two-weapon feats', () => {
-  const y = character('yaratza'), sw = character('swashbuckler'), ranger = character('ranger');
+  const y = character('fighter'), sw = character('swashbuckler'), ranger = character('ranger');
   let tr = O.freshTracker(y);                                          // guisarme in both hands
   assert.deepStrictEqual(see(y, 'Grapple', tr).reasons, ['No free hand.']);
   assert.strictEqual(see(y, 'Trip', tr).status, 'ready', 'the guisarme has the trip trait');
@@ -348,7 +348,7 @@ test('strike extras: Precise Strike follows panache, a Finisher replaces it for 
 });
 
 test('strike extras: Rage follows the Raging state, and Vicious Swing stays its own card', () => {
-  const y = character('yaratza');
+  const y = character('fighter');
   assert.deepStrictEqual(O.extrasOf(y), [], 'Vicious Swing is an activity card, not a switch');
   const barb = JSON.parse(JSON.stringify(y));
   barb.sheet.description = barb.sheet.description.replace(/^Fighter 15/, 'Barbarian 15') + '\nFury Instinct';
@@ -410,7 +410,7 @@ test('frequency: "once per round" comes back next turn, "once per day" only afte
   assert.strictEqual(O.frequencyOf('once per 10 minutes').resets, 'encounter');
   assert.strictEqual(O.frequencyOf('three times per day').limit, 3);
   assert.strictEqual(O.frequencyOf('no limit'), null);
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const daily = { id: 'x:daily', name: 'Daily Thing', cost: 1, traits: [], requirements: '', frequency: 'once per day', group: 'feat' };
   const perRound = { id: 'x:round', name: 'Round Thing', cost: 1, traits: [], requirements: '', frequency: 'once per round', group: 'feat' };
   const chx = Object.assign({}, ch, { options: ch.options.concat([daily, perRound]) });
@@ -512,7 +512,7 @@ test('ending a turn twice changes nothing, and a new turn after End turn does no
 });
 
 test('a planned turn: each step assessed after the ones before it; moving a step changes what it can do', () => {
-  const ya = character('yaratza');
+  const ya = character('fighter');
   const tr = O.freshTracker(ya);
   const plan = [{ key: 'a', id: opt(ya, 'Brutish Shove').id }, { key: 'b', id: opt(ya, 'Trip').id }, { key: 'c', id: opt(ya, 'Stride').id }, { key: 'd', id: opt(ya, 'Stride').id }];
   const look = (p, t) => O.planTurn(t || tr, ya, p).steps.map((s) => s.view && s.view.status);
@@ -620,7 +620,7 @@ test('the filter, dimmed cards and the hit points box', () => {
 });
 
 test('attacks counted for the multiple attack penalty: the attack trait, and activities that make Strikes', () => {
-  const ya = character('yaratza'), rg = character('ranger'), sw = character('swashbuckler');
+  const ya = character('fighter'), rg = character('ranger'), sw = character('swashbuckler');
   const n = (ch, name) => O.attackCount(opt(ch, name));
   assert.deepStrictEqual([n(ya, 'Trip'), n(ya, 'Guisarme'), n(ya, 'Brutish Shove'), n(ya, 'Vicious Swing'), n(sw, 'Confident Finisher'), n(rg, 'Twin Takedown')], [1, 1, 1, 2, 1, 2]);
   assert.deepStrictEqual([n(ya, 'Stride'), n(ya, 'Reactive Strike'), n(ya, 'Demoralize')], [0, 0, 0]);
@@ -628,7 +628,7 @@ test('attacks counted for the multiple attack penalty: the attack trait, and act
 });
 
 test('Strike activities: read from their text, with the weapon, penalty and damage for each Strike', () => {
-  const ya = character('yaratza'), rg = character('ranger');
+  const ya = character('fighter'), rg = character('ranger');
   const fresh = O.freshTracker(ya);
   const strikes = (ch, name, tr, pick) => O.activityStrikes(opt(ch, name), ch, tr || O.freshTracker(ch), pick);
   const guisarme = opt(ya, 'Guisarme').strike.bonus;
@@ -679,7 +679,7 @@ test('Strike activities: read from their text, with the weapon, penalty and dama
 });
 
 test('targets: the DC for each roll, lowered by their conditions, and what skill actions do to them', () => {
-  const ya = character('yaratza');
+  const ya = character('fighter');
   const SA = require('../../shared/src/skill-actions');
   const act = (n) => SA.ACTIONS.find((a) => a.name === n);
   let tr = O.addTarget(O.freshTracker(ya), { name: 'Ogre', ac: 17, fortitude: '11', reflex: 5, will: 4, perception: '', maxHp: 50 });
@@ -726,7 +726,7 @@ test('targets: the DC for each roll, lowered by their conditions, and what skill
 });
 
 test('critical specialization on the target: its condition, after a save against the class DC for some', () => {
-  const ya = character('yaratza');
+  const ya = character('fighter');
   const tr = O.addTarget(O.freshTracker(ya), { name: 'Ogre', ac: 17, fortitude: 11 });
   const id = tr.targetId;
   const on = (g, d) => O.applyCritSpec(tr, id, g, ya, d);
@@ -828,7 +828,7 @@ test('critical specialization: by weapon group, from what gives it, on critical 
   assert.ok(!O.attackOutcome(opt(sw, 'Flail'), 'success', sw).spec, 'only on a critical hit');
   assert.ok(!O.attackOutcome(opt(sw, 'Flail'), 'criticalSuccess').spec, 'no character, no effect');
 
-  const ya = character('yaratza');
+  const ya = character('fighter');
   assert.strictEqual(ya.classDc, 34);
   const dagger = O.critSpec(opt(ya, 'Dagger'), ya);
   assert.strictEqual(dagger.text, 'The target takes 1d6 persistent bleed damage + 2.');
@@ -860,7 +860,7 @@ test('attack outcomes: hit, critical hit with deadly and fatal, miss; a spell at
 
 test('a hit told after the roll spends what lasts until a hit, and only that', () => {
   const fs = require('fs'), path = require('path');
-  const pdf = require('../../shared/src/pdf-text').extractLines(fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'test', 'fixtures', 'huskatha-pathbuilder2e.pdf')));
+  const pdf = require('../../shared/src/pdf-text').extractLines(fs.readFileSync(path.join(__dirname, '..', '..', 'shared', 'test', 'fixtures', 'ranger15-pathbuilder2e.pdf')));
   const rg = require('../src/character').characterFromPdf(pdf, require('./helpers').getLibs());
   const x = O.extrasOf(rg).find((e) => e.until === 'hit');
   assert.ok(x, 'the ranger has a precision edge');
@@ -902,7 +902,7 @@ test('save spells: each of the target\'s results, basic or the spell\'s own, and
 });
 
 test('training: trained-only actions are blocked for an untrained character', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   assert.match(see(ch, 'Pick a Lock').reasons.join(' '), /Needs training in Thievery/);
   assert.ok(!see(ch, 'Treat Wounds').reasons.some((r) => /training/.test(r)), 'she is trained in Medicine');
 });
@@ -910,7 +910,7 @@ test('training: trained-only actions are blocked for an untrained character', ()
 test('states offered: shield for someone with one, panache for a swashbuckler', () => {
   assert.deepStrictEqual(O.statesFor(character('bard')).map((s) => s.key), ['shieldRaised']);
   assert.ok(O.statesFor(character('swashbuckler')).some((s) => s.key === 'panache'));
-  const states = O.statesFor(character('yaratza'));
+  const states = O.statesFor(character('fighter'));
   assert.deepStrictEqual(states.filter((s) => !s.stance), [], 'Shield Block but no shield: nothing to raise');
   assert.deepStrictEqual(states.map((s) => s.label), ['Disruptive Stance'], 'the stance they have is a state to be in');
 });
@@ -927,7 +927,7 @@ test('spells: slowed blocks a two-action cast with one action left; Heal spends 
 });
 
 test('using an option never changes the tracker it was given', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const tr = O.freshTracker();
   O.use(tr, opt(ch, 'Guisarme'));
   assert.deepStrictEqual(tr, O.freshTracker());
@@ -1011,7 +1011,7 @@ test('dying: down at 0 HP, hit while down, recovery checks, back up, Heroic Reco
 });
 
 test('Aid: any trained skill, picked on the card; blocked until Prepare to Aid, which a new turn or Aid itself ends', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const C = require('../src/character');
   const aid = opt(ch, 'Aid'), prep = opt(ch, 'Prepare to Aid');
   assert.ok(prep, 'Prepare to Aid has a card');
@@ -1042,7 +1042,7 @@ test('Aid: any trained skill, picked on the card; blocked until Prepare to Aid, 
 });
 
 test('a plan step after Prepare to Aid sees Aid open, with the skill picked on the card', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const aid = opt(ch, 'Aid'), prep = opt(ch, 'Prepare to Aid'), other = O.skillChoices(aid, ch).slice(-1)[0];
   const res = O.planTurn(O.freshTracker(), ch, [{ key: 'a', id: prep.id }, { key: 'b', id: aid.id }], { skillPick: { [aid.id]: other } });
   assert.strictEqual(res.steps[1].view.status, 'unlocked');
@@ -1050,7 +1050,7 @@ test('a plan step after Prepare to Aid sees Aid open, with the skill picked on t
 });
 
 test('Escape: Athletics or Acrobatics, the better one first', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const C = require('../src/character');
   const esc = opt(ch, 'Escape');
   const choices = O.skillChoices(esc, ch);

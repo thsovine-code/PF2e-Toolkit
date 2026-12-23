@@ -18,7 +18,7 @@ test('the PDF reader runs in a browser too: no zlib, the browser\'s own unpackin
   page.self = page;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'shared', 'src', 'pdf-text.js'), 'utf8'), page);
   assert.ok(page.PF2EPdfText, 'window.PF2EPdfText');
-  const bytes = fs.readFileSync(fixture('stannis'));
+  const bytes = fs.readFileSync(fixture('fighter6'));
   const inBrowser = await page.PF2EPdfText.extractLinesAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   assert.deepStrictEqual(JSON.parse(JSON.stringify(inBrowser)), JSON.parse(JSON.stringify(PDF.extractLines(bytes))));
   await assert.rejects(page.PF2EPdfText.extractLinesAsync(new Uint8Array([104, 105])), /not a PDF/, 'refused in plain words');
@@ -26,9 +26,9 @@ test('the PDF reader runs in a browser too: no zlib, the browser\'s own unpackin
 });
 
 test('a fighter from a PDF: numbers, Strikes with their traits and hands, feats matched to the reference lists', () => {
-  const ch = fromPdf('stannis');
+  const ch = fromPdf('fighter6');
   assert.ok(!ch.error, ch.error);
-  assert.deepStrictEqual([ch.name, ch.className, ch.level, ch.sheet.ac, ch.sheet.hp, ch.fromPdf], ['Stannis Bearathian', 'Fighter', 6, 25, 88, true]);
+  assert.deepStrictEqual([ch.name, ch.className, ch.level, ch.sheet.ac, ch.sheet.hp, ch.fromPdf], [test.nameOf('fighter6'), 'Fighter', 6, 25, 88, true]);
   const sword = opt(ch, 'Bastard Sword');
   assert.ok(sword, 'named as the GM Aid\'s roller names it, without "+1 Striking"');
   assert.deepStrictEqual(sword.strike.hands, { hold: 1, strike: 1, twoHand: 12 }, 'found in the gear list under its runes');
@@ -44,7 +44,7 @@ test('a fighter from a PDF: numbers, Strikes with their traits and hands, feats 
 });
 
 test('a PDF: an ability the lists lack keeps its own text, items are Items, and the player\'s notes stay out', () => {
-  const hk = fromPdf('huskatha');
+  const hk = fromPdf('ranger15');
   assert.deepStrictEqual([opt(hk, 'Hunt Prey').cost, opt(hk, 'Hunt Prey').group], [1, 'feat'], 'a class feature the PDF shows as an action is one');
   assert.strictEqual(opt(hk, 'Gecko Potion').source, 'Item');
   const own = opt(hk, 'Precision Damage');
@@ -57,29 +57,30 @@ test('a PDF: an ability the lists lack keeps its own text, items are Items, and 
   assert.strictEqual(O.spellUse(hk, {}).byOption[opt(hk, 'Gravity Weapon').id].kind, 'focus', 'Focus Points from the PDF');
   assert.deepStrictEqual(O.extrasOf(hk).map((x) => x.name).includes('Precision edge'), true, 'strike extras from class and level');
 
-  const sp = fromPdf('sprocket');
+  const sp = fromPdf('gunslinger5');
   assert.deepStrictEqual(sp.shields.map((s) => [s.name, s.ac, s.buckler]), [['Buckler', 1, true]], 'a shield from the items, without its stats in the name');
   assert.deepStrictEqual(opt(sp, 'Fist').strike.hands, { hold: 0, strike: 0, twoHand: null });
 });
 
 test('a pet\'s PDF is not a character, and what is not a stat block is refused in plain words', () => {
-  assert.match(fromPdf('mannis-pet').error, /pet/);
-  assert.strictEqual(fromPdf('mannis-pet').pet, true, 'the app then adds it to a character');
+  assert.match(fromPdf('bear-pet').error, /pet/);
+  assert.strictEqual(fromPdf('bear-pet').pet, true, 'the app then adds it to a character');
   assert.match(C.characterFromPdf([], getLibs()).error, /stat block/);
 });
 
 test('a pet\'s PDF is its owner\'s companion: name, stage, Strikes and Support', () => {
-  const pet = C.companionFromPdf(PDF.extractLines(fs.readFileSync(fixture('mannis-pet'))));
-  assert.deepStrictEqual([pet.id, pet.name, pet.species, pet.level, pet.mature, pet.hpMax], ['pet-mannis', 'Mannis', 'Mature Bear', 6, true, 62]);
-  const ch = C.attachCompanions(fromPdf('stannis'), [pet]);
-  const jaws = ch.options.find((o) => o.id === 'pet:pet-mannis:strike:s0'), claw = ch.options.find((o) => o.id === 'pet:pet-mannis:strike:s1');
+  const pet = C.companionFromPdf(PDF.extractLines(fs.readFileSync(fixture('bear-pet'))));
+  const name = test.nameOf('bear-pet').split(' - ')[0], id = 'pet-' + C.slug(name);
+  assert.deepStrictEqual([pet.id, pet.name, pet.species, pet.level, pet.mature, pet.hpMax], [id, name, 'Mature Bear', 6, true, 62]);
+  const ch = C.attachCompanions(fromPdf('fighter6'), [pet]);
+  const jaws = ch.options.find((o) => o.id === 'pet:' + id + ':strike:s0'), claw = ch.options.find((o) => o.id === 'pet:' + id + ':strike:s1');
   assert.deepStrictEqual([jaws.name, jaws.strike.bonus, claw.name, claw.strike.agile], ['Jaws', 12, 'Claw', true]);
-  assert.ok(O.extrasOf(ch).some((x) => x.id === 'support:pet-mannis' && x.formula === '1d8' && x.type === 'slashing'));
-  assert.match(C.companionFromPdf(PDF.extractLines(fs.readFileSync(fixture('stannis')))).error, /not a pet/);
+  assert.ok(O.extrasOf(ch).some((x) => x.id === 'support:' + id && x.formula === '1d8' && x.type === 'slashing'));
+  assert.match(C.companionFromPdf(PDF.extractLines(fs.readFileSync(fixture('fighter6')))).error, /not a pet/);
 });
 
 test('a JSON and a PDF of the same character are one character: the PDF updates it', () => {
-  assert.strictEqual(fromPdf('stannis').id, C.slug('Stannis Bearathian'));
+  assert.strictEqual(fromPdf('fighter6').id, C.slug(test.nameOf('fighter6')));
 });
 
 /* A made-up necromancer's stat block, as the PDF reader hands it over: "**bold** plain", ◆ for an action icon. */

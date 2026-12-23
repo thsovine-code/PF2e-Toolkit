@@ -29,8 +29,8 @@ test('every basic action in core-actions.json is found in the shared actions lis
 });
 
 test('a fighter export: numbers from the shared converter, one Strike per weapon, feats sorted by what they do', () => {
-  const ch = character('yaratza');
-  assert.strictEqual(ch.name, 'Yaratza- real II');
+  const ch = character('fighter');
+  assert.strictEqual(ch.name, test.nameOf('fighter15'));
   assert.strictEqual(ch.level, 15);
   assert.strictEqual(ch.className, 'Fighter');
   assert.strictEqual(ch.sheet.ac, 36);
@@ -45,7 +45,7 @@ test('a fighter export: numbers from the shared converter, one Strike per weapon
 });
 
 test('a class feature that hands out a reaction shows as that reaction, by its Remaster name', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   const rs = opt(ch, 'Reactive Strike');
   assert.strictEqual(rs.cost, 'reaction', 'Pathbuilder says Attack of Opportunity');
   assert.strictEqual(rs.group, 'reaction');
@@ -85,11 +85,11 @@ test('spells become cards with their cast time as the cost, and a choice of acti
 
 test('a shield is found in the armour list with its bonus from the gear list', () => {
   assert.deepStrictEqual(character('bard').shield, { name: 'Buckler', ac: 1, hardness: 3, hp: 6 });
-  assert.strictEqual(character('yaratza').shield, null);
+  assert.strictEqual(character('fighter').shield, null);
 });
 
 test('skill bonuses: the sheet for trained skills, the ability modifier for untrained ones, the best for Recall Knowledge', () => {
-  const ch = character('yaratza');
+  const ch = character('fighter');
   assert.strictEqual(C.skillBonus(ch, 'athletics'), 28);
   assert.strictEqual(C.skillBonus(ch, 'arcana'), 1, 'untrained: Int +1, no proficiency');
   assert.strictEqual(C.skillBonus(ch, 'perception'), 24);
@@ -110,8 +110,8 @@ test('reminders: a feat that names an action shows on its card, with the sentenc
   for (const n of ['Trip', 'Grapple', 'Shove', 'Reposition', 'Disarm']) assert.ok(swr[opt(sw, n).id].some((r) => r.from === 'Titan Wrestler'), n);
   assert.ok(!swr[opt(sw, 'Reactive Strike').id], '"You gain the Reactive Strike reaction" only hands it out');
 
-  const ya = C.reminders(character('yaratza'));
-  const yo = (n) => ya[opt(character('yaratza'), n).id] || [];
+  const ya = C.reminders(character('fighter'));
+  const yo = (n) => ya[opt(character('fighter'), n).id] || [];
   assert.ok(!yo('Shove').some((r) => /Aggressive Block or Brutish Shove/.test(r.text)), 'a sentence about Brutish Shove is not about Shove');
   assert.ok(yo('Step').some((r) => r.from === 'Elf Step'), '"You Step 5 feet twice" names Step');
   assert.ok(!yo('Step').some((r) => r.from === 'Fey Influence'), '"Fleet Step" is another name');
@@ -120,9 +120,9 @@ test('reminders: a feat that names an action shows on its card, with the sentenc
 });
 
 test('Assurance: its skill and value from the feat list, a reminder on every card of that skill', () => {
-  const ya = character('yaratza');
+  const ya = character('fighter');
   assert.deepStrictEqual(Object.keys(ya.assurance), ['athletics']);
-  assert.strictEqual(ya.assurance.athletics, 10 + ya.level + require('../../shared/test/fixtures/yaratza-pathbuilder2e.json').build.proficiencies.athletics);
+  assert.strictEqual(ya.assurance.athletics, 10 + ya.level + require('../../shared/test/fixtures/fighter15-pathbuilder2e.json').build.proficiencies.athletics);
   const rem = C.reminders(ya);
   const trip = rem[opt(ya, 'Trip').id].find((r) => r.kind === 'assurance');
   assert.match(trip.text, new RegExp('take ' + ya.assurance.athletics + ', with no other bonuses'));
@@ -133,7 +133,7 @@ test('Assurance: its skill and value from the feat list, a reminder on every car
 
 test('what is not a Pathbuilder export is refused, and feats the data lacks are listed, not dropped', () => {
   assert.match(C.buildCharacter({ nope: 1 }, getLibs()).error, /Pathbuilder/);
-  const names = character('yaratza').unmatched.map((u) => u.name);
+  const names = character('fighter').unmatched.map((u) => u.name);
   assert.ok(names.includes('Knockdown'), names.join(', '));
 });
 
@@ -143,8 +143,8 @@ test('skill ranks: the letter for each skill from the export (U, T, E, M, L), lo
   assert.strictEqual(C.skillRank(sw, null), null);
 });
 
-test('saves that change a result: Juggernaut, Evasion and Bravery (against fear) for Yaratza', () => {
-  const ups = C.saveUpgrades(character('yaratza'));
+test('saves that change a result: Juggernaut, Evasion and Bravery (against fear) for the fighter', () => {
+  const ups = C.saveUpgrades(character('fighter'));
   const one = (stat) => ups[stat].map((u) => [u.from, u.fromDegree, u.toDegree, u.against]);
   assert.deepStrictEqual(one('fortitude'), [['Juggernaut', 'success', 'criticalSuccess', null]]);
   assert.deepStrictEqual(one('reflex'), [['Evasion', 'success', 'criticalSuccess', null]]);
@@ -181,17 +181,17 @@ function necromancer(level, specials) {
 }
 
 test('a PDF\'s class: every feature up to its level, and the choice it names in brackets', () => {
-  const h = pdfOf('huskatha');                     // Ranger 15; the PDF names five class features and "Hunter's Edge (Precision)"
+  const h = pdfOf('ranger15');                     // Ranger 15; the PDF names five class features and "Hunter's Edge (Precision)"
   for (const n of ['Precision', 'Natural Reflexes', 'Greater Natural Reflexes', 'Warden\'s Endurance', 'Weapon Specialization']) assert.ok(names(h).includes(n), n);
   assert.deepStrictEqual(h.classChoices, [{ feature: 'Hunter\'s Edge', options: ['Flurry', 'Outwit', 'Precision', 'Vindicator'], picked: 'Precision', by: 'sheet' }]);
   assert.strictEqual(opt(h, 'Precision').choiceOf, 'Hunter\'s Edge');
   assert.ok(!names(h).includes('Flurry'), 'only the edge it chose');
   assert.deepStrictEqual(C.saveUpgrades(h).reflex.map((u) => u.from), ['Natural Reflexes', 'Greater Natural Reflexes'], 'so the save reminders find them');
-  assert.ok(names(pdfOf('sprocket')).includes('Way of the Sniper'), '"Gunslinger\'s Way (Way of the Sniper)"');
+  assert.ok(names(pdfOf('gunslinger5')).includes('Way of the Sniper'), '"Gunslinger\'s Way (Way of the Sniper)"');
 });
 
 test('a feature it has under an older name is not added again; nothing past its level is', () => {
-  const y = character('yaratza');                  // Fighter 15 with Evasion, Juggernaut and Attack of Opportunity
+  const y = character('fighter');                  // Fighter 15 with Evasion, Juggernaut and Attack of Opportunity
   assert.ok(names(y).includes('Fighter Weapon Mastery') && names(y).includes('Weapon Legend'));
   for (const n of ['Tempered Reflexes', 'Battle Hardened']) assert.ok(!names(y).includes(n), n + ' is the Evasion or Juggernaut it has');
   assert.ok(!names(y).includes('Versatile Legend'), 'a 19th-level feature');

@@ -5,7 +5,7 @@ const path = require('path');
 const { extractLines } = require('../src/pdf-text');
 const PB = require('../src/pathbuilder');
 
-const pdfBytes = () => fs.readFileSync(path.join(__dirname, 'fixtures', 'stannis-pathbuilder2e.pdf'));
+const pdfBytes = () => fs.readFileSync(path.join(__dirname, 'fixtures', 'fighter6-pathbuilder2e.pdf'));
 let read = null;
 const readLines = () => read || (read = extractLines(pdfBytes()));
 const convert = (opts) => PB.convertStatBlock(readLines(), opts);
@@ -19,7 +19,7 @@ const HEAD = [L('*Test PC', '*Wizard 5'), L('*Medium', '*Human'), L('*Perception
 test('the extractor reads the lines of a Chromium-made PDF, in order, with bold and icons', () => {
   const lines = readLines();
   assert.strictEqual(lines.length, 65);
-  assert.deepStrictEqual(lines[0].items.map((i) => [i.text.trim(), i.bold]), [['Stannis Bearathian', true], ['Fighter 6', true]], 'name and level are separate runs');
+  assert.deepStrictEqual(lines[0].items.map((i) => [i.text.trim(), i.bold]), [[test.nameOf('fighter6'), true], ['Fighter 6', true]], 'name and level are separate runs');
   assert.deepStrictEqual(lines[1].items.map((i) => i.text.trim()), ['Large', 'Awakened Animal', 'Running Animal', 'Humanoid'], 'each trait chip is one run');
   assert.strictEqual(text(lines[2]), 'Perception +13; Darkvision');
   assert.deepStrictEqual(lines[2].items.map((i) => i.bold), [true, false], 'the label is bold, its value is not');
@@ -49,7 +49,7 @@ test('a file that is not a readable PDF is refused in plain words, never with a 
 test('the PDF becomes a character: numbers, skills, strikes with their traits, and rules text', () => {
   const r = convert();
   const s = r.sheet;
-  assert.deepStrictEqual([r.name, r.level, s.size, s.rarity], ['Stannis Bearathian', 6, 'Large', 'common']);
+  assert.deepStrictEqual([r.name, r.level, s.size, s.rarity], [test.nameOf('fighter6'), 6, 'Large', 'common']);
   assert.deepStrictEqual(r.stats, { ac: 25, fort: 13, ref: 12, will: 13, hpMax: 88, resistances: [] });
   assert.deepStrictEqual(s.traits, ['awakened-animal', 'running-animal', 'humanoid']);
   assert.deepStrictEqual(s.perception, { mod: 13, senses: ['darkvision'] });
@@ -148,13 +148,13 @@ test('anything that is not a Pathbuilder stat block is refused politely, and odd
   assert.strictEqual(PB.ensureSheet(min.sheet).name, 'Test PC');
 });
 
-test('a PDF printed with browser headers and footers, single-stream pages and plain trait chips (Huskatha)', () => {
-  const hl = extractLines(fs.readFileSync(path.join(__dirname, 'fixtures', 'huskatha-pathbuilder2e.pdf')));
+test('a PDF printed with browser headers and footers, single-stream pages and plain trait chips', () => {
+  const hl = extractLines(fs.readFileSync(path.join(__dirname, 'fixtures', 'ranger15-pathbuilder2e.pdf')));
   assert.ok(hl.length > 100, 'the page text is found when /Contents is one stream reference');
   assert.ok(!hl.some((l) => /pathbuilder2e\.com|^\d+\/\d+\/\d+,/.test(text(l))), 'the date header and address footer are dropped');
   const r = PB.convertStatBlock(hl);
   assert.strictEqual(r.error, undefined);
-  assert.strictEqual(r.name, 'Huskatha');
+  assert.strictEqual(r.name, test.nameOf('ranger15'));
   assert.strictEqual(r.level, 15);
   assert.strictEqual(r.sheet.size, 'Small');
   assert.deepStrictEqual(r.sheet.traits, ['gnome', 'sensate-gnome', 'humanoid'], 'the alignment chip is not a trait');
@@ -168,9 +168,9 @@ test('a PDF printed with browser headers and footers, single-stream pages and pl
 });
 
 test('pdf: a PC with a shield ("AC 23 (24 with shield raised); Fort ...") is read, with the shield note, initiative note and precision damage', () => {
-  const r = PB.convertStatBlock(extractLines(fs.readFileSync(path.join(__dirname, 'fixtures', 'sprocket-pathbuilder2e.pdf'))), {});
+  const r = PB.convertStatBlock(extractLines(fs.readFileSync(path.join(__dirname, 'fixtures', 'gunslinger5-pathbuilder2e.pdf'))), {});
   assert.ok(!r.error, r.error);
-  assert.strictEqual(r.name, 'Sword Seeking Sprocket');
+  assert.strictEqual(r.name, test.nameOf('gunslinger5'));
   assert.strictEqual(r.level, 5);
   assert.deepStrictEqual({ ac: r.stats.ac, fort: r.stats.fort, ref: r.stats.ref, will: r.stats.will, hp: r.stats.hpMax }, { ac: 23, fort: 12, ref: 13, will: 10, hp: 65 });
   assert.strictEqual(r.sheet.acDetails, '24 with shield raised', 'the bracket after AC becomes the AC note');
@@ -191,8 +191,8 @@ test('pdf: a PC with a shield ("AC 23 (24 with shield raised); Fort ...") is rea
 });
 
 test('a pet\'s stat block PDF reads like a character\'s, and is known for a pet by its minion trait', () => {
-  const r = PB.convertStatBlock(extractLines(fs.readFileSync(path.join(__dirname, 'fixtures', 'mannis-pet-pathbuilder2e.pdf'))));
-  assert.deepStrictEqual([r.name, r.level, r.sheet.size, r.sheet.traits], ['Mannis - Mature Bear', 6, 'Medium', ['minion', 'animal']]);
+  const r = PB.convertStatBlock(extractLines(fs.readFileSync(path.join(__dirname, 'fixtures', 'bear-pet-pathbuilder2e.pdf'))));
+  assert.deepStrictEqual([r.name, r.level, r.sheet.size, r.sheet.traits], [test.nameOf('bear-pet'), 6, 'Medium', ['minion', 'animal']]);
   assert.deepStrictEqual(r.stats, { ac: 24, fort: 13, ref: 13, will: 12, hpMax: 62, resistances: [] });
   assert.deepStrictEqual(r.sheet.skills, { acrobatics: 8, athletics: 9, intimidation: 10, stealth: 8, survival: 10 });
   assert.deepStrictEqual(r.sheet.strikes.map((s) => [s.name, s.bonus, s.traits, s.damage]), [

@@ -70,7 +70,7 @@ test('weapons: traits and reach by name, fists, and the two halves of a combinat
 });
 
 test('a Pathbuilder JSON\'s strikes get their weapon traits; a PDF\'s keep the ones it printed', () => {
-  const sheet = PB.convertBuild(PB.findBuilds(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'yaratza-pathbuilder2e.json'), 'utf8')))[0]).sheet;
+  const sheet = PB.convertBuild(PB.findBuilds(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fighter15-pathbuilder2e.json'), 'utf8')))[0]).sheet;
   assert.ok(PB.isJsonSheet(sheet));
   assert.ok(!PB.isJsonSheet({ name: 'X', description: 'Imported from a Pathbuilder 2e PDF.' }) && !PB.isJsonSheet(null));
   const before = JSON.stringify(sheet.strikes), out = RF.pcStrikes(gear, sheet.strikes, true), by = (n) => out.find((s) => s.name === n);

@@ -709,11 +709,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - Edit files with the editing tools, not PowerShell `Get-Content`/`Set-Content`: Windows PowerShell reads them as
   ANSI and writes a byte-order mark.
 - Add a test for each fix or feature. Player tests use `player/test/helpers.js`, which builds characters from the
-  user's real Yaratza export (`shared/test/fixtures`) and the demos.
+  user's real level 15 fighter (`shared/test/fixtures`) and the demos. The exports there have neutral file names, and
+  `names.txt` beside them says what each character is called (`nameOf` in `shared/test/private.js`): never write a real
+  character's name in a test, a comment or a note.
 
 ## Checking in a browser
 
 Run `npm run serve` in the background, open `http://localhost:8770/player/` in the browser pane at about 1600x1000.
 The app instance: `document.getElementById('app').__vue_app__._container._vnode.component.proxy` (e.g.
 `vm.loadDemo('bard')`, `vm.addFromJson(json)`). The user's real export can be loaded with
-`fetch('../shared/test/fixtures/yaratza-pathbuilder2e.json')`.
+`fetch('../shared/test/fixtures/fighter15-pathbuilder2e.json')`.

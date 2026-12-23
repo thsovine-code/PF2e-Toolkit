@@ -90,7 +90,7 @@ test('slots come from a creature\'s Foundry file, and for creatures imported ear
 });
 
 test('a Pathbuilder JSON brings a spontaneous caster\'s slots and the Focus Points', () => {
-  const build = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'yaratza-pathbuilder2e.json'), 'utf8')).build;
+  const build = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fighter15-pathbuilder2e.json'), 'utf8')).build;
   build.spellCasters = [{ name: 'Sorcerer', magicTradition: 'arcane', spellcastingType: 'spontaneous', ability: 'cha', proficiency: 2, innate: false, perDay: [5, 4, 3], spells: [{ spellLevel: 1, list: ['Fear'] }] }];
   const casting = PB.convertBuild(build).sheet.spellcasting;
   assert.deepStrictEqual(casting[0].slots, { 1: 4, 2: 3 });

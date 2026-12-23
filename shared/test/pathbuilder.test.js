@@ -4,12 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const PB = require('../src/pathbuilder');
 
-const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'yaratza-pathbuilder2e.json'), 'utf8'));   // read by each test
+const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'fighter15-pathbuilder2e.json'), 'utf8'));   // read by each test
 const convert = (opts) => PB.convertBuild(PB.findBuilds(fixture())[0], opts);
 
 test('a Pathbuilder export is found whether it holds one character, a list, or a builds array', () => {
   assert.strictEqual(PB.findBuilds(fixture()).length, 1);
-  assert.strictEqual(PB.findBuilds(fixture())[0].name, 'Yaratza- real II');
+  assert.strictEqual(PB.findBuilds(fixture())[0].name, test.nameOf('fighter15'));
   assert.strictEqual(PB.findBuilds([fixture(), fixture().build]).length, 2);
   assert.strictEqual(PB.findBuilds({ builds: [fixture(), fixture()] }).length, 2);
   assert.strictEqual(PB.findBuilds(fixture().build).length, 1, 'the bare build');
@@ -19,7 +19,7 @@ test('a Pathbuilder export is found whether it holds one character, a list, or a
 test('defences, perception, saves and HP come out as on the character sheet', () => {
   const r = convert();
   const s = r.sheet;
-  assert.strictEqual(r.name, 'Yaratza- real II');
+  assert.strictEqual(r.name, test.nameOf('fighter15'));
   assert.strictEqual(r.level, 15);
   assert.strictEqual(s.ac, 36, "Pathbuilder's own AC total");
   assert.deepStrictEqual(s.saves, { fortitude: 27, reflex: 27, will: 22 });

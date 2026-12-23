@@ -2054,7 +2054,7 @@
     const names = new Set((ch.options || []).concat(ch.passives || []).map((o) => C.key(o.name)));
     const text = (ch.options || []).map((o) => o.requirements || '').join(' ');
     const out = [];
-    // Only with a shield in the armour list: Shield Block alone (Yaratza has it, with no shield) is no reason to offer it.
+    // Only with a shield in the armour list: Shield Block alone (a fighter has it, with no shield) is no reason to offer it.
     const sh = (ch.shields && ch.shields[0]) || ch.shield;
     if (sh) out.push({ key: 'shieldRaised', label: 'Shield raised', tip: 'A shield in hand (or a buckler with that hand free of weapons): its bonus to AC until your next turn.' });
     if (names.has('panache') || /panache/i.test(text)) out.push({ key: 'panache', label: 'Panache', tip: 'Finishers need it; using one ends it.' });

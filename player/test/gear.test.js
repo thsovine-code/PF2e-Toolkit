@@ -153,7 +153,7 @@ test('gear: a character or tracker saved before this has no gear, and nothing br
 
 priv('gear: a PDF gives items and counts, but no coins or bags; the stand-in armor of a JSON is left out', () => {
   const PT = require('../../shared/src/pdf-text'), fs = require('fs'), fix = path.join(ROOT, 'shared', 'test', 'fixtures');
-  const ch = C.characterFromPdf(PT.extractLines(fs.readFileSync(path.join(fix, 'sprocket-pathbuilder2e.pdf'))), getLibs()), g = ch.gear;
+  const ch = C.characterFromPdf(PT.extractLines(fs.readFileSync(path.join(fix, 'gunslinger5-pathbuilder2e.pdf'))), getLibs()), g = ch.gear;
   assert.deepEqual([g.from, g.coins], ['pdf', null]);
   const by = (n) => g.items.find((i) => i.name === n);
   assert.equal(by('Healing Potion (Lesser)').n, 4);
@@ -161,5 +161,5 @@ priv('gear: a PDF gives items and counts, but no coins or bags; the stand-in arm
   assert.equal(by('Buckler').card, 'shield:0');
   assert.equal(by('+1 Leather').place, 'worn');
   assert.equal(G.view(ch, {}).coinsKnown, false);
-  assert.equal(character('yaratza').gear.items.filter((i) => i.kind === 'armor').length, 1);
+  assert.equal(character('fighter').gear.items.filter((i) => i.kind === 'armor').length, 1);
 });

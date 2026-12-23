@@ -66,7 +66,7 @@ test('extras: precision damage, weaknesses and what is not doubled against a tar
 test('extras: a pet\'s Support Benefit is its owner\'s', () => {
   const pet = (name) => ({ id: 'b', name, sheet: { name, abilities: [{ name: 'Support Benefit', text: 'Until the start of your next turn, each time you hit a creature with a Strike, the creature takes 1d8 slashing damage from the bear. If your bear is nimble or savage, the slashing damage increases to 2d8.' }] } });
   const got = (name) => SX.apply(sheet('Fighter', 6), [strike()], null, [pet(name)])[0].extras[0].label;
-  assert.deepStrictEqual([got('Mannis - Mature Bear'), got('Mannis - Savage Bear')], ['Support: Mannis - Mature Bear +1d8 slashing', 'Support: Mannis - Savage Bear +2d8 slashing']);
+  assert.deepStrictEqual([got('Rufus - Mature Bear'), got('Rufus - Savage Bear')], ['Support: Rufus - Mature Bear +1d8 slashing', 'Support: Rufus - Savage Bear +2d8 slashing']);
 });
 test('extras: a Spellstrike carries a spell with an attack in the Strike, and one with a save beside it', () => {
   const sp = (name, more) => Object.assign({ name, castRank: 3, time: '2', traits: [], damage: [{ formula: '3d6', type: 'fire' }], save: null }, more);

@@ -13,7 +13,7 @@ function getLibs() {
   return libs;
 }
 const files = {
-  yaratza: path.join(ROOT, 'shared', 'test', 'fixtures', 'yaratza-pathbuilder2e.json'),
+  fighter: path.join(ROOT, 'shared', 'test', 'fixtures', 'fighter15-pathbuilder2e.json'),
   bard: path.join(ROOT, 'player', 'data', 'examples', 'bard.json'),
   swashbuckler: path.join(ROOT, 'player', 'data', 'examples', 'swashbuckler.json'),
   rogue: path.join(ROOT, 'player', 'data', 'examples', 'rogue.json'),

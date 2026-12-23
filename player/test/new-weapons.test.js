@@ -83,7 +83,7 @@ nodeTest('familiarity: from the feats, in both steps, by trait, name and group',
 });
 
 test('a fighter\'s mastered group is told from the weapon the file names', () => {
-  const base = character('yaratza'), f = base.maths;
+  const base = character('fighter'), f = base.maths;
   assert.deepEqual(f.groups, { polearm: 'Guisarme' });
   assert.deepEqual(['Halberd', 'Longsword', 'Dagger'].map((n) => RC.proficiency(f, rec(n)).rank), [8, 6, 6]);
   assert.equal(RC.proficiency(f, rec('Phalanx Piercer')).rank, 6, 'the file\'s own rank for one weapon');
