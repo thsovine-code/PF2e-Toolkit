@@ -910,7 +910,9 @@ test('training: trained-only actions are blocked for an untrained character', ()
 test('states offered: shield for someone with one, panache for a swashbuckler', () => {
   assert.deepStrictEqual(O.statesFor(character('bard')).map((s) => s.key), ['shieldRaised']);
   assert.ok(O.statesFor(character('swashbuckler')).some((s) => s.key === 'panache'));
-  assert.deepStrictEqual(O.statesFor(character('yaratza')), [], 'Shield Block but no shield: nothing to raise');
+  const states = O.statesFor(character('yaratza'));
+  assert.deepStrictEqual(states.filter((s) => !s.stance), [], 'Shield Block but no shield: nothing to raise');
+  assert.deepStrictEqual(states.map((s) => s.label), ['Disruptive Stance'], 'the stance they have is a state to be in');
 });
 
 test('spells: slowed blocks a two-action cast with one action left; Heal spends what it is cast with', () => {

@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=f8de4d84">
+<link rel="stylesheet" href="src/styles.css?v=031d2c21">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -874,6 +874,7 @@
             </div>
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
             <div class="lb" v-for="(p, i) in putsShown(e)" :key="'put' + i"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">{{ putText(p) }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
+            <div class="lb" v-for="(b, i) in e.buffs || []" :key="'buff' + i"><template v-if="!b.done"><button class="mini-btn primary" v-if="!b.allies" @click="putBuff(e, b)">{{ b.make.bare ? 'Keep its time on me' : 'Put on me' }}: {{ b.label ? b.label + ', ' : '' }}{{ b.text }}</button><button class="mini-btn" v-if="allies.length" @click="giveBuff(e, b)">Give to allies&hellip;</button><span class="quiet" v-else-if="b.allies">Your allies: {{ b.text }}</span></template><span class="quiet" v-else>{{ b.done }}</span></div>
             <div class="lb" v-if="e.item"><span class="quiet">{{ itemLeft(e) === null ? '' : itemLeft(e) + ' left.' }}</span> <button class="mini-btn" v-if="itemTaken(e) || itemLeft(e)" @click="itemBack(e)" :title="'Changes the count of ' + e.item.name + ' in Gear'">{{ itemTaken(e) ? 'Put 1 back' : 'Take 1 off' }}</button></div>
             <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="(e.effect.key || e.item) && !(e.effect.form && e.effect.form.bare) && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
             <div class="ls quiet" v-if="e.allySend || e.initSend">GM Aid: {{ e.sendNote }}</div>
@@ -926,18 +927,20 @@
             <!-- a save spell: what each of the target's results does; its damage rolled once, read off for each target -->
             <div class="quiet" v-if="e.save && spellDisrupted(e)">The Strike critically failed, so the spell is disrupted: no save, no damage.</div>
             <div class="saves" v-else-if="e.save">
-              <div class="quiet">The target's {{ e.save.basic ? 'basic ' : '' }}{{ cap(e.save.statistic) }} save<span v-if="e.save.dc"> against DC {{ e.save.dc }}</span>:</div>
+              <div class="quiet" v-if="e.save.none">No save<span v-if="!e.targetRoll">: tell the GM who takes it</span>.</div>
+              <div class="quiet" v-else>The target's {{ e.save.basic ? 'basic ' : '' }}{{ cap(e.save.statistic) }} save<span v-if="e.save.dc"> against DC {{ e.save.dc }}</span>:</div>
               <!-- The GM rolls a live creature's save (unless Settings lets you): click the result they tell you. -->
               <div v-for="r in e.save.results" :key="r.degree" class="save-row" :class="[r.degree, { theirs: e.targetRoll && e.targetRoll.degree === r.degree, pickable: gmRollsSave(e) }]"
                 @click="gmRollsSave(e) && pickSaveResult(e, r)" :title="gmRollsSave(e) ? 'The GM rolls ' + target.name + '\'s save: click the result they say' : null">
                 <b>{{ r.label }}</b> {{ r.text }}<span class="took" v-if="r.after"> &rarr; {{ afterText(r.after) }}</span>
               </div>
-              <div class="lb" v-if="target && target[e.save.statistic] !== null && e.save.dc && !e.targetRoll && (!target.live || (prefs.targetSaves && !numbersHidden(target)))">
+              <div class="lb" v-if="target && !e.save.none && target[e.save.statistic] !== null && e.save.dc && !e.targetRoll && (!target.live || (prefs.targetSaves && !numbersHidden(target)))">
                 <button class="mini-btn" @click="rollTargetSave(e)">Roll {{ target.name }}'s save ({{ targetStat(target, targetStats.find(s => s.key === e.save.statistic)).text }})</button>
               </div>
               <div class="quiet" v-if="gmRollsSave(e)">The GM rolls {{ target.name }}'s save: click the result they say.</div>
               <div class="their-roll" v-if="e.targetRoll">
-                <template v-if="e.targetRoll.told">{{ e.targetRoll.name }}, as the GM says: <b>{{ saveRowFor(e).label }}</b></template>
+                <template v-if="e.targetRoll.sure">For {{ e.targetRoll.name }}</template>
+                <template v-else-if="e.targetRoll.told">{{ e.targetRoll.name }}, as the GM says: <b>{{ saveRowFor(e).label }}</b></template>
                 <template v-else>{{ e.targetRoll.name }} rolled {{ e.targetRoll.total }} (d20 {{ e.targetRoll.natural }} {{ signed(e.targetRoll.bonus) }}): <b>{{ saveRowFor(e).label }}</b></template>
                 <button class="mini-btn" v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && !e.appliedTo && targets.find(t => t.id === e.targetRoll.id && !t.live)" @click="hurtTarget(targets.find(t => t.id === e.targetRoll.id), saveRowFor(e).after.total, 'damage', e)">Apply {{ saveRowFor(e).after.total }} to {{ e.targetRoll.name }}</button>
                 <template v-if="e.rolled && saveRowFor(e).after && saveRowFor(e).after.total && targets.find(t => t.id === e.targetRoll.id && t.live && t.damage && (!t.dead || e.sentTo))">
@@ -1504,6 +1507,7 @@
       <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
       </span>
+      <select v-if="variantsOf(c.o)" class="rank-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select>
       <b class="sr-dmg" v-if="c.o.strike">{{ damageText(c.o, c.view) }}</b>
       <b class="sr-dmg" v-else-if="spellDamage(c.o)">{{ spellDamage(c.o) }}</b>
       <span class="sr-count" v-if="c.view.spell" :class="{ out: c.view.spell.left <= 0 }" :title="spellCount(c.view)">{{ c.view.spell.left }}/{{ c.view.spell.max }}</span>
@@ -1603,7 +1607,7 @@
         :title="x.tip + (x.auto ? ' On ' + x.auto + '.' : '')" @click="toggleExtra(x)">{{ x.label }}</button>
     </div>
     <p class="meta" v-if="c.o.spell && spellLine(c.o)">{{ spellLine(c.o) }}<span v-if="spellDamage(c.o, step)"> &middot; <b>{{ spellDamage(c.o, step) }}</b></span></p>
-    <p class="meta" v-if="c.o.ability"><b>{{ c.o.ability.heal ? 'Heals' : 'Damage' }}</b> {{ abilityRoll(c.o) }}</p>
+    <p class="meta" v-if="c.o.ability"><b>{{ c.o.ability.heal ? 'Heals' : (c.o.ability.damage || []).length ? 'Damage' : '' }}</b> {{ abilityRoll(c.o) }}</p>
     <p class="meta" v-if="c.o.perform"><b>Check</b> {{ performText(c.o) }}</p>
     <p class="meta" v-if="cascadeTypes(c)"><b>Damage type</b>
       <select class="act-pick" :value="cascadeTypes(c).includes(pickOf(c.o).type) ? pickOf(c.o).type : 'force'" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in cascadeTypes(c)" :key="t" :value="t">{{ t }}</option></select></p>
@@ -1614,6 +1618,9 @@
     <p class="meta" v-for="g in givesOf(c.o)" :key="g.name"><b>{{ g.name }}</b> {{ g.text }}</p>
     <p class="meta" v-if="choiceOf(c.o)"><b>Choose</b>
       <select class="act-pick" :value="choiceOf(c.o).at" @change="setPick(c.o, { choice: Number($event.target.value) })" :aria-label="'Choice for ' + c.o.name"><option v-for="(x, i) in choiceOf(c.o).list" :key="i" :value="i">{{ x.label }}</option></select></p>
+    <p class="meta" v-if="variantsOf(c.o)"><b>Choose</b>
+      <select class="act-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select></p>
+    <p class="meta" v-if="c.o.note"><b>Note</b> {{ c.o.note }}</p>
     <p class="meta" v-if="c.o.types"><b>Damage type</b>
       <select class="act-pick" :value="pickOf(c.o).type || c.o.types[0]" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in c.o.types" :key="t" :value="t">{{ t }}</option></select>
       <label v-if="c.o.boost"><input type="checkbox" :checked="!!pickOf(c.o).boost" @change="setPick(c.o, { boost: $event.target.checked })"> Boosted (d{{ c.o.boost }}s)</label></p>
@@ -1714,6 +1721,7 @@
     <div class="extras fx-offers" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
+    <div class="actions" v-if="c.o.happens"><button class="btn small" @click="happen(c.o)" title="Its moment has come: what it does goes in the rolls, for no action">It happens</button></div>
     <div class="actions" v-if="c.o.group !== 'passive'">
       <button v-if="!step && drawOf(c)" class="btn small primary" :class="{ muted: drawOf(c).error }" @click="drawAndUse(c)" :title="drawOf(c).error || (drawsAndUses(c.o) ? 'Draw it, then use it' : 'Draw it: Interact')">
         <span class="cost">{{ drawOf(c).cost ? glyph(drawOf(c).cost) : '' }}{{ drawsAndUses(c.o) ? glyph(c.o.cost) : '' }}</span> {{ !drawsAndUses(c.o) ? 'Draw' : c.o.strike ? 'Draw and throw' : 'Draw and use' }}
@@ -1753,7 +1761,7 @@
 <script src="../shared/vendor/vue.global.prod.js?v=4feb36fc"></script>
 <script src="../shared/src/dice.js?v=d90bb441"></script>
 <script src="../shared/src/remote-dice.js?v=1b0483c3"></script>
-<script src="../shared/src/rules.js?v=cfe39608"></script>
+<script src="../shared/src/rules.js?v=aff21c99"></script>
 <script src="../shared/src/search.js?v=dda09bb2"></script>
 <script src="../shared/src/spells.js?v=154bc686"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
@@ -1762,18 +1770,18 @@
 <script src="../shared/src/damage-text.js?v=e6dba3b0"></script>
 <script src="../shared/src/combat.js?v=bedf207b"></script>
 <script src="../shared/src/reference.js?v=6d3125f3"></script>
-<script src="../shared/src/strike-extras.js?v=28c37192"></script>
+<script src="../shared/src/strike-extras.js?v=9d1bbdfc"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=d85f0329"></script>
+<script src="../shared/src/effects.js?v=ec2137dc"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/gear.js?v=a20a303e"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
-<script src="src/character.js?v=f7596ccc"></script>
+<script src="src/character.js?v=72637f81"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=3e8363dc"></script>
-<script src="src/abilities.js?v=9a9b8670"></script>
+<script src="src/options.js?v=a317f9a1"></script>
+<script src="src/abilities.js?v=db942a81"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1782,6 +1790,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=2eaba40c"></script>
+<script src="src/app.js?v=9ab7c555"></script>
 </body>
 </html>

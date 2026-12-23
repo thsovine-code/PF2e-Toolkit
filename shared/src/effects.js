@@ -149,7 +149,7 @@
 
   /* ---------- Words ---------- */
   const TARGET_WORDS = { all: 'all checks and DCs', attack: 'attack rolls', damage: 'damage', ac: 'AC', saves: 'saves', fortitude: 'Fortitude', reflex: 'Reflex', will: 'Will', perception: 'Perception',
-    skills: 'skill checks', spell: 'spell attacks and DCs', dcs: 'spell and class DCs', strikes: 'weapon and unarmed attacks', unarmed: 'unarmed attacks', dexattack: 'Dexterity attacks', lore: 'Lore', spelldc: 'spell DCs', speed: 'Speeds, in feet' };
+    skills: 'skill checks', spell: 'spell attacks and DCs', dcs: 'spell and class DCs', strikes: 'weapon and unarmed attacks', strikedamage: 'Strike damage', unarmed: 'unarmed attacks', dexattack: 'Dexterity attacks', lore: 'Lore', spelldc: 'spell DCs', speed: 'Speeds, in feet' };
   const targetWord = (t) => TARGET_WORDS[t] || (/^skill:/.test(t) ? t.slice(6).replace(/\b\w/g, (c) => c.toUpperCase()) : t);
   /** "+1 status to attack rolls, damage (against fear)" */
   function modText(m) { return signed(m.value) + (m.type === 'untyped' ? '' : ' ' + m.type) + ' to ' + m.targets.map(targetWord).join(', ') + (m.when ? ' (' + m.when + ')' : ''); }

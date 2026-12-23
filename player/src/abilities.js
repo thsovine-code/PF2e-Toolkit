@@ -62,19 +62,26 @@
     const th = o.thralls || {};      // what the thralls it destroys give (options.js thrallUse)
     if (kind === 'damage' && th.drain) return true;
     if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap || o.regain || o.fast)) return true;
+    // what an entry by hand gives (abilities.json): effects, Strike switches, attacks of its own, a check's damage
+    if (kind === 'bonus' && o.buff) return true;
+    if (kind === 'damage' && o.buff && o.buff.some((b) => (b.mods || []).some((m) => /damage\b/.test(m)))) return true;
+    if (kind === 'damage' && (o.extras || (o.hurts && !o.attacks))) return true;
+    if (kind === 'damage' && o.attacks) return !ch || !ch.maths || (ch.options || []).some((x) => x.strike && x.strike.from === o.name);
+    if (kind === 'healing' && (o.variants || []).some((v) => v.heal)) return true;
     if (kind === 'condition' && (o.put || o.strikeBy || o.gives)) return true;
     if (o.by) return true;                                   // another card does it
     if (kind === 'healing' && o.gives) return true;
     if (kind === 'damage' && (o.extra || o.on || (o.choose && o.choose.some((x) => x.damage)))) return true;
     if (kind === 'bonus' && (o.guard || o.check || o.choose || (o.strikeBy && o.strikeBy.attack))) return true;
-    if (kind === 'bonus' && o.strikeBy && o.strikeBy.damage) return true;
+    if ((kind === 'bonus' || kind === 'damage') && o.strikeBy && o.strikeBy.damage) return true;
     // what each save result puts on the target, and damage each result names for itself (Blood Infusion's bleed)
     const results = (o.spell || o.ability) && O.saveResults(o);
     if (kind === 'condition' && results && results.results.some((r) => O.saveConditions(o, r.degree).length)) return true;
     if (kind === 'damage' && results && results.results.some((r) => new RegExp('\\d(?:d\\d+)?\\)? (?:persistent )?(?:' + TYPES + ')\\b', 'i').test(r.text))) return true;
     if (o.strike) return kind !== 'healing';
     if (kind === 'damage') {
-      if (o.ability && o.ability.damage) return true;
+      if (o.ability && o.ability.damage && (o.ability.damage.length || !o.sure)) return true;
+      if (o.cast || (o.variants || []).some((v) => (v.damage || []).length)) return true;
       if (o.spell && (o.spell.damage || []).length) return true;
       if (O.healingCheck(o, ch, 0)) return true;
       const a = O.strikeActivity(o, ch);
@@ -92,8 +99,9 @@
    * actions everyone has, and a companion's, whose text is its stat block. */
   function gaps(o, ch) {
     if (!o || o.pet || !o.text || /^core:/.test(o.id)) return [];
-    const found = does(O.textOf(o)), passive = o.cost === null && !o.spell;
-    return KINDS.filter((k) => found[k.key] && !(passive && (k.key === 'condition' || k.key === 'bonus')) && !handles(o, ch, k.key))
+    // misses: what the text says without a number the report can see, so it is still marked (Thrash)
+    const found = Object.assign(does(O.textOf(o)), o.misses), passive = o.cost === null && !o.spell;
+    return KINDS.filter((k) => found[k.key] && !(passive && (k.key === 'condition' || k.key === 'bonus')) && !(o.mentions || []).includes(k.key) && ((o.misses || {})[k.key] || !handles(o, ch, k.key)))
       .map((k) => ({ kind: k.key, label: k.label, text: found[k.key] }));
   }
 
@@ -104,7 +112,7 @@
     const parts = C.splitText(rec.text), cost = C.costOf(rec);
     // what it rolls, with its formulas not worked out: enough to know that the app rolls it
     const e = libs && C.abilityEntry(rec.name, { raw: libs }, rec.source || ' ');
-    return Object.assign({ ability: e && !e.rider && cost !== null ? e : null, rider: (e && e.rider) || null, id: 'rec:' + rec.name, name: rec.name, cost, traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
+    return Object.assign({ ability: e && !e.rider && (cost !== null || (libs.abilities || {})[rec.name]) ? e : null, rider: (e && e.rider) || null, id: 'rec:' + rec.name, name: rec.name, cost, traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
       frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) }, C.handFor(rec.name, libs));
   }
   /** A spell of the spell list as a card. */
@@ -130,7 +138,7 @@
         .concat(once(libs.spells).filter((s) => mine(s)).map((r) => ({ type: 'spell', o: spellCard(r, libs) })));
       // someone of the class at level 20, for the strike extras its class features give
       const ch = { level: 20, options: [], passives: [], sheet: { level: 20, description: c.name + ' 20', abilities: [], abilityMods: { int: 4 } } };
-      const doing = items.filter((x) => { const d = does(x.o.text); return x.o.cost === null ? d.damage || d.healing : Object.keys(d).length; });
+      const doing = items.filter((x) => { const d = Object.assign(does(x.o.text), x.o.misses); for (const k of x.o.mentions || []) delete d[k]; return x.o.cost === null ? d.damage || d.healing : Object.keys(d).length; });
       const left = items.map((x) => ({ name: x.o.name, level: x.o.level, type: x.type, gaps: gaps(x.o, ch) })).filter((x) => x.gaps.length);
       return { name: c.name, total: items.length, does: doing.length, done: doing.length - left.length, gaps: left.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)) };
     });

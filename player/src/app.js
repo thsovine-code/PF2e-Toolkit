@@ -156,7 +156,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoStance: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -264,6 +264,7 @@
       { key: 'autoHealRoll', label: 'Roll healing straight away', hint: 'For healing with no check: potions, spells, abilities. Off: a Roll healing button.' },
       { key: 'autoHealApply', label: 'Give the healing rolled', hint: 'To the ally picked in Allies or on the card, else to you when it is an item of yours or can only heal you. Off: buttons for you and your allies.' },
       { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
+      { key: 'autoStance', label: 'Keep track of my stance', hint: 'Using a stance puts you in it, with its bonuses and attacks, and ends the one before. Off: switch it on in States.' },
       { key: 'autoResults', label: 'Put a skill action\'s result on', hint: 'Prone from a Trip, frightened from Demoralize, on your target or on you, once the result is known. Off: a button.' },
       { key: 'autoLife', label: 'Dying and wounded follow my Hit Points', hint: 'Going down, being hit while down, and getting up again. The GM Aid keeps them itself while you are linked to it.' },
       { key: 'autoNextPlan', label: 'End turn clears This turn', hint: 'And shows your next turn, with every action back, to plan while the others act. Off: the steps stay on the bar until your next turn starts.', needs: 'planTurn' },
@@ -479,7 +480,7 @@
       /** The exploration plan played out (O.planExplore). */
       exploreResult() {
         if (!this.character || !this.exploring || !this.prefs.planExplore) return { steps: [], add: 0, start: 0 };
-        return O.planExplore(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, durations: this.prefs.autoDurations, uses: this.prefs.autoUses });
+        return O.planExplore(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, durations: this.prefs.autoDurations, uses: this.prefs.autoUses });
       },
       /** Initiative as it stands (O.initiative), and what you do while the party travels. */
       initNow() { return this.tracker && this.character ? O.initiative(this.tracker, this.character, { byHand: !this.prefs.autoOngoing }) : null; },
@@ -521,7 +522,7 @@
       /** The plan played out: { steps, end } (O.planTurn). */
       planResult() {
         if (!this.character || !this.tracker || !this.planOn) return { steps: [], end: this.tracker };
-        return O.planTurn(this.planFrom, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo });
+        return O.planTurn(this.planFrom, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo });
       },
       unbuiltNames() { return Object.values(this.unbuilt).map((ch) => ch.name); },
       /** Saved characters an older version built, with no file kept to build them again from. */
@@ -894,8 +895,8 @@
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }))
           .concat(this.staffNow && this.staffNow.pool ? [{ name: this.staffNow.list.find((x) => x.prepared).name, pools: [Object.assign({ use: this.staffNow.pool }, this.staffNow.pool)] }] : []);
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
-      ctx() { return this.planPending || this.nextUp ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo }) : this.ctxNow; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, picks: this.activityPick, countAmmo: !this.prefs.waveAmmo } : null; },
+      ctx() { return this.planPending || this.nextUp ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo, picks: this.activityPick }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
         const out = [];
@@ -923,10 +924,13 @@
         if (!this.planPending && !this.nextUp) return this.allCards;
         return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctxNow) }));
       },
+      /** The passives that do something when their moment comes, as cards. */
+      moments() { return this.character ? this.character.passives.filter((o) => o.happens).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : []; },
       counts() {
         const out = {};
         for (const g of GROUPS) out[g.key] = { all: 0, open: 0 };
         for (const c of this.cards) { const k = sectionOf(c.o.group), n = out[k] || (out[k] = { all: 0, open: 0 }); n.all++; if (this.lookOf(c) !== 'blocked') n.open++; }
+        if (out.reaction && !this.exploring) { out.reaction.all += this.moments.length; out.reaction.open += this.moments.length; }
         if (this.character) out.passive = { all: this.character.passives.length, open: this.character.passives.length };
         return out;
       },
@@ -1040,13 +1044,15 @@
           // In an encounter exploration and downtime are out of the way; a search still finds them.
           if (g.key === 'exploration' && !this.exploring && !q) continue;
           if (g.key === 'passive') {
-            const list = this.character ? this.character.passives.filter(match).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
+            const list = this.character ? this.character.passives.filter((o) => match(o) && !(o.happens && !this.exploring)).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : [];
             if (list.length) out.push({ group: g, cards: dimLast(list), hidden: 0 });
             continue;
           }
           // (every reaction stays here, the ones in the Reactions column too)
           // each of the section's groups sorted on its own, in the section's order (the Strikes first in Offense)
           const list = [].concat(...(g.has || [g.key]).map((k) => O.sortCards(this.cards.filter((c) => c.o.group === k && match(c.o) && part(c.o)), this.prefs.sortBy, view === 'now')));
+          // the passives with a button for their moment (Stunning Blows, Resilient Touch) are used like a free action
+          if (g.key === 'reaction' && !this.exploring) list.push(...this.moments.filter((c) => match(c.o)));
           const hideBlocked = this.prefs.hideBlocked && !q;
           const untrained = (c) => this.prefs.hideUntrained && !q && c.o.skill && !c.o.strike && !c.o.spell && this.rankOf(c) === 'U';
           const h = hide(list, g.key, (c) => (hideBlocked && this.lookOf(c) === 'blocked' ? 'blocked' : untrained(c) ? 'untrained' : niche(c) ? 'niche' : ''));
@@ -1372,6 +1378,7 @@
       },
       /** A save spell's badge, or an ability's with a save: "Reflex DC 22 · basic", coloured by the save. null for a card with no save. */
       saveBadge(o) {
+        if (o.variants) o = O.pickedCard(o, this.activityPick[o.id]);
         const sv = (o.spell || o.ability || {}).save;
         if (!sv || !sv.statistic) return null;
         const stat = String(sv.statistic).toLowerCase();
@@ -1399,11 +1406,15 @@
         });
       },
       vitalTip(o, step, n) { const r = O.vitalKind(o) && this.vitalRows(o, step).find((x) => x.n === n); return r ? ': ' + r.where + ', ' + r.text : ''; },
-      spellDamage(o, step) {
+      spellDamage(o, step, pick) {
         const at = this.castRank[o.id];
+        // by the number of actions (Qi Blast): each one's
+        if (!pick && o.variants && o.variants[0].actions) return o.variants.map((v, i) => this.spellDamage(o, step, { variant: i })).join(' / ');
         let d = o.spell && Array.isArray(o.spell.damage) ? o.spell.damage : [];
-        if (at && o.spell.base && at !== Number(o.spell.rank)) d = SP.damageAt(o.spell.base, at);    // heightened in a higher slot
-        const mends = O.healSpell(o, this.character, { castRank: at });
+        const p = o.variants ? O.pickedCard(o, pick || this.activityPick[o.id]) : o;
+        if (p.cast) d = O.spellEntries(p, at);
+        else if (at && o.spell.base && at !== Number(o.spell.rank)) d = SP.damageAt(o.spell.base, at);    // heightened in a higher slot
+        const mends = O.healSpell(p, this.character, { castRank: at });
         if (mends) return Dice.merge(mends.heal) + ' healing';
         if (O.vitalKind(o) && this.vitalMode(o, step) === 'heal') return d.map((x) => Dice.merge(x.formula)).join(' + ') + ' healing';
         if (o.spell) d = O.damageWith(d, O.damageStat(o), O.whoOf(this.character, this.shown)).damage;
@@ -1413,6 +1424,7 @@
       abilityRoll(o) {
         if (!o.ability) return '';
         o = o.crash ? this.crashOf(o).o : O.pickedCard(o, this.activityPick[o.id]);
+        if (!o.ability.heal && !(o.ability.damage || []).length) return '';
         if (o.ability.heal) return Dice.merge(o.ability.heal) + ' HP';
         return O.damageWith(o.ability.damage, O.damageStat(o), O.whoOf(this.character, this.shown)).damage.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
       },
@@ -2188,13 +2200,14 @@
       /** An activity made: its actions and attacks spent, then each Strike rolled in the log with its own damage, and
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
-        const o = card.o, a = av.activity, ch = this.character, n = av.strikes.length, useId = Date.now() + Math.random(), before = this.tracker, made = [];
-        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 }, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId });
+        const o = this.nowOf(card.o), a = av.activity, ch = this.character, n = av.strikes.length, useId = Date.now() + Math.random(), before = this.tracker, made = [];
+        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 }, keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo, useId });
         const sp = av.spell, tu = O.thrallUse(o, ch, this.tracker, this.activityPick[o.id]);
         if (opts && opts.planKey) this.stepDone(tr, opts.planKey);
         const counts = av.mapAdd;
         const main = this.addLog({ title: o.name, sub: this.glyph(o.cost) + ' used' + (o.spell && card.view.spell ? (card.view.spell.left > 0 ? ' · 1 Focus Point' : ' · nothing left to spend') : '') + ' · ' + n + ' Strike' + (n === 1 ? '' : 's') + ' · counts as ' + counts + ' attack' + (counts === 1 ? '' : 's') + (av.lowered ? ' (' + av.lowered + ')' : '') + this.carriedCost(sp) + (a.samePenalty && n > 1 ? ', all at the same penalty' : '') });
         this.addPuts(main, o, null, 'main');
+        this.addBuffs(main, o, null, null);
         if (!o.fx) this.addFx(main, o);
         const chosen = O.choiceOf(o, this.activityPick[o.id]), temp = O.tempOf(o, ch);
         if (chosen) main.sub += ' · ' + chosen.item.label;
@@ -2203,7 +2216,7 @@
           const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
           if (tu && tu.drain && tu.kill) e.drains = tu.kill;      // destroyed on a hit: when its damage is rolled
           if (sp) e.carried = { id: sp.o.id, attack: sp.attack, rank: sp.cantrip ? undefined : sp.rank };
-          Object.assign(e, { damage: s.damage, damageWhy: O.modLine(s.damageMods), attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
+          Object.assign(e, { damage: s.damage, damageWhy: O.modLine(s.damageMods), addTraits: s.addTraits, attack: true, activityId: o.id, strikeName: s.weapon.name, planKey: (opts && opts.planKey) || null });
           made.push(e);
           e.lastStrike = k === n - 1;
           this.addPuts(e, o, e.degree, 'result', e.lastStrike);
@@ -2218,7 +2231,7 @@
         if (o.item && made[0] && !made[0].item) made[0].item = { key: o.item.key, name: o.name, use: useId };      // a fear gem's Strike
         // The save it asks for beside its Strike: Thunderous Strike's of everyone near, Stunning Finisher's of the target it hit.
         const save = (a.conflux || o.ability) && O.saveResults(this.withDcNow(o));
-        if (save) this.putSave(this.addLog({ title: o.name + ': the save', sub: a.conflux ? 'each creature in its area' : 'if the Strike hit', planKey: (opts && opts.planKey) || null }), o, undefined, save);
+        if (save) this.putSave(this.addLog({ title: o.name + (save.none ? ': its damage' : ': the save'), sub: a.conflux ? 'each creature in its area' : 'if the Strike hit', planKey: (opts && opts.planKey) || null }), o, undefined, save);
       },
       /** " · Shocking Grasp, rank 1 slot": what a Spellstrike cast. */
       carriedCost(sp) { return !sp ? '' : ' · ' + sp.o.name + ', ' + (sp.cantrip ? 'a cantrip' : sp.left !== null && sp.left <= 0 ? 'nothing left to spend' : sp.kind === 'focus' ? '1 Focus Point' : sp.kind === 'slots' ? 'rank ' + sp.rank + ' slot' : 'cast for the day'); },
@@ -2267,13 +2280,15 @@
         const view = card.view.roll, fixed = opts && opts.fixed;
         this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
       },
+      /** A card as it works when used: what comes at a later moment (a stance's, an aura's) waits for its own button. */
+      nowOf(o) { return o.later ? Object.assign({}, o, { ability: null, variants: null, cast: null, put: null, gives: null, temp: null, regain: null }) : o; },
       useNow(card, view, actions, opts, pre) {
         const timed = this.timeOf(card.o), who = this.healNow(card.o) ? this.patientRows(card.o).filter((p) => p.on).map((p) => ({ key: p.key, name: p.name })) : [];
-        const o = card.o, useId = o.item || o.strike ? Date.now() + Math.random() : null;
+        const o = this.nowOf(card.o), useId = o.item || o.strike ? Date.now() + Math.random() : null;
         let roll = null;
         if (view) roll = this.rollCheck(o.name, view, o, false, opts && opts.fixed, false, pre);
-        const castRank = this.castRank[o.id], crash = O.crashUse(o, this.character, this.tracker.spells, this.activityPick[o.id]), rolled = crash ? crash.o : O.pickedCard(o, this.activityPick[o.id]);
-        let tr = O.use(this.tracker, o, actions, { character: this.character, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id], spell: O.crashSpell(crash) });
+        const castRank = this.castRank[o.id], crash = O.crashUse(o, this.character, this.tracker.spells, this.activityPick[o.id]), rolled = crash ? crash.o : O.pickedCard(o, this.activityPick[o.id], actions);
+        let tr = O.use(this.tracker, o, actions, { character: this.character, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo, useId, castRank, skillPick: this.skillPick, fixed: opts && opts.fixed, free: opts && opts.free, thrallPick: this.activityPick[o.id], spell: O.crashSpell(crash) });
         const before = this.tracker, tu = O.thrallUse(o, this.character, before, this.activityPick[o.id], castRank);
         if (o.strike) {
           // The damage as it was for this attack goes with the log entry, so Damage there still has a Finisher's dice after
@@ -2287,6 +2302,7 @@
         if (roll && opts && opts.planKey) roll.planKey = opts.planKey;   // its This turn step shows the result once done
         if (roll && !o.strike) this.addPuts(roll, o, roll.degree);
         if (roll && this.hasResult(o)) roll.cardId = o.id;
+        if (roll) this.addBuffs(roll, o, castRank, null);
         // A skill action: what the result does, and on the player what it does to them.
         const act = O.skillAction(o);
         if (act && roll) {
@@ -2321,13 +2337,13 @@
           const adds = O.riders(this.character, vital);
           if (adds.length) e.riders = adds.map((r) => ({ rider: true, title: r.name, text: r.text, n: r.n, canHealMe: r.me, others: r.others }));
           // The other healing spells, and abilities that heal: the same healing to roll.
-          const mends = vital ? null : O.healSpell(o, this.character, { actions, castRank }) || O.abilityHeal(o);
+          const mends = vital ? null : O.healSpell(rolled, this.character, { actions, castRank }) || O.abilityHeal(rolled);
           if (tu && tu.heal) {
             Object.assign(e, { canHealMe: true, healed: tu.heal, outcome: { label: 'Healing', cls: 'success', text: 'You regain ' + tu.heal + ' HP.' + (tu.kill >= 3 ? ' You can also lower your clumsy, enfeebled, frightened, sickened or stupefied by 1.' : ''), applied: [], heal: { formula: String(tu.heal) } } });
           }
           if (tu && tu.command) e.freeStrike = true;
           const temp = O.tempOf(o, this.character, castRank);
-          if (temp) e.riders = (e.riders || []).concat({ rider: true, title: 'Temporary HP', text: temp + ', on ' + (o.cost === 'reaction' ? 'you.' : 'you or an ally.'), n: 0, temp });
+          if (temp) e.riders = (e.riders || []).concat({ rider: true, title: 'Temporary HP', text: temp + ', on ' + (o.cost === 'reaction' || !/\b(?:ally|allies|target|creature)\b/i.test(o.text || '') ? 'you.' : 'you or an ally.'), n: 0, temp });
           const fast = O.fastOf(o, this.character, castRank), regain = O.regainOf(o, this.character, this.tracker);
           if (fast) e.riders = e.riders.concat({ rider: true, title: 'Fast healing', text: fast + ' HP at the start of the target\'s turn, for up to 4 rounds while you Sustain it.', n: fast, canHealMe: true, others: true });
           if (regain) e.riders = (e.riders || []).concat({ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false });
@@ -2336,6 +2352,8 @@
           if (o.item && !o.item.ammo) e.item = { key: o.item.key, name: o.name, use: useId };
           if (o.item && o.item.ammo) e.sub += ' · goes with your next shot, before your turn ends';
           this.addPuts(e, o, null);
+          this.addBuffs(e, rolled, castRank, null);
+          if (rolled.variant) e.sub += ' · ' + rolled.variant.label;
           if (o.guard) e.sub += ' · ' + O.guardText(o, this.character, before);
           if (o.gives) e.riders = (e.riders || []).concat(this.giveRows(o));
           // Taking the stance: its damage and resistance, and what your study gives with it.
@@ -2366,6 +2384,8 @@
       putSave(e, o, castRank, save, plain) {
         // plain, with no damage bonus: Harm and Heal in an area (the one roll heals as well), a Spellstrike's spell (the Strike has it)
         const { damage, damageWhy } = plain ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
+        if (o.results) e.lines = o.results;      // the version used can have results of its own
+        if (save.none && this.target && !this.target.dead) e.targetRoll = { id: this.target.id, name: this.target.name, degree: 'failure', told: true, sure: true };
         Object.assign(e, { spellId: o.id, castRank, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
         // only persistent damage: nothing to roll now, so each result shows what it leaves straight away
         if (damage.length && !e.rollable) save.results.forEach((r) => { r.after = O.damageAfterSave({ total: 0, persistent: damage.map((d) => ({ formula: d.formula, type: d.type })) }, r, save.onSuccess); });
@@ -2451,6 +2471,7 @@
         // the hit or miss is known now: only its own conditions stay (one already put on is left)
         if (act && act.put && !(e.puts || []).some((p) => p.done)) this.addPuts(e, act, degree, 'result', e.lastStrike);
         if (act && act.fx) this.addFx(e, act, undefined, degree);
+        if (act) this.addBuffs(e, act, null, degree);
         e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), hit: out.hit, crit: out.crit, spec: out.spec || null,
           activity: (act ? O.activityOutcome(act, degree, this.character) : []).concat(e.carried ? O.carriedLine(this.optionOf(e.carried.id), e.carried.attack, degree, e.carried.rank) || [] : []) };
       },
@@ -2467,7 +2488,7 @@
         const list = this.reminders[c.o.id] || [];
         return list.filter((r) => r.kind !== 'assurance' || !(c.view.roll && this.assuranceFor(c.o)));
       },
-      optionOf(id) { return this.character && (this.character.options.find((x) => x.id === id) || null); },
+      optionOf(id) { return this.character && (this.character.options.find((x) => x.id === id) || this.character.passives.find((x) => x.id === id && x.happens) || null); },
       /** No DC was typed: the GM says hit or miss. A hit spends what lasts until one (a ranger's precision edge). */
       pickAttack(e, degree) {
         const o = this.optionOf(e.strikeId || e.spellId);
@@ -2899,15 +2920,18 @@
         if (o.put) e.puts = O.putsOf(o, degree, this.character).filter((p) => (!which || !!(p.result && !p.me) === (which === 'result')) && (!p.last || last));
       },
       /** Whether a card's check has a result of its own to show: what its text says, a condition, panache or an effect. */
-      hasResult(o) { return !!(o && !o.strike && !o.spell && (o.put || o.fx || o.traits.includes('bravado') || O.resultLine(o.text, 'success') || O.resultLine(o.text, 'criticalSuccess'))); },
+      hasResult(o) { return !!(o && !o.strike && !o.spell && (o.put || o.fx || o.results || o.hurts || (o.buff || []).some((b) => b.on) || o.traits.includes('bravado') || O.resultLine(o.text, 'success') || O.resultLine(o.text, 'criticalSuccess'))); },
       /** A check's result on its card's own terms, beside a skill action's: its text, its conditions, panache, its effect. */
       cardResult(e, degree) {
         const o = this.optionOf(e.cardId);
         if (!o || !degree) return;
         const act = O.skillAction(o);
-        if (!act && !e.heal) e.outcome = { label: DEGREE_LABEL[degree], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), text: O.resultLine(O.textOf(o), degree) || (degree === 'criticalSuccess' && O.resultLine(O.textOf(o), 'success')) || (/ail/.test(degree) ? 'No effect.' : 'It works: see the card.'), applied: [] };
+        if (!act && !e.heal) e.outcome = { label: DEGREE_LABEL[degree], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), text: O.lineOf(o, degree) || (degree === 'criticalSuccess' && O.lineOf(o, 'success')) || (/ail/.test(degree) ? 'No effect.' : 'It works: see the card.'), applied: [] };
+        const hurts = O.hurtsOf(o, degree, this.character);
+        if (hurts && e.outcome) e.outcome.damage = hurts;
         this.addPuts(e, o, degree);
         if (o.fx) this.addFx(e, o, undefined, degree);
+        this.addBuffs(e, o, null, degree);
         if (e.rollOnly) return;
         const b = O.bravado(o, this.character, this.tracker, degree);
         if (b) { this.setTracker(b.tracker); if (e.outcome) e.outcome.text = (e.outcome.text + ' ' + b.text).trim(); }
@@ -2924,6 +2948,38 @@
         if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
           : { key: fx.entry.key, at: fx.at, encore: enc, harmonized: !!harmonized, allies: !!fx.entry.allies, text: 'Put on me: ' + O.encored({ mods: fx.entry.versions[fx.at].mods }, { encore: enc }).mods.map(EF.modText).join('; ') + (enc && enc.rounds ? ', ' + enc.rounds + ' rounds' : '') };
       },
+      /** The effects a card gives by hand (O.buffsOf), a button each. degree: of its check or Strike, once known. A stance's are on already, with the stance. */
+      addBuffs(e, o, castRank, degree) {
+        if (!o.buff || (O.isStance(o) && this.prefs.autoStance)) return;
+        const had = (e.buffs || []).filter((b) => b.done), list = O.buffsOf(o, this.character, degree, castRank).filter((b) => !had.some((h) => h.make.key === b.make.key));
+        e.buffs = had.concat(list);
+        // the only one, and yours: on by itself, as a listed effect is (Settings, Automation)
+        if (this.prefs.autoFx && !e.rollOnly && list.length === 1 && !had.length && !list[0].allies && !o.happens && (!this.healTo || this.healTo.id === 'me')) this.putBuff(e, e.buffs[e.buffs.length - 1]);
+      },
+      putBuff(e, b) {
+        const made = EF.make(b.make, { inTurn: O.isMyTurn(this.tracker) });
+        if (!made.effect) return;
+        this.setTracker(b.on.reduce((t, id) => O.extraOn(t, id), O.addEffect(this.tracker, made.effect)));
+        b.done = 'On you now: ' + b.text.replace(/\.$/, '') + ', ' + EF.leftText(made.effect) + '.';
+      },
+      giveBuff(e, b) {
+        const made = EF.make(b.make, { inTurn: O.isMyTurn(this.tracker) });
+        if (made.effect) this.openGive({ kind: 'effect', many: b.many, title: e.title, entry: e, effect: made.effect });
+      },
+      /** A passive ability whose moment has come: what it does, in the rolls, for no action. */
+      happen(o) {
+        const picked = O.pickedCard(o, this.activityPick[o.id]), e = this.addLog({ title: o.name, sub: picked.variant ? picked.variant.label : undefined }), temp = O.tempOf(o, this.character), regain = O.regainOf(o, this.character, this.tracker);
+        const mends = O.abilityHeal(picked);
+        e.riders = (temp ? [{ rider: true, title: 'Temporary HP', text: temp + ', for you.', n: 0, temp }] : []).concat(regain ? [{ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false }] : [], o.gives ? this.giveRows(o) : []);
+        if (mends) Object.assign(e, { canHealMe: mends.self, healMany: mends.many, healMine: mends.only, outcome: { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } } });
+        const rank = this.castRank[o.id], save = O.saveResults(this.withDcNow(picked), rank);
+        if (save) this.putSave(e, picked, rank, save);
+        this.addPuts(e, o, null);
+        this.addBuffs(e, picked, null, null);
+        this.doForMe(e);
+        this.flash(o.name + ' is in the rolls.');
+      },
+      variantsOf(o) { return o.variants && o.variants.length > 1 && !(o.costs && o.variants[0].actions) ? o.variants : null; },
       guardText(o) { return O.guardText(o, this.character, this.tracker); },
       givesOf(o) { return O.givesOf(o, this.character); },
       choiceOf(o) { return O.choiceOf(o, this.activityPick[o.id]); },
@@ -2975,7 +3031,7 @@
       /** The conditions the save result picked puts on the target, in one click; the target's Send passes them to the GM. */
       saveCondsOf(e) {
         const o = e.targetRoll && !e.condsOn && this.optionOf(e.spellId);
-        return o && this.targets.some((t) => t.id === e.targetRoll.id && !t.dead) ? O.saveConditions(o, e.targetRoll.degree, e.castRank) : [];
+        return o && this.targets.some((t) => t.id === e.targetRoll.id && !t.dead) ? O.saveConditions(e.lines ? Object.assign({}, o, { results: e.lines }) : o, e.targetRoll.degree, e.castRank) : [];
       },
       condsText(list) { return list.map((c) => this.conditionLabel({ key: c.add, value: c.value })).join(', '); },
       putSaveConds(e) {
@@ -3023,7 +3079,7 @@
         tr.turn.reactionUsed = true;
         if (readied) delete tr.readied;
         const before = this.tracker, useId = Date.now() + Math.random();
-        Object.assign(tr, O.spendShots(tr, this.character, [o], { keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo, useId }));
+        Object.assign(tr, O.spendShots(tr, this.character, [o], { keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo, useId }));
         this.setTracker(tr);
         this.noteShots(before, [o], [e], useId);
       },
@@ -3091,7 +3147,8 @@
           this.flash(this.loadoutNow.buckler ? 'Your buckler hand is holding a weapon: free it to raise the buckler.' : 'Draw your shield first (Hands panel).');
           return;
         }
-        const tr = JSON.parse(JSON.stringify(this.tracker)); tr.states[key] = !tr.states[key]; this.setTracker(tr);
+        if (/^stance:/.test(key)) { this.setTracker(O.setStance(this.tracker, this.character, this.tracker.states[key] ? null : this.optionOf(key.slice(7)))); return; }
+        const tr = JSON.parse(JSON.stringify(key === 'cascade' && !this.tracker.states.cascade ? O.setStance(this.tracker, this.character, null) : this.tracker)); tr.states[key] = !tr.states[key]; this.setTracker(tr);
       },
 
       /* ---------- The Gear tab: every change goes in the layer over the import, with Undo ---------- */
@@ -4108,7 +4165,7 @@
         const list = entries || this.strikeViews[o.id].damage;          // conditions and effects are in it (O.strikeView)
         const why = src ? src.damageWhy : this.damageWhy(o);
         const dd = crit && this.critDice(ok);
-        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: 0 }, crit, traits: o.traits, rng, dice: Dice, doubleDice: dd });
+        const run = (rng) => R.rollWeaponDamage({ entries: list, evaluation: { modifierTotal: 0 }, crit, traits: o.traits.concat((src && src.addTraits) || []), rng, dice: Dice, doubleDice: dd });
         return this.rollWith(o.name + (crit ? (dd ? ' crit (dice doubled)' : ' crit ×2') : ' damage'), run, undefined, { ok, src }).then((out) => {
           const parts = out.pieces.map((p) => (p.label ? p.label + ' ' : '') + p.rolledFormula + ' ' + p.type + ' [' + p.rolled.parts.filter((x) => x.rolls).map((x) => x.rolls.join(', ')).join('; ') + ']').concat(out.extras.map((x) => x.label + ' ' + x.count + 'd' + x.sides + ' [' + x.rolls.join(', ') + ']'), out.persistent.map((p) => 'then ' + p.formula + ' persistent ' + p.type));
           if (src) src.dealt = out.total;

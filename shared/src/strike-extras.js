@@ -80,7 +80,9 @@
   const INSTINCTS = [
     { re: /\bfury instinct\b|instinct \(fury/, dmg: [3, 7, 13] }, { re: /\bdragon instinct\b|instinct \(dragon/, dmg: [4, 8, 16], note: 'If it deals your dragon\'s damage type, add it by hand instead.' },
     { re: /\bgiant instinct\b|instinct \(giant/, dmg: [6, 10, 18], note: 'For the larger weapon.' }, { re: /\banimal instinct\b|instinct \(animal/, dmg: [2, 5, 12], fits: (st) => melee(st) && unarmed(st) },
-    { re: /\bspirit instinct\b|instinct \(spirit/, dmg: [3, 7, 13], type: 'spirit' }, { re: /\bsuperstition instinct\b|instinct \(superstition/, dmg: [3, 7, 13] }
+    { re: /\bspirit instinct\b|instinct \(spirit/, dmg: [3, 7, 13], type: 'spirit' }, { re: /\bsuperstition instinct\b|instinct \(superstition/, dmg: [3, 7, 13] },
+    { re: /\belemental instinct\b|instinct \(elemental/, dmg: [4, 6, 12], note: 'It is your element\'s damage type.' }, { re: /\bdecay instinct\b|instinct \(decay/, dmg: [6, 10, 18], type: 'poison', note: 'For Rotting Rage.' },
+    { re: /\bligneous instinct\b|instinct \(ligneous/, dmg: [6, 10, 18], note: 'For Wooden Rage, at 10 feet less Speed.' }, { re: /\bbloodrager\b/, dmg: [2, 4, 8], note: 'Half of it more as persistent bleed damage.' }
   ];
 
   /** The extras a PC has: [{ id, name, tip, formula, type, precision, single, dice, perDie, weakness, until, group, attacks, kind, fits }].
@@ -135,6 +137,9 @@
     if (is('magus') || has('Spellstrike')) add('spellstrike', 'Spellstrike', { kind: 'spell', attacks: 2, until: 'attack', group: 'activity', fits: melee, tip: 'The Strike carries a spell. One with a spell attack uses the Strike\'s result; for one with a save, the target rolls it unless the Strike critically fails. Counts as two attacks. Switches off after the attack.' });
     if (has('Double Slice')) add('double-slice', 'Double Slice', { kind: 'pair', until: 'attack', group: 'activity', fits: melee, tip: 'Attack a target with this weapon and a second one at the same penalty (2 lower for the second if it is not agile). If both hit, their damage is added together before resistances and weaknesses. Needs a target.' });
     if (is('monk') || has('Flurry of Blows')) add('flurry', 'Flurry of Blows', { kind: 'pair', until: 'attack', group: 'activity', fits: unarmed, tip: 'Two unarmed Strikes against a target. If both hit, their damage is added together before resistances and weaknesses. Needs a target.' });
+    // The app's own (a feat's switch, worked out for this character): { id, name, formula, type?, on (which attacks), names?, precision?, single?, until?, tip, state?, while? }.
+    const WAYS = { melee, ranged: (st) => !melee(st), unarmed, light: lightMelee, careful };
+    for (const x of sheet.moreExtras || []) if (!out.some((y) => y.id === x.id)) add(x.id, x.name, Object.assign({}, x, { hand: true, fits: (st) => (!x.fits || WAYS[x.fits](st)) && (!x.names || x.names.some((n) => key(st.name).includes(n))) && (!x.traits || x.traits.some((t) => (st.traits || []).includes(t))) }));
     for (const p of printedPrecision(sheet)) if (!out.some((x) => key(x.name) === key(p.name))) add('printed:' + key(p.name).slice(0, 60), p.name, { formula: p.formula, precision: true, tip: 'From the precision damage on this PC\'s sheet.' });
     for (const pet of pets || []) {
       const ab = ((pet.sheet && pet.sheet.abilities) || []).find((a) => key(a.name) === 'support benefit');

@@ -6,7 +6,14 @@
   if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'), require('./recalc'), require('./staves'));
   else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables, root.BLRecalc, root.BLStaves);
 })(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U, RC, SV) {
-  const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
+  // the same few hundred names are compared over and over, so each is worked out once
+  const KEYS = new Map();
+  function key(s) {
+    const t = String(s || '');
+    let k = KEYS.get(t);
+    if (k === undefined) { k = t.toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim(); if (t.length < 80 && KEYS.size < 20000) KEYS.set(t, k); }
+    return k;
+  }
   const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
   // Pathbuilder still names some things by their pre-Remaster names; the reference lists use the new ones.
@@ -851,8 +858,14 @@
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
     for (const o of options.concat(passives)) if (!o.spell && !o.strike && !o.item) Object.assign(o, abilityFor(o, L, Object.assign(abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), { guns: gunDice(options) })));
-    for (const o of options.concat(passives)) Object.assign(o, handFor(o.name, L.raw));
-    return {
+    for (const o of options.concat(passives)) if (o.spell && !o.strike) Object.assign(o, spellByHand(o, L, abilityVars(sheet, conv.level, skillRanksOf(build, sheet))));
+    for (const o of options.concat(passives)) { const v = o.variants; Object.assign(o, handFor(o.name, L.raw), v ? { variants: v } : null); }
+    for (const o of options) { const more = ((L.raw.abilities || {})[o.name] || {}).addTraits; if (more) o.traits = [...new Set(o.traits.concat(more))]; if (o.later) o.happens = true; }
+    // a passive that does something when its moment comes has a button for it
+    for (const o of passives) if (o.ability || o.buff || o.put || o.gives || o.temp || o.regain) o.happens = true;
+    const more = handExtras(options.concat(passives), abilityVars(sheet, conv.level, skillRanksOf(build, sheet)));
+    if (more.length) sheet.moreExtras = more;
+    const ch = {
       v: 1, id: slug(build.name) || 'character', name: build.name, level: conv.level, className: cls, ancestry: build.ancestry || '', heritage: build.heritage || '',
       background: build.background || '', keyAbility: build.keyability || '', sheet, shield: shieldOf(build, gear), shields: shieldsOf(build, gear),
       // what the party does while it travels (options.js, ongoing activities)
@@ -860,6 +873,9 @@
       options, passives, unmatched, traitInfo, assurance, classDc: classDcOf(build, conv.level), skillRanks: skillRanksOf(build, sheet), itemBonuses: itemBonusesOf(build, sheet, conv.level, gear), maths: RC.factsOf(build, sheet.description, conv.level, seen, !!own, { cls, familiar: familiar(), weapon: (n) => { const r = gearRecord(gear, n); return r && r.kind === 'weapon' ? r : null; } }), classChoices, unarmored: !own && !(build.armor || []).some((a) => a && a.prof !== 'shield' && !/shield|buckler|unarmou?red/i.test((a.name || '') + ' ' + (a.prof || '')) && a.worn !== false), petNames: conv.pets || [], gear: carried,
       weaponRanks: own ? null : ['simple', 'martial', 'advanced'].reduce((r, k) => Object.assign(r, { [k]: Number((build.proficiencies || {})[k]) || 0 }), {}), built: BUILD
     };
+    ch.options.push(...grantedStrikes(ch));
+    if (libs.traits) for (const o of ch.options) if (o.strike && o.strike.from) for (const t of o.traits) if (!(t in traitInfo)) { const r = traitText(asLib(libs.traits), t); if (r) traitInfo[t] = r; }
+    return ch;
   }
   /* ---------- What an ability rolls (abilities.json) ----------
    * reference/abilities.json holds the damage, save and healing Foundry gives for feats and actions; player/data/abilities.json, by hand,
@@ -882,13 +898,14 @@
   /** "((6d8+5))" -> "6d8+5"; '' when it isn't a plain roll once worked out (a number it needs isn't known, or no dice yet). */
   function plainFormula(formula, vars) {
     const f = SP.fillIn(formula, vars).replace(/[\s()]/g, '').replace(/\+-/g, '-');
-    return /^\d+(?:d\d+)?(?:[+-]\d+(?:d\d+)?)*$/.test(f) && !/^0/.test(f) ? f : '';
+    const sum = /^\d+(?:[+-]\d+)+$/.test(f) ? String(f.match(/[+-]?\d+/g).reduce((n, x) => n + Number(x), 0)) : f;      // "1+1+0" is 2
+    return /^\d+(?:d\d+)?(?:[+-]\d+(?:d\d+)?)*$/.test(sum) && !/^0/.test(sum) ? sum : '';
   }
   /** The entry for a card, by its name and its record's book (source, else looked up: two abilities can share a name): raw, with its formulas; null when there is none. */
   function abilityEntry(name, L, source) {
     const own = L.raw.abilities && L.raw.abilities[name];
     if (own === false) return null;
-    if (own && (own.rider || own.save)) return own;      // whole by hand, with nothing of Foundry's under it
+    if (own && (own.rider || own.save || own.sure || own.variants)) return own;      // whole by hand, with nothing of Foundry's under it
     const list = L.raw.rolls && L.raw.rolls[name];
     if (!list) return null;
     const books = source ? [source] : [L.feats, L.actions, L.features].map((l) => findIn(l, name)).filter(Boolean).map((r) => r.source || '');
@@ -898,22 +915,87 @@
   /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap, put... }. */
   function handFor(name, raw) {
     const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
-    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache']) if (e[k]) out[k] = e[k];
+    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'note', 'later', 'leaves', 'mentions', 'misses']) if (e[k]) out[k] = e[k];
+    return out;
+  }
+  /** What an entry by hand says of a spell: its damage and save where the spell list has none (cast), and its versions. The rank stays in the formulas (options.js spellEntries). */
+  function spellByHand(o, L, vars) {
+    const e = (L.raw.abilities || {})[o.name];
+    if (!e || !(e.cast || e.variants)) return null;
+    const mine = (list) => (list || []).map((d) => Object.assign({}, d, { formula: d.formula.replace(/@(level|str|dex|con|int|wis|cha)\b/g, (m, k) => (Number.isFinite(vars[k]) ? String(vars[k]) : m)) }));
+    const variants = (e.variants || []).map((v) => Object.assign({}, v, v.damage ? { damage: mine(v.damage) } : null)), costs = variants.map((v) => v.actions).filter(Boolean);
+    return Object.assign({}, e.cast ? Object.assign({ cast: mine(e.cast.damage) }, e.cast.save ? { spell: Object.assign({}, o.spell, { save: e.cast.save }) } : null) : variants[0].damage ? { cast: variants[0].damage } : null,
+      variants.length ? { variants } : null, costs.length > 1 ? { costs } : null);
+  }
+  /* ---------- Attacks a stance or a feature gives ----------
+   * abilities.json attacks: [{ name, die, type, traits, range?, group?, crit? (what a critical hit adds, in words) }]. Each is a Strike card worked out from the Fist: its
+   * proficiency, runes and damage bonus are the same, and only the die, the traits and the ability modifiers differ. With no Fist in the file the numbers come from its
+   * proficiencies; a PDF with neither gets no card, and the feat keeps its mark. strike.from: what gives it; strike.stance: the state it needs. */
+  function grantedStrikes(ch) {
+    const all = ch.options.concat(ch.passives), givers = all.filter((o) => o.attacks), out = [];
+    if (!givers.length) return out;
+    const mods = Object.assign({ str: 0, dex: 0 }, (ch.sheet || {}).abilityMods), m = ch.maths || {}, best = Math.max(mods.str, mods.dex);
+    const fist = ch.options.find((o) => o.strike && o.strike.unarmed && /^fist\b/i.test(o.name) && /^\d+d\d+/.test((o.strike.damage[0] || {}).formula || ''));
+    for (const g of givers) {
+      const stance = (g.traits || []).includes('stance') ? 'stance:' + g.id : null, own = /\bonly Strikes you can make\b/i.test(g.text || '');
+      if (own) g.onlyOwn = true;
+      for (const a of g.attacks) {
+        if (a.level && ch.level < a.level) continue;
+        const had = ch.options.concat(out).find((o) => o.strike && key(o.name).replace(/s$/, '') === key(a.name));
+        if (had) { Object.assign(had.strike, { from: g.name }, stance ? { stance } : null); continue; }      // the file has it already, with its own numbers
+        const traits = [...new Set(['attack'].concat(a.traits, 'unarmed'))], ranged = !!a.range, finesse = traits.includes('finesse'), id = 'own-' + slug(a.name);
+        let bonus, damage, potency = 0, runes = null;
+        if (fist) {
+          const f = /^(\d+)d\d+([+-]\d+)?$/.exec(fist.strike.damage[0].formula), dice = Number(f[1]), flat = Number(f[2]) || 0, dexes = m.thief && mods.dex > mods.str;
+          bonus = fist.strike.bonus - best + (ranged ? mods.dex : finesse ? best : mods.str);
+          const n = flat - (dexes ? mods.dex : mods.str) + (ranged ? (traits.includes('propulsive') ? (mods.str > 0 ? Math.floor(mods.str / 2) : mods.str) : 0) : dexes && finesse ? mods.dex : mods.str);
+          damage = [{ formula: dice + (a.die || 'd6') + (n ? (n > 0 ? '+' : '') + n : ''), type: a.type }].concat(fist.strike.damage.slice(1).map((d) => Object.assign({}, d)));
+          potency = fist.strike.potency; runes = fist.strike.runes || null;
+        } else {
+          const rank = m.weapons && m.weapons.unarmed;
+          if (!Number.isFinite(rank)) continue;
+          const num = RC.weaponStrike({ level: ch.level, mods, special: m.special, thief: m.thief, abp: RC.abp(ch, {}).on }, { damage: { formula: '1' + (a.die || 'd6'), type: a.type }, traits, range: a.range || null, attackType: ranged ? 'ranged' : 'melee', category: 'unarmed' }, rank, (m.status || {}).unarmed, {});
+          bonus = num.bonus; damage = num.damage; potency = num.potency;
+        }
+        out.push({ id: 'strike:' + id, name: a.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: a.crit ? 'Critical hit: ' + a.crit : '', source: g.name, group: 'strike', skill: null, trainedOnly: false, level: g.level || 1,
+          strike: Object.assign({ id, bonus, damage, attackType: ranged ? 'ranged' : 'melee', agile: traits.includes('agile'), hands: { hold: 0, strike: 0, twoHand: null }, weaponGroup: a.group || 'brawling', potency, grievous: false, unarmed: true, from: g.name },
+            stance ? { stance } : null, runes ? { runes } : null, ranged ? { range: a.range } : null, a.crit ? { onCrit: a.crit } : null) });
+      }
+    }
+    return out;
+  }
+  /** The Strike switches feats and features give by hand (abilities.json extras), as strike-extras.js takes them from the sheet. */
+  function handExtras(all, vars) {
+    const out = [];
+    for (const o of all) (o.extras || []).forEach((x, i) => {
+      if ((x.level && vars.level < x.level) || (x.below && vars.level >= x.below)) return;
+      const formula = x.formula ? plainFormula(x.formula, vars) : '';
+      if (!formula && !x.perDie) return;
+      const id = 'x:' + slug(o.name) + (i ? ':' + i : '');
+      out.push(Object.assign({}, x, { id, name: x.name || o.name, formula: formula || undefined, tip: x.tip || '' }, x.state === 'stance' ? { state: 'stance:' + o.id, while: 'while you are in ' + o.name } : null));
+      if (x.arm && o.cost !== null) o.on = id;      // using the card switches it on
+    });
     return out;
   }
   function abilityFor(o, L, vars) {
     const e = abilityEntry(o.name, L);
     if (!e) return null;
     if (e.rider) return { rider: e.rider };
-    if (o.cost === null) return null;
+    if (o.cost === null && !(L.raw.abilities || {})[o.name]) return null;      // a passive only by hand: Foundry's say nothing of when
     if (e.heal) { const heal = plainFormula(e.heal, vars); return heal ? { ability: Object.assign({ heal }, e.to ? { to: e.to } : null) } : null; }
+    const plain = (list) => (list || []).map((d) => Object.assign({}, d, { formula: plainFormula(d.formula, vars) })).filter((d) => d.formula);
+    if (e.sure || e.variants) {
+      // damage with no save (it just happens), or a choice of amounts: the first is the card's own until another is picked
+      const variants = (e.variants || []).filter((v) => !v.level || vars.level >= v.level).map((v) => Object.assign({}, v, v.damage ? { damage: plain(v.damage) } : null, v.heal ? { heal: plainFormula(v.heal, vars) } : null)), save = e.save || null;
+      return Object.assign({ ability: { damage: e.damage ? plain(e.damage) : (variants[0] && variants[0].damage) || [], save, against: (save && save.dc) || '' } }, variants.length ? { variants } : null);
+    }
     const damage = e.damage.map((d) => Object.assign({}, d, { formula: plainFormula(d.formula, vars) }));
     return damage.every((d) => d.formula) ? { ability: { damage, save: { statistic: e.save.statistic, basic: !!e.save.basic }, against: e.save.dc || '' } } : null;
   }
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 30;
+  const BUILD = 31;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

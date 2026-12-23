@@ -270,6 +270,7 @@
       case 'all': return CHECK_OR_DC_KINDS.includes(t.kind);
       case 'attack': return ATTACK_KINDS.includes(t.kind);
       case 'damage': return t.kind === 'damage';
+      case 'strikedamage': return t.kind === 'damage' && !!t.ability;      // a weapon's or an unarmed attack's, not a spell's
       case 'ac': return t.kind === 'ac';
       case 'speed': return t.kind === 'speed';
       case 'saves': return t.kind === 'save';

@@ -90,6 +90,15 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - Panache: `gainPanache(tracker, brief)`, `tracker.panacheEnds`; character.js gives the style's actions the bravado trait (BRAVADO).
   - `guardText`, `givesOf`, `pickedCard` (types, boost). ALWAYS_EXTRAS: extras always on. strike-extras.js reads `st.weaponGroup`.
   - Dazzled, blinded and deafened are in EXTRA_CONDITIONS (the GM Aid doesn't know them).
+- Ability framework, part 7: all 29 classes, stage by stage (options.js, character.js; BUILD 31; tests in every-class.test.js, which plays every card of every class at levels 1, 10 and 20,
+  and front-line.test.js for Monk, Barbarian, Champion, Guardian). `helpers.js` `made(cls, level, feats, more)` makes up a character: use it, never a real export, for a class with no demo.
+  - More keys by hand (`_about` says what each is): `buff`, `attacks`, `extras`, `variants`, `cast`, `results`, `hurts`, `sure`, `later`, `leaves`, `note`, `addTraits`, and for the report `mentions` (kinds the text only
+    speaks of) and `misses` ({ kind: why it stays by hand }). **Never use `mentions` to hide something the card does.**
+  - Stances: `states['stance:<card id>']`, `setStance` / `stanceOf` / `stanceBlock`; bonuses are ordinary effects (`buffsOf`, key 'card-<name>'). Switch: prefs.autoStance (`more.keepStance`).
+  - `extras` are Strike switches with the id 'x:<slug>[:i]' (`sheet.moreExtras`, strike-extras.js); `with: true` ties one to the card's buff, and `dropSwitches` turns it off when that ends.
+  - `variantOf(o, pick, actions)` and `pickedCard(o, pick, actions)` give a card its version. `lineOf` is a result's line (`results` first); `saveResults` with `sure` is damage that just lands (`save.none`).
+  - A bonus to Strike damage has the target `strikedamage` (rules.js effectApplies), not `damage`, which spells and abilities get too. The GM Aid doesn't know that one and leaves it out.
+  - `o.happens`: a passive or a `later` card with an "It happens" button (app `happen`, `nowOf`); app `moments` lists those passives with the reactions.
 - Exploration, parts 1 to 5 (options.js, BUILD 29; tests in modes, clock, activities, initiative and party-clock.test.js). All its tracker fields are optional.
   - Mode: `tracker.mode` ('exploration' | 'encounter'; app `exploring`). `O.modeStep` follows the table (app `followTable`), `startEncounter`, `beforeTurn` (round 0: the first turn is still to come),
     `tracker.endAsk` (the offer to end, app `endAsk`).

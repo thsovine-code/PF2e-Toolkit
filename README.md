@@ -466,6 +466,20 @@ do stays in the text.
 - **Thaumaturge:** Exploit Vulnerability rolls Esoteric Lore, and its result switches the weakness on. The chalice has a button for a sip and one for a
   drain. Fling Magic has a list for the damage type and a box for the boosted dice.
 
+**Stances.** Using a stance puts you in it: its bonuses go on, the attacks it gives (Crane Wing, Wolf Jaw, Dragon Tail) can be
+used, and the one before ends. **States** shows the stance you are in and switches it by hand. End encounter ends it. An
+attack that belongs to a stance says which one to enter first.
+
+**Monk, Barbarian, Champion and Guardian.** Their cards show their numbers and apply their results like the classes above.
+- A card with more than one version has a **list** for it: Lay on Hands heals the living or hurts the undead. Qi Blast's damage goes
+  by the number of actions you use.
+- A card that gives you a bonus has a **Put on me** button in the log once you use it (Smite, Lay on Hands on an ally). Extra damage
+  that lasts a while is a switch on your Strikes, and goes off when the effect ends.
+- A feature that does something when its moment comes (Stunning Blows, Resilient Touch, Stumbling Stance) has an **It happens** button.
+  In an encounter those features are with Reactions & free actions.
+- Rage gives its temporary Hit Points with one click, and your instinct's damage while you rage. The temporary Hit Points stay when Rage
+  ends: take them off in the Temp box.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.
@@ -650,7 +664,7 @@ with the bar off, your reactions are back among the other cards.
 **Automation** (Settings, Automation). What the app does for you, each with a switch. Off, it tells you what to do instead.
 
 - On by default: counting items as you use them, letting ordinary ammunition never run out, drawing an item as you use it, spending spell slots and Focus Points,
-  putting a skill action's result on, dying and wounded following your Hit Points, End turn clearing This turn for the next one, and recovery checks when your turn starts.
+  putting a skill action's result on, dying and wounded following your Hit Points, keeping track of your stance, End turn clearing This turn for the next one, and recovery checks when your turn starts.
 - Off by default: rolling healing straight away, giving the healing rolled to whoever it is for, and putting a listed effect
   on you when you use its card.
 
