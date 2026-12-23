@@ -4,6 +4,7 @@
 (function () {
   const G = window.BLGear;
   const AR = window.BLArchives;
+  const PG = window.BLPages;
   const RC = window.BLRecalc;
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
   const RD = window.PF2ERemoteDice;
@@ -72,6 +73,14 @@
   const MOVE_NAMES = new Set(['step', 'crawl', 'stride', 'tumble through', 'balance', 'sneak', 'leap', 'high jump', 'long jump', 'climb', 'swim', 'fly', 'maneuver in flight', 'burrow']);
   /* Hide niche actions (Settings, Cards): ones few characters need in a fight. */
   const NICHE_ACTIONS = new Set(['avert gaze', 'maneuver in flight', 'treat poison', 'conceal an object', 'point out', 'mount', 'dismiss', 'high jump', 'drop prone']);
+  /* The major tabs. Actions holds every card with its own row of tabs; the passives are in Details (a search in Actions finds them too). */
+  const MAIN_TABS = [
+    { key: 'actions', label: 'Actions', tip: 'Everything you can do: Strikes, feats, spells, items, skill actions and the rest' },
+    { key: 'gear', label: 'Gear', tip: 'What you carry, wear and have invested, with its Bulk, and your coins' },
+    { key: 'spells', label: 'Spells', tip: 'Your spells by list, your slots, Focus Points, staves and wands' },
+    { key: 'skills', label: 'Skills', tip: 'Every skill\'s modifier and proficiency, to roll' },
+    { key: 'details', label: 'Details', tip: 'Attributes, Speeds, languages and your passive abilities' }
+  ];
   /* The Exploration page's sections (O.exploreSection), in order. */
   const EXPLORE_GROUPS = [
     { key: 'exploration', label: 'Exploration' }, { key: 'heal', label: 'Healing' }, { key: 'skill', label: 'Skills' },
@@ -142,7 +151,7 @@
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
    * panels just above This turn. auto...: what the app does by itself (Settings, Automation). coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
-  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], view: 'now', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, exploreStrip: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
+  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], page: 'actions', view: 'now', spellTab: 'all', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, exploreStrip: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
@@ -159,6 +168,7 @@
     delete p.side; delete p.footer; delete p.compact;
     if (p.cardWidth === 255 && p.cardFont === 100 && p.cardPad === 100) { delete p.cardWidth; delete p.cardFont; delete p.cardPad; }
     if (p.view === 'strike') p.view = 'offense';     // the Strikes tab became part of Offense
+    if (p.view === 'gear' || p.view === 'passive') { p.page = p.view === 'gear' ? 'gear' : 'details'; p.view = 'now'; }     // they became tabs of their own
     return Object.assign({}, DEFAULT_PREFS, p);
   }
   /* The background portraits: { character id: a data: URL }, kept apart from the rest so Export and every save stay small. */
@@ -376,6 +386,10 @@
         gmPending: null,
         gmSilent: false,       // the last change got no answer: said once, tried again with the next
         gearSearch: '',        // the Gear tab's own search
+        spellSearch: '',       // and the Spells and Details tabs' own
+        detailSearch: '',
+        mainTabs: MAIN_TABS,
+        rankChoices: PG.RANKS.map((r) => ({ key: r, label: PG.RANK_NAME[r] })),
         healFor: '',           // who your next healing is for, picked in Allies or on a healing card: 'me', an ally's id, or ''
         healAmount: '',        // the HP typed in the picked ally's row
         give: null,            // the window that gives healing or an effect to allies: { kind, effect | amount, title, picked, entry }
@@ -394,8 +408,16 @@
     computed: {
       /** The active character as built from its file. */
       baseCharacter() { return this.activeId ? this.characters[this.activeId] || null : null; },
-      /** And with what the player added to its gear: the same object until one of those changes, as most of the screen is worked out from it. */
+      /** And as the player has it: its gear, and the skill ranks its file didn't tell. */
       character() {
+        const ch = this.gearedCharacter, ranks = ch && this.trackers[this.activeId] && this.trackers[this.activeId].skillRanks;
+        if (!ranks) return ch;
+        const sig = JSON.stringify(ranks), was = this._ranked;
+        if (!was || was.of !== ch || was.sig !== sig) this._ranked = { of: ch, sig, ch: PG.withRanks(ch, ranks) };
+        return this._ranked.ch;
+      },
+      /** With what the player added to its gear: the same object until one of those changes, as most of the screen is worked out from it. */
+      gearedCharacter() {
         const base = this.baseCharacter, own = base && base.gear && this.trackers[this.activeId] && this.trackers[this.activeId].gear, added = (own && own.added) || [];
         if (!own || (!added.length && !own.items)) return base;
         // what an added weapon's Strike goes by: your proficiencies, runes or level, whether any is left, and the switch
@@ -425,8 +447,8 @@
         if (!cat || !coins) return [];
         const have = this.gearView.coinsKnown ? G.worth(coins) : null;
         return this.catalogFound.slice(0, cat.shown).map((r) => {
-          const p = G.priceOf(r), n = cat.n[r.name] || (p ? p.per : 1), cost = G.costOf(r, n), own = G.sameAs(this.character, this.tracker, r);
-          return { r, n, per: p ? p.per : 1, cost, have: own ? own.n : 0, short: cost === null ? '' : have === null ? 'Type your coins in first' : cost > have ? 'You have ' + G.moneyText(have) : '' };
+          const p = G.priceOf(r), n = cat.n[r.name] || (p ? p.per : 1), list = G.costOf(r, n), typed = cat.price[r.name], set = typed !== undefined && typed !== '', cost = set ? G.readMoney(typed) : G.costAt(r, n, cat.percent), own = G.sameAs(this.character, this.tracker, r);
+          return { r, n, per: p ? p.per : 1, cost, list, set, bad: set && cost === null, priceText: set ? typed : cost === null ? '' : G.moneyText(cost), have: own ? own.n : 0, short: cost === null ? (set ? 'Type a price such as 3 gp 5 sp' : 'No price in the list: type what you pay') : have === null ? 'Type your coins in first' : cost > have ? 'You have ' + G.moneyText(have) : '' };
         });
       },
       tracker() { return this.character ? this.trackers[this.activeId] || null : null; },   // none while its character is unbuilt
@@ -996,7 +1018,8 @@
         // While exploring, its section is two: Exploration, then Downtime.
         const groups = !this.exploring ? GROUPS : [].concat(...GROUPS.map((g) => (g.key !== 'exploration' ? [g] : [{ key: g.key, label: 'Exploration' }, { key: 'downtime', label: 'Downtime', has: [g.key] }])));
         for (const g of groups) {
-          if (view === 'now' && !g.encounter) continue;
+          if (view === 'now' && !g.encounter && !q) continue;      // a search goes through everything
+          if (g.key === 'passive' && !q) continue;                 // in Details
           if (view !== 'now' && view !== 'all' && view !== g.key && !(g.key === 'downtime' && view === 'exploration')) continue;
           const part = (o) => !this.exploring || o.group !== 'exploration' || O.isDowntime(o) === (g.key === 'downtime');
           // In an encounter exploration and downtime are out of the way; a search still finds them.
@@ -1091,6 +1114,47 @@
           will: adj(s.saves.will, R.saveTarget('will')),
           perception: adj(s.perception.mod, R.perceptionTarget())
         };
+      },
+      /** The major tab shown. */
+      page() { return MAIN_TABS.some((t) => t.key === this.prefs.page) ? this.prefs.page : 'actions'; },
+      /** The Skills tab's rows (PG.skillRows), each with its switches and the actions that use it. */
+      skillRows() {
+        if (!this.character || !this.tracker || this.page !== 'skills') return [];
+        const who = O.whoOf(this.character, this.tracker), file = (this.baseCharacter.skillRanks || {});
+        return PG.skillRows(this.character, this.tracker).map((r) => Object.assign(r, { offers: O.offersFor(r.target, who), ask: file[r.key] === null, open: !!this.open['skill:' + r.key],
+          cards: this.open['skill:' + r.key] ? O.sortCards(this.cards.filter((c) => c.o.group !== 'companion' && !c.o.strike && !c.o.spell && this.usesSkill(c, r)), 'alpha', false) : [] }));
+      },
+      spellLists() { return this.character && this.tracker ? PG.spellLists(this.character, this.tracker) : []; },
+      spellTabs() { return PG.spellTabs(this.spellLists, false); },
+      spellTab() { return this.spellTabs.some((t) => t.key === this.prefs.spellTab) ? this.prefs.spellTab : 'all'; },
+      /** The Spells tab: each list with its slots and its spells by rank. */
+      spellPage() {
+        if (this.page !== 'spells') return [];
+        const q = this.spellSearch.trim().toLowerCase(), fits = (o) => !q || o.name.toLowerCase().includes(q) || o.traits.some((t) => t.includes(q)) || String(o.text || '').toLowerCase().includes(q);
+        return this.spellLists.filter((l) => PG.inTab(l, this.spellTab)).map((l) => {
+          const en = this.spellUse.tracked[l.ci] || {}, ranks = new Map();
+          for (const c of O.sortCards(this.cards.filter((x) => x.o.spell && x.o.spell.ci === l.ci && fits(x.o)), 'alpha', false)) {
+            const r = O.spellRankOf(c.o);
+            if (!ranks.has(r.key)) ranks.set(r.key, Object.assign({ cards: [] }, r));
+            ranks.get(r.key).cards.push(c);
+          }
+          return Object.assign({}, l, { pools: (en.pools || []).map((p) => Object.assign({ use: p }, p)), subs: [...ranks.values()].sort((a, b) => a.order - b.order) });
+        }).filter((l) => l.subs.length || !q);
+      },
+      /** What your feats do with spells, above the lists: the ones to use, as cards, and the ones to remember. */
+      spellFeats() {
+        if (this.page !== 'spells') return { shapes: [], notes: [] };
+        const f = PG.spellFeats(this.character), ids = new Set(f.shapes.map((o) => o.id));
+        return { shapes: this.cards.filter((c) => ids.has(c.o.id)), notes: f.notes };
+      },
+      /** The Details tab. */
+      details() {
+        const ch = this.character;
+        if (!ch || !this.tracker || this.page !== 'details') return null;
+        const dc = O.classDc(ch, this.tracker), names = { land: 'Speed' };
+        return { about: PG.about(ch, this.baseCharacter.source), attributes: PG.attributes(ch), traits: PG.traitsOf(ch), classDc: dc && { value: dc.value, delta: dc.delta, mods: O.modLine(dc.mods) },
+          speeds: ((ch.sheet || {}).speeds || []).map((s) => ({ type: s.type, label: names[s.type] || this.cap(s.type), now: this.speedNow(s.type), plain: Number(s.value) || 0 })).filter((s) => s.plain),
+          passives: PG.passives(ch, this.detailSearch).map((g) => ({ key: g.key, label: g.label, cards: g.list.map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) })) };
       },
       /** The switches (Guidance, "against fear") that fit AC, a save or Perception, beside them. */
       statOffers() {
@@ -1226,7 +1290,7 @@
     methods: {
       sectionOf,
       /** Whether a section's tab shows: it has cards, and belongs to the mode. */
-      tabShown(g) { return !!(this.counts[g.key] && this.counts[g.key].all) && !(this.exploring ? FIGHT_TABS.includes(g.key) : g.key === 'exploration'); },
+      tabShown(g) { return g.key !== 'passive' && !!(this.counts[g.key] && this.counts[g.key].all) && !(this.exploring ? FIGHT_TABS.includes(g.key) : g.key === 'exploration'); },
       glyph(cost) { return GLYPH[cost] || ''; },
       statusLabel(s) { return STATUS_LABEL[s]; },
       signed(n) { return (n >= 0 ? '+' : '') + n; },
@@ -1876,7 +1940,7 @@
         if (key) this.moveStep({ key }, i);
       },
       isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
-      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, fxPins: this.prefs.fxPins, hiddenGear: this.prefs.hiddenGear }); },
+      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { page: this.prefs.page, view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, fxPins: this.prefs.fxPins, hiddenGear: this.prefs.hiddenGear }); },
       thirdWhy(o) { return O.thirdAction(o); },
       /* ---------- The Hands panel: right-click an item to take it off the list ---------- */
       hideGear(ev, g) {
@@ -2031,16 +2095,21 @@
         if (v.frequency && this.tracker && this.tracker.uses[o.id]) bits.push('used ' + this.tracker.uses[o.id] + '/' + v.frequency.limit);
         return bits.join(' · ');
       },
+      /** One of your Speeds as it is now, with effects and encumbered counted (plain: without the condition); 0 for none. */
+      speedNow(type, plain) {
+        const s = ((this.character && this.character.sheet && this.character.sheet.speeds) || []).find((x) => x.type === type), v = s ? Number(s.value) || 0 : 0;
+        const more = this.tracker ? O.speedBonus(this.character, this.shown).delta : 0;      // Triple Time, Laughing Shadow
+        const enc = !plain && ((this.ctx && this.ctx.conditions) || []).some((c) => c.key === 'encumbered');
+        return v ? Math.max(5, v + more - (enc ? 10 : 0)) : v;
+      },
       /** How far a move action takes you, as the rules (actions.json) say, with this character's Speeds: "30 ft" for
        * Stride, "5 ft" for Step and Crawl, half your Speed for Sneak, a Climb or Swim at its own Speed or the check's
        * 5 or 10 feet (more at a land Speed of 40 or more); '' for anything else. Encumbered takes 10 feet off every Speed
        * (to no less than 5); immobilized, grabbed or restrained leave 0 ft (speedNote says why). plain: without them. */
       moveSpeed(o, plain) {
         if (o.pet) return o.speed ? o.speed + ' ft' : o.name === 'Step' ? '5 ft' : '';
-        const speeds = (this.character && this.character.sheet && this.character.sheet.speeds) || [];
         const conds = (!plain && this.ctx && this.ctx.conditions) || [], is = (k) => conds.some((c) => c.key === k);
-        const enc = is('encumbered'), more5 = this.tracker ? O.speedBonus(this.character, this.shown).delta : 0;      // Triple Time, Laughing Shadow
-        const sp = (type) => { const s = speeds.find((x) => x.type === type), v = s ? Number(s.value) || 0 : 0; return v ? Math.max(5, v + more5 - (enc ? 10 : 0)) : v; };
+        const sp = (type) => this.speedNow(type, plain);
         const land = sp('land'), ft = (n) => (n ? n + ' ft' : ''), more = land >= 40 ? Math.floor((land - 20) / 20) * 5 : 0;
         const name = o.name.toLowerCase();
         if (MOVE_NAMES.has(name) && (is('immobilized') || is('grabbed') || is('restrained'))) return '0 ft';
@@ -3026,7 +3095,7 @@
       },
       /* ---------- The catalogue ---------- */
       async openCatalog() {
-        this.catalog = { search: this.gearSearch.trim(), kind: '', level: '', common: false, shown: 40, n: {}, open: '', ready: false, error: '', pages: '' };
+        this.catalog = { search: this.gearSearch.trim(), kind: '', level: '', common: false, shown: 40, n: {}, price: {}, percent: 100, open: '', ready: false, error: '', pages: '' };
         this.$nextTick(() => { const el = document.querySelector('.cat-box .fx-search'); if (el) el.focus(); });
         try {
           CATALOG.list = (await loadLibs()).gear;
@@ -3044,7 +3113,7 @@
       async addGear(row, paid) {
         let book;
         try { book = C.bookEntry(row.r.name, await loadLibs()); } catch (e) { this.flash('Could not load the item list (' + e.message + ').'); return; }
-        const before = G.sameAs(this.character, this.tracker, row.r), res = paid ? G.buy(this.tracker, this.character, row.r, row.n) : G.add(this.tracker, this.character, row.r, row.n);
+        const before = G.sameAs(this.character, this.tracker, row.r), res = paid ? G.buy(this.tracker, this.character, row.r, row.n, row.cost) : G.add(this.tracker, this.character, row.r, row.n);
         if (res.error || !res.key) { this.flash(res.error || 'Nothing added.'); return; }
         // the record first, so the item is whole as it appears
         if (!before) this.gearBook = Object.assign({}, this.gearBook, { [row.r.name]: book });
@@ -3052,7 +3121,9 @@
         const i = this.gearView.items.find((x) => x.key === res.key), at = this.gearView.places.find((p) => p.key === i.place);
         this.flash((paid ? 'Bought ' : 'Added ') + (row.n > 1 ? row.n + ' ' : '') + row.r.name + (paid ? ' for ' + G.moneyText(res.cost) : '') + ': ' + (before ? 'you have ' + i.n + ' now.' : at.label.toLowerCase() + '.'));
       },
-      setCatalogCount(row, ev) { const n = Math.max(1, Math.min(999, Math.trunc(Number(ev.target.value)) || row.per)); this.catalog.n[row.r.name] = n; ev.target.value = n; },
+      setCatalogCount(row, ev) { const n = Math.max(1, Math.min(999, Math.trunc(Number(ev.target.value)) || row.per)); this.catalog.n[row.r.name] = n; delete this.catalog.price[row.r.name]; ev.target.value = n; },
+      /** What the player pays for a row, typed over the list's price: for the whole count. Emptied, it is the list's again. */
+      setCatalogPrice(row, ev) { this.catalog.price[row.r.name] = ev.target.value.trim(); this.$nextTick(() => { const x = this.catalogRows.find((y) => y.r === row.r); if (x) ev.target.value = x.priceText; }); },
       moneyText(cp) { return G.moneyText(cp); },
       /** After a link that led nowhere: an empty search, ready to type in. */
       searchInstead() { Object.assign(this.catalog, { search: '', shown: 40 }); this.$nextTick(() => { const el = document.querySelector('.cat-box .fx-search'); if (el) el.focus(); }); },
@@ -3748,6 +3819,26 @@
           if (s !== 'perception') { e.saveStat = s; this.applySaveUps(e); }
         }, { ok: true, hl: true });
       },
+      /** A skill rolled on its own, off the Skills tab: no action, no card. fixed: Assurance's result. */
+      rollSkill(r, fixed) {
+        const roll = { bonus: r.value, base: r.value - r.delta, mods: r.list, skill: r.key };
+        if (fixed) { this.rollCheck(r.label, roll, null, false, fixed); return; }
+        this.withD20s([{ label: r.label, bonus: r.value }], (pre) => {
+          this.rollCheck(r.label, roll, null, false, null, false, pre && pre[0]);
+          this.spendFx([r.target]);
+        }, { ok: true, hl: true });
+      },
+      /** Whether a card is one of a skill's: it rolls it, or could. */
+      usesSkill(c, r) {
+        const o = c.o, all = [o.skill].concat(o.alt || [], o.choice || []);
+        return all.includes(r.key) || (r.lore && all.includes('lore')) || (!!c.view.roll && c.view.roll.skill === r.key);
+      },
+      setSkillRank(r, v) { this.setTracker(PG.setRank(this.tracker, r.key, v)); },
+      rankWord(r) { return r ? PG.RANK_NAME[r] : 'Trained or better: the file doesn\'t say how far'; },
+      /** Opens the Actions tab on one of its views. */
+      showActions(view) { this.prefs.page = 'actions'; this.prefs.view = view; },
+      /** The favorites strip's star: your favorites as cards, or back. */
+      starView() { this.showActions(this.page === 'actions' && this.prefs.view === 'fav' ? 'now' : 'fav'); },
       /** A save chip's line about the features that change its result, for its tooltip: '' when there are none. */
       saveUpTip(stat) {
         return (this.saveUps[stat] || []).map((u) => u.from + ': ' + this.saveUpWords(u)).join('\n');

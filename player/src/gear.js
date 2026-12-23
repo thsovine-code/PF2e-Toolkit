@@ -419,9 +419,23 @@
     }
     return left;
   }
-  /** As add, paid for from your coins: { tracker, key, cost } or { error }. */
-  function buy(tracker, ch, rec, n) {
-    const cost = costOf(rec, n);
+  /** A price as typed, in copper: "3 gp 5 sp", "3gp, 5sp", or a bare number, which is gold ("2.5"). null for anything else. */
+  function readMoney(text) {
+    const s = String(text === null || text === undefined ? '' : text).trim().toLowerCase().replace(/(\d),(?=\d{3}\b)/g, '$1');
+    if (/^\d+(?:\.\d{1,2})?$/.test(s)) return Math.min(1e9, Math.round(Number(s) * CP.gp));
+    if (!/^(?:\d+(?:\.\d+)?\s*(?:pp|gp|sp|cp)(?:\s*,\s*|\s*))+$/.test(s)) return null;
+    let cp = 0;
+    for (const m of s.matchAll(/(\d+(?:\.\d+)?)\s*(pp|gp|sp|cp)/g)) cp += Number(m[1]) * CP[m[2]];
+    return Math.min(1e9, Math.round(cp));
+  }
+  /** What n of it cost at a percentage of the list price (90: a tenth off), to the nearest copper; null for no price. */
+  function costAt(rec, n, percent) {
+    const cost = costOf(rec, n), p = Number(percent);
+    return cost === null || percent === '' || percent === null || percent === undefined || !Number.isFinite(p) || p < 0 ? cost : Math.round(cost * Math.min(p, 1000) / 100);
+  }
+  /** As add, paid for from your coins: { tracker, key, cost } or { error }. price: what it costs in all, in copper, when that isn't the list's. */
+  function buy(tracker, ch, rec, n, price) {
+    const cost = Number.isInteger(price) && price >= 0 ? price : costOf(rec, n);
     if (cost === null) return { error: 'It has no price.' };
     if (!ch || !ch.gear || !whole(n, MOST)) return { error: 'Nothing to buy.' };
     const coins = Object.assign({ pp: 0, gp: 0, sp: 0, cp: 0 }, ch.gear.coins, layerOf(tracker).coins), left = pay(coins, cost);
@@ -452,5 +466,5 @@
     return found.sort((a, b) => a.rank - b.rank || !!b.r.remaster - !!a.r.remaster || (a.r.level || 0) - (b.r.level || 0) || a.r.name.localeCompare(b.r.name)).map((x) => x.r);
   }
 
-  return { carry, differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setRunes, runesCost, setBulk, reset, setCoin };
+  return { carry, differences, settle, SHELVES, browse, sameAs, add, remove, buy, pay, priceOf, costOf, costAt, readMoney, moneyText, worth, COINS, INVEST_MAX, idOf, reach, itemsOf, view, limits, bulkText, setCount, move, wear, invest, setRunes, runesCost, setBulk, reset, setCoin };
 });

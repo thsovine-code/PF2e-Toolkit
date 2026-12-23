@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=e1127f9a">
+<link rel="stylesheet" href="src/styles.css?v=f8de4d84">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -234,6 +234,7 @@
         <select v-model="catalog.kind" @change="catalog.shown = 40" aria-label="Kind of item"><option v-for="k in shelves" :key="k.key" :value="k.key">{{ k.label }}</option></select>
         <label>Up to level <input type="number" min="0" max="28" inputmode="numeric" v-model="catalog.level" placeholder="any"></label>
         <label><input type="checkbox" v-model="catalog.common"> Common only</label>
+        <label title="A merchant's discount or markup, on every item here: 90 takes a tenth off, 50 is half price">Pay <input type="number" min="0" max="1000" inputmode="numeric" v-model="catalog.percent" placeholder="100"> % of the price</label>
         <span class="quiet cat-n" v-if="catalog.ready" aria-live="polite">{{ catalogFound.length }} item{{ catalogFound.length === 1 ? '' : 's' }}</span>
       </div>
       <p class="gwarn" v-if="catalog.error">{{ catalog.error }}</p>
@@ -261,7 +262,8 @@
           <span class="cat-btns">
             <input type="number" min="1" max="999" :step="x.per" inputmode="numeric" :value="x.n" @change="setCatalogCount(x, $event)" :aria-label="'How many ' + x.r.name">
             <button class="mini-btn" @click="addGear(x)" title="Put it in your gear; your coins stay as they are">Add</button>
-            <button class="mini-btn primary" v-if="x.cost !== null" :disabled="!!x.short" @click="addGear(x, true)" :title="x.short || 'Put it in your gear and take ' + moneyText(x.cost) + ' off your coins'">Buy, {{ moneyText(x.cost) }}</button>
+            <span class="cat-price"><input type="text" :value="x.priceText" @change="setCatalogPrice(x, $event)" placeholder="price" :class="{ bad: x.bad, own: x.set || x.cost !== x.list }" :aria-invalid="x.bad" :aria-label="'What you pay for ' + (x.n > 1 ? x.n + ' ' : '') + x.r.name" :title="'What you pay in all: type over it for a deal (3 gp 5 sp, or 3.5 for gold)' + (x.list !== null ? '. List price: ' + moneyText(x.list) : '')">
+            <button class="mini-btn primary" :disabled="!!x.short" @click="addGear(x, true)" :title="x.short || 'Put it in your gear and take ' + moneyText(x.cost) + ' off your coins'">Buy</button></span>
           </span>
           <div class="gi-more" v-if="catalog.open === x.r.name">
             <p class="quiet">{{ gearFacts(x.r) }}</p>
@@ -526,18 +528,20 @@
           <p class="quiet init-notes" v-if="initNow.notes.length">{{ initNow.notes.join(' ') }}</p>
         </section>
 
-        <nav class="views">
+        <nav class="pages" aria-label="Pages">
+          <button v-for="t in mainTabs" :key="t.key" :class="{ on: page === t.key }" :aria-current="page === t.key ? 'page' : null" @click="prefs.page = t.key" :title="t.tip">{{ t.label }}<span class="n" v-if="t.key === 'gear' && gearView" :class="{ over: gearView.bulk.encumbered }" title="Bulk"> {{ gearView.bulk.total }}/{{ gearView.bulk.limit }}</span></button>
+        </nav>
+        <nav class="views" v-if="page === 'actions'" aria-label="Kinds of action">
           <button :class="{ on: prefs.view === 'now' }" @click="prefs.view = 'now'" :title="exploring ? 'What you do between fights: exploring, healing, skills and longer spells' : 'What you can do in an encounter, best first'">{{ exploring ? 'Exploring' : 'Now' }}</button>
           <button :class="{ on: prefs.view === 'all' }" @click="prefs.view = 'all'">All</button>
           <button class="fav-tab" v-if="!favStripOn" :class="{ on: prefs.view === 'fav' }" @click="prefs.view = 'fav'" title="The cards you pinned: right-click (or long-press) a card and pick Pin to favorites">&#9733; Favorites <span class="n">{{ favCount }}</span></button>
           <button class="third-tab" v-if="!exploring" :class="{ on: prefs.view === 'third', hot: thirdHot }" @click="prefs.view = 'third'" :title="'Good things to do with an action when your next attack would only hit on a high roll' + (thirdHot ? ': your next Strike takes ' + mapLine.split('next ')[1] : '')">3rd action</button>
-          <button class="gear-tab" v-if="gearView" :class="{ on: prefs.view === 'gear' }" @click="prefs.view = 'gear'" title="What you carry, wear and have invested, with its Bulk, and your coins">Gear <span class="n" :class="{ over: gearView.bulk.encumbered }">{{ gearView.bulk.total }}/{{ gearView.bulk.limit }}</span></button>
           <button v-for="g in groups" :key="g.key" v-show="tabShown(g)" :class="{ on: prefs.view === g.key }" @click="prefs.view = g.key">
             {{ g.label }} <span class="n">{{ counts[g.key].open }}<template v-if="counts[g.key].open !== counts[g.key].all">/{{ counts[g.key].all }}</template></span>
           </button>
         </nav>
         <!-- The Gear tab: the import with your changes over it (gear.js) -->
-        <section class="gear-page" v-if="prefs.view === 'gear' && gearView" aria-label="Gear">
+        <section class="gear-page" v-if="page === 'gear' && gearView" aria-label="Gear">
           <div class="gear-sums">
             <div class="gsum" :class="{ over: gearView.bulk.encumbered }">
               <span class="glabel">Bulk</span>
@@ -678,9 +682,91 @@
           </section>
           <p class="quiet empty-search" v-if="!gearGroups.length">Nothing you carry matches. <button class="mini-btn" @click.stop="openCatalog()">Look for it in the item list</button></p>
         </section>
-        <p class="quiet empty-search" v-else-if="prefs.view === 'gear'">Import {{ character.name }}'s Pathbuilder file again to see their gear here.</p>
-        <div class="filters" v-if="prefs.view !== 'gear'">
-          <input type="search" v-model="search" placeholder="Search names, traits, sources">
+        <p class="quiet empty-search" v-else-if="page === 'gear'">Import {{ character.name }}'s Pathbuilder file again to see their gear here.</p>
+        <!-- The Spells tab: every list with its slots, the spells as rows (pages.js) -->
+        <section class="spells-page" v-if="page === 'spells'" aria-label="Spells">
+          <p class="quiet empty-search" v-if="!spellTabs.length">{{ character.name }} has no spells.</p>
+          <template v-else>
+            <nav class="views" aria-label="Spell lists">
+              <button v-for="t in spellTabs" :key="t.key" :class="{ on: spellTab === t.key }" :aria-pressed="spellTab === t.key" @click="prefs.spellTab = t.key">{{ t.label }}</button>
+            </nav>
+            <div class="filters"><input type="search" v-model="spellSearch" placeholder="Search your spells" aria-label="Search your spells"></div>
+            <section class="spell-feats" v-if="spellFeats.shapes.length || spellFeats.notes.length" aria-label="Your feats and features about spells">
+              <h2>With your spells</h2>
+              <div class="grid lines" v-if="spellFeats.shapes.length"><option-card v-for="c in spellFeats.shapes" :key="c.o.id" :c="c" :line="true"></option-card></div>
+              <div class="note-chips rem-chips" v-if="spellFeats.notes.length">
+                <button type="button" v-for="o in spellFeats.notes" :key="o.id" class="rem-chip" :class="{ on: open['note:' + o.id] }" :aria-expanded="!!open['note:' + o.id]" @click="toggle('note:' + o.id)">{{ o.name }}</button>
+              </div>
+              <div class="rem-text" v-for="o in spellFeats.notes.filter((x) => open['note:' + x.id])" :key="'t' + o.id"><b>{{ o.name }}</b>
+                <p v-for="(p, i) in paragraphs(textOf(o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p></div>
+            </section>
+            <section v-for="l in spellPage" :key="l.ci" class="spell-list">
+              <h2>{{ l.name }} <span class="quiet list-nums">{{ [l.tradition && cap(l.tradition), l.dc && 'DC ' + l.dc.value, l.attack && signed(l.attack.value) + ' attack'].filter(Boolean).join(' \u00b7 ') }}</span></h2>
+              <div class="list-pools" v-if="l.pools.length">
+                <div v-for="p in l.pools" :key="p.key" class="pool">
+                  <span class="plabel">{{ p.kind === 'focus' ? 'Focus' : 'Rank ' + p.rank }}</span>
+                  <span class="pips">
+                    <button v-for="i in p.max" :key="i" class="spip" :class="{ spent: i - 1 >= p.max - p.used, focus: p.kind === 'focus' }" @click="tapPool(p, i - 1)"
+                      :title="i - 1 >= p.max - p.used ? 'Spent: click to get it back' : 'Click to spend one'" :aria-label="(p.kind === 'focus' ? 'Focus Point ' : 'Rank ' + p.rank + ' slot ') + i + (i - 1 >= p.max - p.used ? ', spent' : '')"></button>
+                  </span>
+                  <span class="pcount">{{ p.max - p.used }}/{{ p.max }}</span>
+                  <span class="resize" v-if="p.guess || p.kind === 'focus'"><button class="mini" @click="resizePool(p, -1)" title="One fewer">&minus;</button><button class="mini" @click="resizePool(p, 1)" title="One more">+</button></span>
+                </div>
+                <button class="btn small ghost" v-if="l.pools.some((p) => p.kind === 'focus')" @click="refocus()" title="10 minutes: a Focus Point back, or more with a feat that says so">Refocus</button>
+              </div>
+              <div v-for="sub in l.subs" :key="sub.key" class="rank-group">
+                <h3 class="rank-head">{{ sub.label }} <span class="n">{{ sub.cards.length }}</span></h3>
+                <div class="rows"><option-card v-for="c in sub.cards" :key="c.o.id" :c="c" :row="true"></option-card></div>
+              </div>
+            </section>
+            <p class="quiet empty-search" v-if="!spellPage.length">Nothing matches.</p>
+          </template>
+        </section>
+
+        <!-- The Skills tab: each modifier to roll, its proficiency, and the actions that use it -->
+        <section class="skills-page" v-if="page === 'skills'" aria-label="Skills">
+          <p class="quiet">A roll here costs no action. It is checked against the DC typed at the top, if there is one. The name opens the actions that use the skill.</p>
+          <ul class="skill-list">
+            <li v-for="r in skillRows" :key="r.key" :class="{ open: r.open, untrained: r.rank === 'U' }">
+              <div class="sk-line">
+                <span class="sk-pips" role="img" :aria-label="rankWord(r.rank)" :title="rankWord(r.rank)"><i v-for="n in 4" :key="n" :class="{ full: n <= r.pips, maybe: !r.rank && n > 1 }"></i></span>
+                <span class="rank" :class="'r-' + (r.rank || 'T')" aria-hidden="true">{{ r.rank || 'T+' }}</span>
+                <button type="button" class="sk-name" @click="toggle('skill:' + r.key)" :aria-expanded="r.open">{{ r.label }} <span class="quiet">{{ cap(r.ability) }}</span></button>
+                <span class="sk-mods quiet" v-if="r.mods">{{ r.mods }}</span>
+                <button v-for="f in r.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click="toggleFx(f.id)">{{ offerText(f) }}</button>
+                <button v-if="r.assurance" class="btn small" @click="rollSkill(r, r.assurance)" title="Assurance: this result, with no roll and no other bonuses or penalties">Assurance {{ r.assurance }}</button>
+                <button class="btn small primary sk-roll" :class="{ up: r.delta > 0, down: r.delta < 0 }" @click="rollSkill(r)" :aria-label="'Roll ' + r.label + ' ' + signed(r.value)" :title="'Roll ' + r.label + (r.mods ? ' (' + r.mods + ')' : '')">{{ signed(r.value) }}</button>
+              </div>
+              <div class="sk-more" v-if="r.open">
+                <label class="quiet" v-if="r.ask">A PDF doesn't give the rank. Yours is
+                  <select class="rank-pick" :value="r.rank || ''" @change="setSkillRank(r, $event.target.value)"><option value="">not set</option><option v-for="k in rankChoices" :key="k.key" :value="k.key">{{ k.label }}</option></select></label>
+                <div class="grid lines" v-if="r.cards.length"><option-card v-for="c in r.cards" :key="c.o.id" :c="c" :line="true"></option-card></div>
+                <p class="quiet" v-else>No action of yours uses it.</p>
+              </div>
+            </li>
+          </ul>
+        </section>
+
+        <!-- The Details tab: who the character is, and the passives -->
+        <section class="details-page" v-if="details" aria-label="Details">
+          <ul class="attr-row" aria-label="Attributes">
+            <li v-for="a in details.attributes" :key="a.key" :class="{ main: a.main }" :title="a.label + (a.main ? ', your key attribute' : '')"><span class="k">{{ a.short }}</span><span class="v">{{ a.value === null ? '?' : signed(a.value) }}</span></li>
+            <li v-if="details.classDc" :class="{ up: details.classDc.delta > 0, down: details.classDc.delta < 0 }" :title="details.classDc.mods || 'Class DC'"><span class="k">Class DC</span><span class="v">{{ details.classDc.value }}</span></li>
+            <li v-for="s in details.speeds" :key="'s' + s.type" :class="{ up: s.now > s.plain, down: s.now < s.plain || speedNote.includes('can\'t move') }" :title="speedNote || (s.now !== s.plain ? s.plain + ' ft without effects' : 'How far a Stride or the like takes you')"><span class="k">{{ s.label }}</span><span class="v">{{ s.now }} ft</span></li>
+          </ul>
+          <p class="quiet" v-if="speedNote">{{ speedNote }}</p>
+          <dl class="facts"><div v-for="f in details.about.concat(details.traits)" :key="f.label"><dt>{{ f.label }}</dt><dd>{{ f.value }}</dd></div></dl>
+          <div class="filters"><input type="search" v-model="detailSearch" placeholder="Search your passive abilities" aria-label="Search your passive abilities"></div>
+          <section v-for="g in details.passives" :key="g.key" class="group g-passive">
+            <h2>{{ g.label }} <span class="quiet list-nums">{{ g.cards.length }}</span></h2>
+            <div class="grid" :class="{ lines: prefs.cardStyle === 'line' }"><option-card v-for="c in g.cards" :key="c.o.id" :c="c"></option-card></div>
+          </section>
+          <p class="quiet empty-search" v-if="!details.passives.length">{{ detailSearch ? 'Nothing matches.' : 'No passive abilities.' }}</p>
+        </section>
+
+        <template v-if="page === 'actions'">
+        <div class="filters">
+          <input type="search" v-model="search" placeholder="Search names, traits, sources" aria-label="Search every action, spell, item and passive">
           <div class="kinds" role="group" aria-label="Show">
             <button v-for="k in kinds" :key="k.key" :class="{ on: kindFilter === k.key }" :aria-pressed="kindFilter === k.key" :title="k.tip" @click="kindFilter = k.key">{{ k.label }}</button>
           </div>
@@ -721,8 +807,9 @@
           </div>
         </section>
         <p class="quiet empty-search" v-if="!sections.length && prefs.view === 'fav' && !favCount">No favorites yet. Right-click (or long-press) a card and pick <b>Pin to favorites</b>.</p>
-        <p class="quiet empty-search" v-else-if="!sections.length && prefs.view !== 'gear'">Nothing matches.</p>
-        <p class="unmatched-bar" v-if="character.unmatched.length" title="Feats and features the rules data doesn't have: they get no card of their own"><b>Not in the rules data:</b> {{ character.unmatched.map(u => u.name).join(', ') }}</p>
+        <p class="quiet empty-search" v-else-if="!sections.length">Nothing matches.</p>
+        </template>
+        <p class="unmatched-bar" v-if="character.unmatched.length && (page === 'actions' || page === 'details')" title="Feats and features the rules data doesn't have: they get no card of their own"><b>Not in the rules data:</b> {{ character.unmatched.map(u => u.name).join(', ') }}</p>
       </main>
       <div class="vsplit" v-if="prefs.log" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize the targets and rolls column" title="Drag to resize. Double-click for the default."
         @pointerdown="startResize('logW', $event)" @dblclick="resetWidth('logW')" @keydown.left.prevent="nudgeWidth('logW', -1)" @keydown.right.prevent="nudgeWidth('logW', 1)"></div>
@@ -920,8 +1007,8 @@
               </div>
               <!-- Favorites as chips, flush in the bottom left corner (Settings: Your turn): the ★ opens their whole cards -->
               <div class="fav-strip" v-if="favStripOn || actStripOn" role="group" :aria-label="actStripOn ? 'Your 10-minute activities' : 'Favorites'">
-                <button type="button" class="fs-star" v-if="!actStripOn" :class="{ on: prefs.view === 'fav' }" :aria-pressed="prefs.view === 'fav'" @click="prefs.view = prefs.view === 'fav' ? 'now' : 'fav'"
-                  :title="prefs.view === 'fav' ? 'Back to the Now cards' : 'Your favorites as whole cards, below (' + favCount + ')'">&#9733;</button>
+                <button type="button" class="fs-star" v-if="!actStripOn" :class="{ on: page === 'actions' && prefs.view === 'fav' }" :aria-pressed="page === 'actions' && prefs.view === 'fav'" @click="starView()"
+                  :title="page === 'actions' && prefs.view === 'fav' ? 'Back to the Now cards' : 'Your favorites as whole cards, below (' + favCount + ')'">&#9733;</button>
                 <button type="button" class="fs-arrow" v-if="favScroll.l" @click="scrollFavs(-1)" aria-label="More favorites to the left">&lsaquo;</button>
                 <div class="fs-row" ref="favRow" @scroll.passive="favScrollCheck" @wheel="favWheel">
                   <button type="button" v-for="c in favChips" :key="c.o.id" class="fs-chip" :class="['gc-' + c.o.group, 'st-' + lookOf(c), { open: favPick === c.o.id }]" @click.stop="favAct(c, undefined, $event)" :title="favTitle(c)">
@@ -1409,6 +1496,10 @@
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
     <p class="why blocked" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
+    <div class="row-rems" v-if="prefs.reminders && cardReminders(c).length">
+      <button type="button" v-for="r in cardReminders(c)" :key="r.kind + r.from" class="rem-chip" :class="[r.kind, { on: open['rem:' + c.o.id + ':' + r.from] }]" :aria-expanded="!!open['rem:' + c.o.id + ':' + r.from]" @click.stop="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">{{ r.from }}</button>
+      <p class="rem-text" v-for="r in cardReminders(c).filter((x) => open['rem:' + c.o.id + ':' + x.from])" :key="'t' + r.kind + r.from" :class="r.kind"><b>{{ r.from }}:</b> {{ r.text }}</p>
+    </div>
     <div class="text" v-if="isOpen(c.o.id) && c.o.text">
       <p v-for="(p, i) in paragraphs(textOf(c.o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p>
     </div>
@@ -1442,7 +1533,7 @@
     <div class="extras fx-offers cl-rem" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
-    <p class="why third cl-third" v-if="prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
+    <p class="why third cl-third" v-if="page === 'actions' && prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
     <div class="rem-chips cl-rem" v-if="prefs.reminders && prefs.reminderChips && cardReminders(c).length">
       <button type="button" v-for="r in cardReminders(c)" :key="r.kind + r.from" class="rem-chip" :class="[r.kind, { on: open['rem:' + c.o.id + ':' + r.from] }]" :aria-expanded="!!open['rem:' + c.o.id + ':' + r.from]"
         @click.stop="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">{{ r.from }}<span class="rc-cost" v-if="typeof r.cost === 'number' || r.cost"> {{ glyph(r.cost) }}</span></button>
@@ -1474,7 +1565,7 @@
     </ul>
     <p class="why" :class="!step && lookOf(c) === 'draw' ? 'check' : 'blocked'" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
     <p class="why unlocked" v-if="c.view.unlockedBy">{{ c.view.unlockedBy }}</p>
-    <p class="why third" v-if="!step && prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
+    <p class="why third" v-if="!step && page === 'actions' && prefs.view === 'third' && thirdWhy(c.o)">{{ thirdWhy(c.o) }}</p>
     <p class="why check" v-for="k in c.view.checks" :key="k">{{ k }}</p>
     <p class="meta" v-if="c.o.trigger"><b>Trigger</b> {{ c.o.trigger }}</p>
     <p class="meta" v-if="c.o.requirements && !prefs.cardStyle === 'compact' && !c.view.checks.includes(c.o.requirements) && c.view.unlockedBy !== c.o.requirements"><b>Requirements</b> {{ c.o.requirements }}</p>
@@ -1652,9 +1743,10 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/character.js?v=cb236f92"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/gear.js?v=83b8031e"></script>
+<script src="src/gear.js?v=a20a303e"></script>
 <script src="src/options.js?v=15ca0147"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
+<script src="src/pages.js?v=d7f3c833"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=e4718d0d"></script>
@@ -1662,6 +1754,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=674c99ae"></script>
+<script src="src/app.js?v=6f0150dd"></script>
 </body>
 </html>
