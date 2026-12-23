@@ -117,6 +117,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `vs: 'level'` = the DC of your level (`performDc`); `skill: false` = the text names a skill it asks no check of; {formulas} in `results` are worked out as the card is built.
   - The nine classes done first, again (BUILD 36, 37; tests in rest.test.js): `grants` for champion causes and gunslinger ways. A version's `actions` (1-3) makes a spell's numbers go by the actions used (Force Barrage). `makes` counts for the
     penalty too (attackCount). `textLines` also reads free actions with the trigger "You roll initiative", as switches (`atInit`). A `choose` list with `dice` says itself whether there is an extra die (Vital Shot).
+  - Battle forms (BUILD 38; tests in forms.test.js): `player/src/forms.js` (`BLForms`, `F`, pure; the page loads it after staves.js and before character.js) over `shared/data/reference/forms.json`
+    (`npm run import-forms -- <packs/pf2e>`: Foundry's BattleForm rules checked against the spells' own texts, which win; Avatar from the texts). `o.forms` (`F.versions`) are a card's shapes, the same order as `o.variants`.
+    `buffsOf` gives a form's buffs (`F.buffs`), an effect with the key 'form' and `form: { of, shape, rank }`. The app's `character` is `F.shaped(ownCharacter, effects)`: **the same object without a form**, else a copy with the form's
+    sheet, Strikes (`strike.form` 'own' | 'form', `formPlus`, `sometimes`, `onCrit`), cards (`o.formCard`, `endsForm`, `recharge`) and `ch.form` (`fixed`: the numbers that take only status and circumstance bonuses, `formSets`).
+    Never save or rebuild from it; `ch.form.own` is yourself. An own attack modifier counts only when it is higher than the form's. `O.recharging` = a breath's wait (prefs.autoRecharge).
   - `o.happens`: a passive or a `later` card with an "It happens" button (app `happen`, `nowOf`); app `moments` lists those passives with the reactions.
 - Exploration, parts 1 to 5 (options.js, BUILD 29; tests in modes, clock, activities, initiative and party-clock.test.js). All its tracker fields are optional.
   - Mode: `tracker.mode` ('exploration' | 'encounter'; app `exploring`). `O.modeStep` follows the table (app `followTable`), `startEncounter`, `beforeTurn` (round 0: the first turn is still to come),

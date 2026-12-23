@@ -768,5 +768,20 @@
   "Rip the Spirit": {"variants":[{"label":"One creature","actions":1,"damage":[{"formula":"(@rank)d6","type":"void"}]},{"label":"One creature, more damage","actions":2,"damage":[{"formula":"(2*@rank)d6","type":"void"}]},{"label":"30-foot emanation","actions":3,"damage":[{"formula":"(@rank)d6","type":"void"}]}],"put":[{"add":"drained","value":1,"label":"it failed"}]},
   "Banishing Touch": {"variants":[{"label":"10 feet up (rank 2)","actions":1,"damage":[{"formula":"(1+min(3,max(0,floor((@rank-2)/2))))d6","type":"bludgeoning"}]},{"label":"20 feet up (rank 2)","actions":2,"damage":[{"formula":"(2+min(3,max(0,floor((@rank-2)/2))))d6","type":"bludgeoning"}]},{"label":"30 feet up (rank 2)","actions":3,"damage":[{"formula":"(2+min(3,max(0,floor((@rank-2)/2))))d6","type":"bludgeoning"}]}]},
   "Ibex's Harvest": {"sure":true,"variants":[{"label":"One willing target","actions":1,"damage":[],"save":null,"gives":[{"label":"The target, for 1 minute","temp":"10+3*(@rank-3)"}]},{"label":"Two willing targets","actions":2,"damage":[],"save":null,"gives":[{"label":"Each target, for 1 minute","temp":"10+3*(@rank-3)"}]},{"label":"One to harm, the rest to help","actions":3,"damage":[{"formula":"(@rank-1)d8","type":"mental"}],"gives":[{"label":"Each other creature, for 1 minute","temp":"5+3*(@rank-3)"}]}]},
-  "Tap into Blood": {"skill":false,"note":"Primal: Demoralize with your Nature bonus. Divine: Reposition with Religion. Arcane: Recall Knowledge with Arcana."}
+  "Tap into Blood": {"skill":false,"note":"Primal: Demoralize with your Nature bonus. Divine: Reposition with Religion. Arcane: Recall Knowledge with Arcana."},
+  "Crafter in the Vault": {"by":"Avatar"},
+  "Custodian of Groves and Gardens": {"by":"Avatar"},
+  "Echo of Lost Moments": {"by":"Avatar"},
+  "Impostor in Hidden Places": {"by":"Avatar"},
+  "Lamentation of Sinister Deals": {"by":"Avatar"},
+  "Lurker in Devouring Dark": {"by":"Avatar"},
+  "Monarch of the Fey Courts": {"by":"Avatar"},
+  "Reveler in Lost Glee": {"by":"Avatar"},
+  "Shepherd of Errant Winds": {"by":"Avatar"},
+  "Speaker in Sibilance": {"by":"Avatar"},
+  "Stalker in Darkened Boughs": {"by":"Avatar"},
+  "Steward of Stone and Fire": {"by":"Avatar"},
+  "Vanguard of Roaring Waters": {"by":"Avatar"},
+  "Witness to Ancient Battles": {"by":"Avatar"},
+  "Heart of the Kaiju": {"by":"Untamed Form"}
 }

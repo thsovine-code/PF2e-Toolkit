@@ -880,7 +880,8 @@
             </div>
             <div class="lb quiet" v-if="e.damage === true && e.total > 0 && target && target.live && !target.damage">The GM Aid isn't taking damage from the Bone Ledger: tell the GM {{ e.total }}.</div>
             <div class="lb" v-for="(p, i) in putsShown(e)" :key="'put' + i"><button class="mini-btn primary" v-if="!p.done" @click="putOnMyTarget(e, p)">{{ putText(p) }}</button><span class="quiet" v-else>{{ p.done }}</span></div>
-            <div class="lb" v-for="(b, i) in e.buffs || []" :key="'buff' + i"><template v-if="!b.done"><button class="mini-btn primary" v-if="!b.allies" @click="putBuff(e, b)">{{ b.make.bare ? 'Keep its time on me' : 'Put on me' }}: {{ b.label ? b.label + ', ' : '' }}{{ b.text }}</button><button class="mini-btn" v-if="allies.length" @click="giveBuff(e, b)">Give to allies&hellip;</button><span class="quiet" v-else-if="b.allies">Your allies: {{ b.text }}</span></template><span class="quiet" v-else>{{ b.done }}</span></div>
+            <div class="lb" v-for="(b, i) in e.buffs || []" :key="'buff' + i"><template v-if="!b.done"><button class="mini-btn primary" v-if="!b.allies" @click="putBuff(e, b)">{{ b.form ? 'Take the form' : b.make.bare ? 'Keep its time on me' : 'Put on me' }}: {{ b.label ? b.label + ', ' : '' }}{{ b.text }}</button><button class="mini-btn" v-if="allies.length && !b.form" @click="giveBuff(e, b)">Give to allies&hellip;</button><span class="quiet" v-else-if="b.allies">Your allies: {{ b.text }}</span></template><span class="quiet" v-else>{{ b.done }}</span></div>
+            <div class="lb" v-if="e.recharge"><button class="mini-btn" v-if="!e.recharge.done" @click="startRecharge(e)">Roll its recharge ({{ e.recharge.dice }} rounds)</button><span class="quiet" v-else>{{ e.recharge.done }}</span></div>
             <div class="lb" v-if="e.item"><span class="quiet">{{ itemLeft(e) === null ? '' : itemLeft(e) + ' left.' }}</span> <button class="mini-btn" v-if="itemTaken(e) || itemLeft(e)" @click="itemBack(e)" :title="'Changes the count of ' + e.item.name + ' in Gear'">{{ itemTaken(e) ? 'Put 1 back' : 'Take 1 off' }}</button></div>
             <div class="lb" v-if="e.effect"><template v-if="!e.effect.done"><button class="mini-btn primary" v-if="!e.effect.allies" @click="putFromLog(e)">{{ e.effect.text }}</button><button class="mini-btn" v-if="(e.effect.key || e.item) && !(e.effect.form && e.effect.form.bare) && allies.length" @click="giveFromLog(e)">Give to allies&hellip;</button></template><span class="quiet" v-else>{{ e.effect.done }}</span></div>
             <div class="ls quiet" v-if="e.allySend || e.initSend">GM Aid: {{ e.sendNote }}</div>
@@ -1518,7 +1519,7 @@
       <span class="extras vital" v-if="vitalModes(c.o)" role="group" :aria-label="c.o.name + ': heal or harm'">
         <button v-for="m in vitalModes(c.o)" :key="m.key" class="extra" :class="{ on: vitalMode(c.o, step) === m.key }" :aria-pressed="vitalMode(c.o, step) === m.key" @click="setVitalMode(c.o, step, m.key)">{{ m.label }}</button>
       </span>
-      <select v-if="variantsOf(c.o)" class="rank-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select>
+      <select v-if="variantsOf(c.o)" class="rank-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :title="formLine(c.o)" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select>
       <b class="sr-dmg" v-if="c.o.strike">{{ damageText(c.o, c.view) }}</b>
       <b class="sr-dmg" v-else-if="spellDamage(c.o)">{{ spellDamage(c.o) }}</b>
       <span class="sr-count" v-if="c.view.spell" :class="{ out: c.view.spell.left <= 0 }" :title="spellCount(c.view)">{{ c.view.spell.left }}/{{ c.view.spell.max }}</span>
@@ -1632,6 +1633,7 @@
       <select class="act-pick" :value="choiceOf(c.o).at" @change="setPick(c.o, { choice: Number($event.target.value) })" :aria-label="'Choice for ' + c.o.name"><option v-for="(x, i) in choiceOf(c.o).list" :key="i" :value="i">{{ x.label }}</option></select></p>
     <p class="meta" v-if="variantsOf(c.o)"><b>Choose</b>
       <select class="act-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select></p>
+    <p class="meta form-line" v-if="c.o.forms && formLine(c.o)"><b>The form</b> {{ formLine(c.o) }}</p>
     <p class="meta" v-if="c.o.attackBy && c.view.roll"><b>Attack</b> {{ signed(c.view.roll.bonus) }}<span v-if="c.o.twoPlus"> &middot; with 2 actions, {{ signed(c.o.twoPlus) }} damage</span></p>
     <p class="meta" v-if="sparkTo(c.o)"><b>Your spark then goes to</b>
       <select v-if="sparkTo(c.o).length" class="act-pick" :value="(sparkTo(c.o).find((k) => k.id === pickOf(c.o).spark) || sparkTo(c.o)[0]).id" @change="setPick(c.o, { spark: $event.target.value })" :aria-label="'Where your spark goes after ' + c.o.name"><option v-for="k in sparkTo(c.o)" :key="k.id" :value="k.id">{{ k.name }}</option></select>
@@ -1777,7 +1779,7 @@
 <script src="../shared/vendor/vue.global.prod.js?v=4feb36fc"></script>
 <script src="../shared/src/dice.js?v=d90bb441"></script>
 <script src="../shared/src/remote-dice.js?v=1b0483c3"></script>
-<script src="../shared/src/rules.js?v=0490b626"></script>
+<script src="../shared/src/rules.js?v=69cd0206"></script>
 <script src="../shared/src/search.js?v=dda09bb2"></script>
 <script src="../shared/src/spells.js?v=154bc686"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
@@ -1789,15 +1791,16 @@
 <script src="../shared/src/strike-extras.js?v=a8de5566"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
-<script src="../shared/src/effects.js?v=ec2137dc"></script>
+<script src="../shared/src/effects.js?v=e5f1df2d"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/gear.js?v=a20a303e"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
-<script src="src/character.js?v=40e1d593"></script>
+<script src="src/forms.js?v=e3d0d72c"></script>
+<script src="src/character.js?v=6b85268b"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=aff11899"></script>
-<script src="src/abilities.js?v=0be03c55"></script>
+<script src="src/options.js?v=62f03dd0"></script>
+<script src="src/abilities.js?v=109f694c"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1806,6 +1809,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=68e5a91a"></script>
+<script src="src/app.js?v=16eb6531"></script>
 </body>
 </html>

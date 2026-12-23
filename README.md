@@ -520,6 +520,26 @@ attack that belongs to a stance says which one to enter first.
 - **Necromancer:** the extra dice Thrall Charge gets with a greater thrall are switches on its card.
 - **Spells of 1 to 3 actions** (Force Barrage, Force Rain, Concordant Choir, Rip the Spirit and others) deal the damage of the number of actions you use.
 
+**Battle forms.** Animal Form, Dragon Form, Untamed Form, Avatar, Animal Rage, Dragon Transformation and the other
+polymorph battle forms (26 spells, 165 shapes).
+- **Pick the shape on the card.** Untamed Form lists the shapes your feats open, an Animist's or a deity's Avatar is
+  yours. Under it is what the shape gives at the rank you cast it: AC, temporary Hit Points, Speeds.
+- **Use it, then Take the form** in its line in the rolls. With Form Control there is a second button, two ranks lower,
+  for an hour.
+- **In the form** your AC, Speeds, Athletics and Strikes are the form's. Its breath, aura or Trample has a card with its
+  damage and save. A chip under your conditions shows the form and its time; click it for size, senses, resistances
+  and weaknesses.
+- **Your own attack modifier** is used when it is higher than the form's, and Untamed Form then adds its +2. The card
+  says which one counts. Only status and circumstance bonuses, and penalties, change the form's own numbers. Sneak Attack,
+  runes and other extra damage of yours don't count, but Rage does in Dragon Transformation.
+- **Spells and gear** wait: you can't cast, and your gear is part of you. A form without hands asks you to check
+  with your GM where a free hand is needed.
+- **A breath that recharges** rolls its 1d4 rounds as you use it and waits that long. Settings, Automation has the switch.
+- **Dismiss** has a card, and removing the chip does the same. You are yourself again, with what you held. Temporary Hit
+  Points left over stay: clear them yourself.
+- **By hand:** resistances and weaknesses are shown, not taken off the damage you type. The GM Aid isn't told your
+  form's AC, so tell your GM. Humanoid Form is no battle form, so it changes no numbers.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.
@@ -1050,7 +1070,7 @@ its own copies; it has not been switched over to this folder yet. Two of its tes
 check that app's own page and installer, not the rules (a note in `combat.test.js` and `reference.test.js` says so).
 
 To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run import-spells`, `import-reference`,
-`import-spell-slots`, `import-classes`, `import-abilities`; `import-archives`, the list of Archives of Nethys pages, reads a copy of PFSRD2-Data's item folders instead). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
+`import-spell-slots`, `import-classes`, `import-abilities`, `import-forms`; `import-archives`, the list of Archives of Nethys pages, reads a copy of PFSRD2-Data's item folders instead). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
 (about 290 MB; the GM Aid holds them), so name the folder, for example
 `npm run import-spells -- "..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e"`. (`pf2e-master` beside it is an older version,
 without the Necromancer and other newer classes.)
@@ -1070,7 +1090,7 @@ without the Necromancer and other newer classes.)
   - Persistent bleed (knife, dart, crossbow critical specialization) on the target.
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
-- Abilities, still to come: battle forms, your eidolon's own Strikes, conditions put on allies, and healing that goes by the damage dealt.
+- Abilities, still to come: your eidolon's own Strikes, conditions put on allies, and healing that goes by the damage dealt.
 - Effects, still to come: effects on enemies (Bane), distance checks, and timers for enemies' immunities (Demoralize's 10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.
 - A single-file build for sharing with players who won't run a server.

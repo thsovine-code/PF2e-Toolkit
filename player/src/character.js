@@ -3,9 +3,9 @@
  * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
  * Works in Node (require) and in the browser (window.BLCharacter). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'), require('./recalc'), require('./staves'));
-  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables, root.BLRecalc, root.BLStaves);
-})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U, RC, SV) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'), require('./recalc'), require('./staves'), require('./forms'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables, root.BLRecalc, root.BLStaves, root.BLForms);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U, RC, SV, F) {
   // the same few hundred names are compared over and over, so each is worked out once
   const KEYS = new Map();
   function key(s) {
@@ -884,6 +884,11 @@
     // a result's line can have a number in it that grows: {floor(@level/6)}d4
     const now = abilityVars(sheet, conv.level, skillRanksOf(build, sheet)), told = (r) => (r && /\{/.test(JSON.stringify(r)) ? Object.fromEntries(Object.entries(r).map(([k, t]) => [k, t.replace(/\{([^}]+)\}/g, (x, f) => plainFormula(f, now) || '0')])) : r);
     for (const o of options.concat(passives)) if (o.results) o.results = told(o.results);
+    // The battle forms a card can take, each a version of it (forms.js).
+    if (libs.forms) {
+      const names = new Set(options.concat(passives).map((o) => key(o.name))), x = { forms: libs.forms, has: (n) => names.has(n), level: conv.level, deity: build.deity };
+      for (const o of options) { const list = F.versions(o, x); if (list) { o.forms = list; if (list.length > 1) o.variants = list.map((f) => ({ label: f.label })); } }
+    }
     // A psychic's conscious mind amps its psi cantrips: each such card has the amped version to pick.
     for (const p of passives) for (const [n, list] of Object.entries(p.amps || {})) for (const o of options) {
       if (o.spell && o.spell.cantrip && !o.strike && key(o.name) === key(n)) o.variants = (o.variants || [{ label: 'Not amped' }]).concat([].concat(list).map((a) => Object.assign({ label: 'Amped' }, a, { amp: true })));
@@ -1119,7 +1124,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 37;
+  const BUILD = 38;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)

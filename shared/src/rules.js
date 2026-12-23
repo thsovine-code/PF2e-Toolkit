@@ -95,13 +95,13 @@
     const ranged = strike.attackType === 'ranged';
     const finesse = (strike.traits || []).includes('finesse');
     const unarmed = (strike.traits || []).includes('unarmed');
-    return Object.assign({ kind: 'strike', key: strike.id, ability: ranged || finesse ? 'dex' : 'str' }, unarmed ? { unarmed } : null);
+    return Object.assign({ kind: 'strike', key: strike.id, ability: strike.ability || (ranged || finesse ? 'dex' : 'str') }, unarmed ? { unarmed } : null);
   }
   function damageTarget(strike) {
     // Only Strength-based (non-finesse melee) damage is affected by enfeebled.
     if (strike.spellAttack) return { kind: 'damage', key: strike.id, ability: null };
     const ranged = strike.attackType === 'ranged';
-    return { kind: 'damage', key: strike.id, ability: ranged ? 'dex' : 'str' };
+    return { kind: 'damage', key: strike.id, ability: strike.ability || (ranged ? 'dex' : 'str') };      // ability: some battle forms' attacks are Dexterity based
   }
   function spellAttackTarget() { return { kind: 'spellAttack', key: 'spellAttack', ability: 'mental' }; }
   /** A kineticist's impulse attack: Constitution's, and no spell attack for what helps those. */

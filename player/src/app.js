@@ -6,6 +6,7 @@
   const AR = window.BLArchives;
   const PG = window.BLPages;
   const SV = window.BLStaves;
+  const F = window.BLForms;
   const RC = window.BLRecalc;
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
   const RD = window.PF2ERemoteDice;
@@ -102,7 +103,7 @@
     if (!libsPromise) {
       const get = (p) => fetch(p).then((r) => { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); });
       const names = ['actions', 'feats', 'features', 'heritages', 'gear', 'traits', 'classes'];
-      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json'), get('data/class-extras.json'), get(DATA + 'reference/abilities.json'), get('data/abilities.json')]))
+      libsPromise = Promise.all(names.map((n) => get(DATA + 'reference/' + n + '.json')).concat([get(DATA + 'spells.json'), get('data/core-actions.json'), get('data/class-extras.json'), get(DATA + 'reference/abilities.json'), get('data/abilities.json'), get(DATA + 'reference/forms.json')]))
         .then((lists) => {
           const libs = {};
           names.forEach((n, i) => { libs[n] = ['actions', 'feats', 'features'].includes(n) ? C.pcLibrary(lists[i]) : lists[i]; });
@@ -111,6 +112,7 @@
           libs.extras = lists[names.length + 2];
           libs.rolls = lists[names.length + 3];        // what abilities roll, from Foundry
           libs.abilities = lists[names.length + 4];    // and by hand, over it
+          libs.forms = lists[names.length + 5];        // the battle forms' numbers
           return libs;
         })
         .catch((e) => { libsPromise = null; throw e; });
@@ -156,7 +158,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoStratagem: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoStance: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoRecharge: true, autoActivityTime: true, autoStratagem: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoStance: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -250,6 +252,7 @@
       { key: 'autoDurations', label: 'Durations run down with the exploration clock', hint: 'Effects and conditions lose the time you add. Off: the time added has a button for it in the rolls.' },
       { key: 'autoClockEnd', label: 'End effects of 10 minutes or more without asking', hint: 'Off: when added time would end one, you can end it or keep it.', needs: 'autoDurations' },
       { key: 'autoUses', label: 'Uses come back with the exploration clock', hint: 'What you can do once every 10 minutes or once an hour. Off: a button in the rolls.' },
+      { key: 'autoRecharge', label: 'Keep track of a breath that has to recharge', hint: 'A battle form\'s Dragon Breath rolls its 1d4 rounds as you use it, and waits that long. Off: a button in the rolls.' },
       { key: 'autoActivityTime', label: 'Activities take their time', hint: 'While exploring, Treat Wounds, Refocus, Repair and the like move the clock 10 minutes, or fill time you added. Off: a button in the rolls.' },
       { key: 'autoOngoing', label: 'Defend raises your shield when a fight starts', hint: 'Until your first turn, with a shield in hand. Off: the app reminds you when you roll initiative.' },
       { key: 'autoPartyClock', label: 'Follow the GM\'s clock', hint: 'Time the GM adds in the GM Aid comes to you to fill with activities, and runs your durations down. Off: a button takes it, and your own clock stays.' },
@@ -413,8 +416,15 @@
     computed: {
       /** The active character as built from its file. */
       baseCharacter() { return this.activeId ? this.characters[this.activeId] || null : null; },
-      /** And as the player has it: its gear, and the skill ranks its file didn't tell. */
+      /** The character in play: in a battle form while one is on (forms.js), else as the player has it. */
       character() {
+        const ch = this.ownCharacter, effects = ch && this.trackers[this.activeId] && this.trackers[this.activeId].effects, sig = F.signature(effects), was = this._formed;
+        if (!sig) return ch;
+        if (!was || was.of !== ch || was.sig !== sig) this._formed = { of: ch, sig, ch: F.shaped(ch, effects) };
+        return this._formed.ch;
+      },
+      /** The character as the player has it: its gear, and the skill ranks its file didn't tell. */
+      ownCharacter() {
         const ch = this.gearedCharacter, t = ch && this.trackers[this.activeId], ranks = t && t.skillRanks, wands = t && t.wands;
         if (!ranks && !wands) return ch;
         // (a wand's card goes by its item, so how many are left counts)
@@ -2384,6 +2394,7 @@
           this.addPuts(e, rolled, null);
           this.addBuffs(e, rolled, castRank, null);
           if (rolled.variant) e.sub += ' · ' + rolled.variant.label;
+          if (o.recharge) { e.recharge = { id: o.id, dice: o.recharge, done: '' }; if (this.prefs.autoRecharge) this.startRecharge(e); }
           if (o.ikonOf !== undefined) e.sub += this.sparkLine(before, tr);
           if (rolled.variant && rolled.note) e.note = this.noteText(o);
           if (o.guard) e.sub += ' · ' + O.guardText(o, this.character, before);
@@ -2979,12 +2990,12 @@
         const fx = O.cardEffect(o, this.character, castRank);
         if (fx && fx.form && fx.form.bare) { e.effect = { form: fx.form, text: 'Keep its time on me: ' + EF.lastsText(fx.form.lasts) }; return; }
         if (fx && o.fx && fx.entry && degree) { if (o.fx[degree] === undefined) { e.effect = null; return; } fx.at = o.fx[degree]; }
-        if (fx) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
+        if (fx && !o.forms) e.effect = fx.form ? { form: Object.assign(fx.form, { source: o.source || fx.form.source }), text: 'Put on me…' }
           : { key: fx.entry.key, at: fx.at, encore: enc, harmonized: !!harmonized, allies: !!fx.entry.allies, text: 'Put on me: ' + O.encored({ mods: fx.entry.versions[fx.at].mods }, { encore: enc }).mods.map(EF.modText).join('; ') + (enc && enc.rounds ? ', ' + enc.rounds + ' rounds' : '') };
       },
       /** The effects a card gives by hand (O.buffsOf), a button each. degree: of its check or Strike, once known. A stance's are on already, with the stance. */
       addBuffs(e, o, castRank, degree) {
-        if (!o.buff || (O.isStance(o) && this.prefs.autoStance)) return;
+        if ((!o.buff && !o.forms) || (O.isStance(o) && this.prefs.autoStance)) return;
         const had = (e.buffs || []).filter((b) => b.done), list = O.buffsOf(o, this.character, degree, castRank).filter((b) => !had.some((h) => h.make.key === b.make.key));
         e.buffs = had.concat(list);
         // the only one, and yours: on by itself, as a listed effect is (Settings, Automation)
@@ -2993,8 +3004,18 @@
       putBuff(e, b) {
         const made = EF.make(b.make, { inTurn: O.isMyTurn(this.tracker) });
         if (!made.effect) return;
-        this.setTracker(b.on.reduce((t, id) => O.extraOn(t, id), O.addEffect(this.tracker, made.effect)));
-        b.done = 'On you now: ' + b.text.replace(/\.$/, '') + ', ' + EF.leftText(made.effect) + '.';
+        let tr = b.on.reduce((t, id) => O.extraOn(t, id), O.addEffect(this.tracker, made.effect));
+        // a battle form comes with its temporary Hit Points, and your shield is part of you
+        if (b.form) tr = Object.assign({}, tr, { states: Object.assign({}, tr.states, { shieldRaised: false }) }, b.temp ? { hp: b.addTemp ? O.applyHp(tr.hp, this.hpMax, 'setTemp', ((tr.hp && tr.hp.temp) || 0) + b.temp) : O.applyHp(tr.hp, this.hpMax, 'temp', b.temp) } : null);
+        this.setTracker(tr);
+        b.done = (b.form ? 'You are in the form: ' : 'On you now: ') + b.text.replace(/\.$/, '') + ', ' + EF.leftText(made.effect) + '.';
+      },
+      /** A breath weapon's wait, rolled now: an effect that keeps its time, and blocks the card until it is over. */
+      startRecharge(e) {
+        const o = this.optionOf(e.recharge.id), n = Dice.roll(e.recharge.dice).total;
+        if (!o) return;
+        this.setTracker(O.recharging(this.tracker, o, n));
+        e.recharge.done = 'Back in ' + n + (n === 1 ? ' round.' : ' rounds.');
       },
       giveBuff(e, b) {
         const made = EF.make(b.make, { inTurn: O.isMyTurn(this.tracker) });
@@ -3020,6 +3041,12 @@
       },
       /** Where the spark goes after this transcendence: the other ikons, or null for another card. */
       sparkTo(o) { return O.sparkTo(o, this.character, this.shown); },
+      /** What the battle form picked on a card gives ("AC 37, 15 temporary HP, Speed 40 ft, fly 120 ft"), or ''. */
+      formLine(o) {
+        if (!o.forms || !this.ownCharacter) return '';
+        const b = O.buffsOf(O.pickedCard(o, this.activityPick[o.id]), this.ownCharacter, null, this.castRank[o.id])[0];
+        return b && b.form ? b.text : '';
+      },
       variantsOf(o) { return o.variants && o.variants.length > 1 && !(o.costs && o.variants[0].actions) ? o.variants : null; },
       guardText(o) { return O.guardText(o, this.character, this.tracker); },
       /** What a card gives, when it is dice: rolled here as it is given (a few points, so not at the table with Dice+). */

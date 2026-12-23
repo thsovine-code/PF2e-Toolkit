@@ -59,7 +59,7 @@
     if ((!mods.length && !f.bare) || mods.some((m) => !Number.isFinite(m.value) || m.value === 0)) return { error: 'Give it a bonus or penalty other than 0.' };
     if (mods.some((m) => !m.targets.length)) return { error: 'Choose what it applies to.' };
     const effect = Object.assign({ id: o.id || newId(), label: clean(f.label) || 'Custom effect', source: clean(f.source), mods }, f.key ? { key: f.key } : null,
-      f.once ? { once: true } : null, f.note ? { note: f.note } : null, f.fast ? { fast: f.fast } : null, duration(f.lasts, o.inTurn));
+      f.once ? { once: true } : null, f.note ? { note: f.note } : null, f.fast ? { fast: f.fast } : null, f.form ? { form: f.form } : null, duration(f.lasts, o.inTurn));
     return { effect };
   }
   let made = 0;

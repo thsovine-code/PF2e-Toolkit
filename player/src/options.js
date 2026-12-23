@@ -4,9 +4,9 @@
  * spends actions, counts attacks for the multiple attack penalty, and resets at the start of a turn, an encounter's end
  * and a new day. No screen in it, so it is tested in Node. Works in Node (require) and in the browser (window.BLOptions). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'), require('./recalc'), require('./staves'));
-  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables, root.BLRecalc, root.BLStaves);
-})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U, RC, SV) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'), require('./recalc'), require('./staves'), require('./forms'));
+  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables, root.BLRecalc, root.BLStaves, root.BLForms);
+})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U, RC, SV, F) {
   /* Conditions that change what a player can do but carry no numbers, so the shared rules do not list them.
    * Numbers for the rest (frightened, clumsy, prone's -2 to attacks...) come from R.CONDITIONS. */
   const EXTRA_CONDITIONS = {
@@ -113,14 +113,21 @@
    */
   function statWith(base, target, who, extra) {
     const gear = gearBonus(who.character, target);
+    // a battle form's own numbers take only status and circumstance bonuses, and penalties (forms.js)
+    const form = who.character && who.character.form, set = form && formSets(form, target);
     const fx = EF.modifiers(who.effects, target).map((m) => {
+      if (set && m.value > 0 && !['status', 'circumstance'].includes(m.type)) return Object.assign({}, m, { gear: 'Not in a battle form: its own numbers take only status and circumstance bonuses' });
       if (m.type !== 'item' || m.value <= 0 || !gear.value) return m;
       return m.value > gear.value ? Object.assign({}, m, { value: m.value - gear.value, label: m.label + ' (+' + m.value + ', your gear has +' + gear.value + ')' })
         : Object.assign({}, m, { gear: 'Your gear already gives +' + gear.value });
     });
-    const res = R.resolveModifiers(condMods(who.conditions, target).concat(fx.filter((m) => !m.gear), extra || []));
+    const res = R.resolveModifiers(condMods(who.conditions, target).concat(fx.filter((m) => !m.gear), extra || [], form && target.kind === 'skill' ? form.mods.filter((m) => m.skill === target.key) : []));
     const lost = fx.filter((m) => m.gear).map((m) => ({ label: m.label, type: m.type, value: m.value, fx: m.fx, applied: false, reason: m.gear }));
     return { value: base + res.total, base, delta: res.total, mods: res.modifiers.concat(lost) };
+  }
+  /** Whether a statistic is the battle form's own number, not yours. */
+  function formSets(form, t) {
+    return t.kind === 'ac' ? form.fixed.ac : t.kind === 'skill' ? !!form.fixed.skills[t.key] : t.kind === 'strike' ? form.fixed.strikes[t.key] === 'form' : t.kind === 'damage' && !!form.fixed.strikes[t.key];
   }
   const modLine = (mods) => mods.filter((m) => m.applied).map((m) => m.label + ' ' + (m.value > 0 ? '+' : '') + m.value).join(', ');
   const whoOf = (ch, tracker) => ({ character: ch, conditions: (tracker && tracker.conditions) || [], effects: (tracker && tracker.effects) || [] });
@@ -151,9 +158,9 @@
   const spendEffects = (tracker, targets, ch) => withEffects(tracker, (l) => spent(l, targets, whoOf(ch, tracker)));
 
   // (Pathbuilder's fists and "Special Unarmed" come without the unarmed trait: a Strike that needs no hand is one)
-  const strikeStat = (o) => R.strikeTarget({ id: o.strike.id, attackType: o.strike.attackType, spellAttack: !!o.strike.thrall,
+  const strikeStat = (o) => R.strikeTarget({ id: o.strike.id, attackType: o.strike.attackType, spellAttack: !!o.strike.thrall, ability: o.strike.ability,
     traits: o.strike.hands && !o.strike.hands.hold && !(o.traits || []).includes('unarmed') ? (o.traits || []).concat('unarmed') : o.traits });
-  const damageStat = (o) => (o.strike ? R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType, spellAttack: !!o.strike.thrall }) : { kind: 'damage', key: o.id, ability: null });
+  const damageStat = (o) => (o.strike ? R.damageTarget({ id: o.strike.id, attackType: o.strike.attackType, spellAttack: !!o.strike.thrall, ability: o.strike.ability }) : { kind: 'damage', key: o.id, ability: null });
   /** A number as the card shows it, for your DCs: { value, delta, mods }, or null when the card has none. */
   function spellDc(o, ch, tracker) { return o && o.spell && Number.isFinite(o.spell.dc) ? statWith(o.spell.dc, R.spellDcTarget(), whoOf(ch, tracker)) : null; }
   function classDc(ch, tracker) { return ch && Number.isFinite(ch.classDc) ? statWith(ch.classDc, R.classDcTarget(ch.keyAbility), whoOf(ch, tracker)) : null; }
@@ -164,7 +171,7 @@
    * whichever its rules say ("class-spell": the higher). Null when the character's file doesn't tell it. */
   function saveDc(o, ch, tracker) {
     if (!o || !o.ability) return spellDc(o, ch, tracker);
-    if (o.item && o.ability.save) return { value: o.ability.dc, base: o.ability.dc, delta: 0, mods: [] };      // an item's own, whoever uses it
+    if (o.ability.save && o.ability.dc && (o.item || o.formCard)) return { value: o.ability.dc, base: o.ability.dc, delta: 0, mods: [] };      // an item's own, whoever uses it
     if (!o.ability.save || !ch) return null;
     const by = o.ability.against, dcs = ((ch.sheet && ch.sheet.spellcasting) || []).map((c) => Number(c.dc)).filter((n) => n > 0);
     const spell = dcs.length ? statWith(Math.max(...dcs), R.spellDcTarget(), whoOf(ch, tracker)) : null, own = classDc(ch, tracker);
@@ -293,6 +300,10 @@
   const buffKey = (o, i) => ('card-' + C.slug(o.name).replace(/[^a-z-]/g, '') + (i ? '-' + 'abcdefghij'[i] : '')).slice(0, 40);
   /** The effects a card gives as things stand: [{ make (fields for effects.js make), allies, many, text }]. degree: of its check, for one that goes by it. */
   function buffsOf(o, ch, degree, castRank) {
+    if (o && o.forms && ch) {      // a battle form: the shape picked on the card
+      const at = o.variant && o.variants ? Math.max(0, o.variants.indexOf(o.variant)) : 0;
+      if (!(o.forms[at] || {}).none) return F.buffs(o, ch, at, amountVars(o, ch, null, castRank).rank, (n) => has1(ch, n));
+    }
     if (!o || !o.buff || !ch) return [];
     const vars = amountVars(o, ch, null, castRank);
     return o.buff.map((b, i) => ({ b, i })).filter(({ b }) => (!b.level || ch.level >= b.level) && (!b.below || ch.level < b.below) && (!b.has || has1(ch, C.key(b.has))) && (!b.unless || !has1(ch, C.key(b.unless))) && (b.variant === undefined || !o.variant || o.variants.indexOf(o.variant) === b.variant) && (!b.on || (!!degree && PUT_ON[b.on].includes(degree))))
@@ -405,6 +416,7 @@
       return Object.assign({}, p, { acts: actions || 1 }, actions === 2 && twoPlus ? { ability: Object.assign({}, p.ability, { damage: p.ability.damage.map((d, i) => (i ? d : Object.assign({}, d, { formula: plusFlat(d.formula, twoPlus) }))) }) } : null);
     }
     const v = o && o.variants ? variantOf(o, pick, actions) : null;
+    if (v && o.forms) return Object.assign({}, o, { variant: v });
     if (v && o.types && !o.spell) return pickedCard(Object.assign({}, pickedCard(Object.assign({}, o, { types: null }), pick, actions), { types: o.types, variants: null }), pick);      // both: the version, then its type
     if (v) {
       // a spell's own formulas stay with its rank (spellEntries reads cast); an ability's are worked out already
@@ -895,10 +907,10 @@
     { re: /\b(?:your )?shield (?:is )?raised|have (?:your|a) shield raised|raised (?:your|a) shield/i, unlocks: true, trigger: true,
       check: (x) => shieldProblem(x) || (x.states.shieldRaised ? null : 'Raise your shield first.') },
     { re: /\bwielding a shield\b/i, check: shieldProblem },
-    { re: /\bboth (?:of your )?hands (?:are )?free\b|\btwo (?:free hands|hands free)\b/i, check: (x) => (x.lo.free >= 2 ? null : 'Needs both hands free.') },
+    { re: /\bboth (?:of your )?hands (?:are )?free\b|\btwo (?:free hands|hands free)\b/i, check: (x) => (formless(x) ? { check: 'This form has no hands: ask your GM what it can do this with.' } : x.lo.free >= 2 ? null : 'Needs both hands free.') },
     // Trip, Disarm, Shove... can be done with a weapon that has the trait of the same name instead of a free hand.
     { re: /\b(?:a|one|at least one) (?:free hand|hand free)\b|\bhave a hand free\b/i,
-      check: (x) => (x.lo.free >= 1 || maneuverWeapon(x) ? null
+      check: (x) => (formless(x) ? { check: 'This form has no hands: ask your GM what it can do this with.' } : x.lo.free >= 1 || maneuverWeapon(x) ? null
         : /\bor you(?:'re| are) grabbing\b/i.test(x.req) ? { check: 'No free hand: only if you are grabbing or restraining the target.' } : 'No free hand.') },
     { re: /\bwielding an? (?:non-finesse )?(?:melee )?weapon in two hands\b/i,
       check: (x) => (x.lo.weapons.some((w) => w.hands === 2 && (!/melee/i.test(x.req) || w.melee) && (!/non-finesse/i.test(x.req) || !w.traits.includes('finesse'))) ? null
@@ -947,6 +959,7 @@
     return x.lo.buckler ? 'Your buckler hand is holding a weapon.' : 'Your shield isn\'t in hand.';
   }
   const MANEUVERS = { trip: ['trip', 'ranged-trip'], disarm: ['disarm'], shove: ['shove'], grapple: ['grapple'], reposition: ['reposition'] };
+  function formless(x) { const f = x.ch && x.ch.form; return !!f && !f.hands; }
   function maneuverWeapon(x) { const t = MANEUVERS[C.key(x.option.name)]; return !!t && x.lo.weapons.some((w) => w.traits.some((tr) => t.includes(tr))); }
 
   /* ---------- Loadout: what is in each hand ----------
@@ -966,6 +979,7 @@
   }
   /** Everything the character can hold: weapons (not fists or claws), shields, the rest of their gear (kind 'item'), and an object. */
   function itemsOf(ch) {
+    if (ch.form) return ch.form.hands ? [OBJECT_ITEM] : [];      // in a battle form your gear is part of you
     const out = [];
     for (const o of ch.options || []) {
       const h = o.strike && o.strike.hands;
@@ -998,6 +1012,7 @@
   /** What a new character starts holding: the first weapon (ready to use, so a bow in both hands), and a shield in the
    * other hand if there is one free, or a buckler strapped on. */
   function defaultLoadout(ch) {
+    if (ch.form) return defaultLoadout(ch.form.own);      // what you held is as it was when the form ends
     const items = itemsOf(ch), held = [];
     let free = 2;
     const w = items.find((i) => i.kind === 'weapon' && !i.bomb && !i.added);
@@ -1842,7 +1857,7 @@
     const tr = JSON.parse(JSON.stringify(tracker));
     tr.held = heldOf(tr, ch); tr.dropped = tr.dropped || [];
     const item = itemsOf(ch).find((i) => i.id === id);
-    if (!item) return { error: 'Nothing to draw.' };
+    if (!item) return { error: ch.form ? 'In a battle form your gear is part of you.' : 'Nothing to draw.' };
     if (tr.held.some((h) => h.id === id)) return { error: item.name + ' is already in hand.' };
     const n = item.hold === 0 ? 0 : Math.max(item.hold, Math.min(2, hands || item.hold));
     const own = gearFor(tr, ch, id), spare = loadout(ch, tr.held).free;
@@ -1947,7 +1962,9 @@
   function strikeView(o, ch, tracker, lo) {
     if (o.strike.pet) return { damage: (o.strike.damage || []).map((d) => Object.assign({}, d)), extras: [], spent: [] };   // a companion's: its own damage
     const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, weaponGroup: o.strike.weaponGroup, damage: strikeDamage(o, lo) };
-    const list = extrasOf(ch).filter((x) => !x.ikon || ikonWeapon(ch, tracker, x.ikon) === o.id), byTrait = traitDamage(o, tracker, base.damage);      // a weapon ikon's go with that weapon alone
+    // a battle form's damage takes no extra dice of yours: only a companion's Support, and Rage where the form says so
+    const fits = (x) => !o.strike.form || /^support:/.test(x.id) || (x.id === 'rage' && ch.form && ch.form.rage);
+    const list = extrasOf(ch).filter((x) => fits(x) && (!x.ikon || ikonWeapon(ch, tracker, x.ikon) === o.id)), byTrait = traitDamage(o, tracker, base.damage);      // a weapon ikon's go with that weapon alone
     const total = (damage) => { const r = damageWith(damage, damageStat(o), whoOf(ch, tracker)); return { damage: r.damage, mods: r.mods }; };
     if (!list.length) return Object.assign(total(base.damage.concat(byTrait.damage)), { extras: byTrait.extras, spent: byTrait.spent });
     // Players often type Sneak Attack into a weapon's extra damage in Pathbuilder ("2d6 precision"). With a switch for
@@ -1985,6 +2002,12 @@
       const on = SE.state(tracker.extras).on.includes(DESTROY);
       out.extras.push({ id: DESTROY, label: 'Destroy the thrall +' + o.strike.destroy, on, tip: 'The thrall is destroyed as part of this Strike: a +' + o.strike.destroy + ' status bonus to its damage.' });
       if (on) { out.damage.push({ formula: String(o.strike.destroy), type: first.type, label: 'Thrall destroyed' }); out.spent.push({ id: DESTROY, until: 'attack' }); }
+    }
+    // a battle form's extra damage that isn't always there (a kithangian's against animals)
+    for (const [i, x] of (o.strike.sometimes || []).entries()) {
+      const id = 'form-extra' + (i ? ':' + i : ''), og = /off-guard$/.test(x.when) && targetOffGuard(tracker), on = og || SE.state(tracker.extras).on.includes(id);
+      out.extras.push(Object.assign({ id, label: '+' + x.formula + ' ' + x.when, on, tip: x.formula + (x.precision ? ' precision' : ' ' + x.type) + ' damage ' + x.when + '.' }, og ? { auto: 'against an off-guard target' } : null));
+      if (on) out.damage.push(Object.assign({ formula: x.formula, type: x.type, label: 'Battle form' }, x.precision ? { precision: true } : null, x.persistent ? { persistent: true } : null));
     }
     if (traits.includes('backstabber')) {
       const og = targetOffGuard(tracker);
@@ -2365,6 +2388,7 @@
     const mods = (ctx.more || []).slice(), smart = stratagemGain(o, ctx);
     if (smart) mods.push({ label: 'Intelligence (stratagem)', type: 'untyped', value: smart });
     if (isAttack(o)) mods.push(...R.multipleAttackPenalty((ctx.turn.attacks || 0) + 1, o.strike ? o.strike.agile : false));
+    if (o.strike && o.strike.formPlus) mods.push({ label: o.strike.formPlus.label, type: 'status', value: o.strike.formPlus.value });
     if (o.attackBy) { const n = impulseItem(ctx.character, ctx.gear); if (n) mods.push({ label: 'Gate Attenuator', type: 'item', value: n }); }
     if (o.check && !o.strike) mods.push({ label: o.name, type: 'circumstance', value: o.check });
     // the list on a card with a check of its own (Whirling Throw: how big is it?)
@@ -2418,6 +2442,15 @@
       else if (name === 'drop prone' && has(conds, 'prone')) reasons.push('You are already prone.');
       else if (has(conds, 'prone') && !['crawl', 'stand', 'drop prone'].includes(name)) reasons.push('Prone: only Crawl or Stand.');
     }
+    const form = ctx.character && ctx.character.form;
+    if (form) {
+      if ((o.spell || carriesSpell(o)) && !form.cast) reasons.push('In a battle form you can\'t cast spells.');
+      else if (o.spell && form.cast) checks.push('In this form you can cast ' + form.cast + '.');
+      else if (o.item && !o.item.time) reasons.push('In a battle form your gear is part of you.');
+      else if (t.includes('manipulate') && !form.hands) checks.push('This form has no hands: only if it needs none.');
+      if (!form.speaks && (t.includes('auditory') || t.includes('linguistic'))) checks.push('In a battle form you can\'t speak.');
+    }
+    if (o.recharge && (ctx.effects || []).some((e) => e.key === rechargeKey(o))) reasons.push(o.name + ' isn\'t back yet: ' + EF.leftText(ctx.effects.find((e) => e.key === rechargeKey(o))) + '.');
     if (name === 'stand') { if (!has(conds, 'prone')) reasons.push('You aren\'t prone.'); else unlockedBy = 'You are prone.'; }
     if (name === 'escape') { if (!immobile) reasons.push('Nothing is holding you.'); else unlockedBy = 'You are held.'; }
     if (has(conds, 'restrained') && (isAttack(o) || t.includes('manipulate')) && !['escape', 'force open'].includes(name)) reasons.push('Restrained: no attack or manipulate actions.');
@@ -2541,6 +2574,12 @@
     return { status, reasons, checks, unlockedBy: status === 'unlocked' ? unlockedBy : null, roll: rollFor(o, Object.assign({}, ctx, { turn })), offers: cardOffers(o, ctx), frequency: freq, spell };
   }
 
+  const rechargeKey = (o) => 'recharge-' + C.slug(o.name);
+  /** The wait before something can be used again ("for 1d4 rounds"), as an effect that only keeps its time. rounds: what the dice came to. */
+  function recharging(tracker, o, rounds) {
+    const made = EF.make({ key: rechargeKey(o), label: o.name + ' recharging', source: 'Your action', bare: true, note: 'You can\'t use ' + o.name + ' until this ends. Take it off to have it back sooner.', lasts: rounds + 'r' });
+    return made.effect ? addEffect(tracker, made.effect) : tracker;
+  }
   /* What using an option changes besides the action economy, by name. Kept small: only what the app can know for sure. */
   const ON_USE = {
     'raise a shield': (tr) => { tr.states.shieldRaised = true; },
@@ -2660,6 +2699,7 @@
     if (ch) Object.assign(tr, useIkon(useImpulse(tr, o, ch, more.keepStance), o, ch, more.thrallPick, more.keepStance));
     const fx = ON_USE[C.key(o.name)];
     if (fx) fx(tr, { o, ch, pick: more && more.thrallPick, keep: !!(more && more.keepStance) });
+    if (o.endsForm) tr.effects = (tr.effects || []).filter((e) => !e.form);
     if (o.leaves && o.leaves !== 'stance') tr.states[o.leaves] = false;
     if (ch && o.leaves === 'stance' && !more.keepStance) { const st = setStance(tr, ch, null); tr.states = Object.assign(st.states, { cascade: false }); tr.effects = st.effects; }
     if (ch && isStance(o) && !more.keepStance) { const st = setStance(tr, ch, o); tr.states = st.states; tr.effects = st.effects; }
@@ -3666,7 +3706,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { hurtsOf, spellPower, spellDamage, noteText, ampOf, extraOn, dropSwitches, buffsOf, isStance, stanceKey, stanceOf, setStance, variantOf, lineOf, applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { recharging, rechargeKey, hurtsOf, spellPower, spellDamage, noteText, ampOf, extraOn, dropSwitches, buffsOf, isStance, stanceKey, stanceOf, setStance, variantOf, lineOf, applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, windBack, clearClock, partyTime, partyDue, doingNow,
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,

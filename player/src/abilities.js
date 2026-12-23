@@ -4,9 +4,9 @@
  * skill actions, effects, strike extras), and keeps no list of its own beside it. Works in Node (require) and in the
  * browser (window.BLAbilities). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./character'), require('./options'), require('../../shared/src/strike-extras'), require('../../shared/src/spells'));
-  else root.BLAbilities = factory(root.BLCharacter, root.BLOptions, root.PF2EStrikeExtras, root.PF2ESpells);
-})(typeof self !== 'undefined' ? self : this, function (C, O, SE, SP) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./character'), require('./options'), require('../../shared/src/strike-extras'), require('../../shared/src/spells'), require('./forms'));
+  else root.BLAbilities = factory(root.BLCharacter, root.BLOptions, root.PF2EStrikeExtras, root.PF2ESpells, root.BLForms);
+})(typeof self !== 'undefined' ? self : this, function (C, O, SE, SP, F) {
   const KINDS = [{ key: 'damage', label: 'damage' }, { key: 'healing', label: 'healing' }, { key: 'condition', label: 'conditions' }, { key: 'bonus', label: 'bonuses' }, { key: 'spell', label: 'the spell' }];
   /* A Strike that carries a spell (Spellstrike, and what builds on it). */
   const CARRIES = /\bYou cast a spell that takes\b|\bYou Spellstrike\b|\bMake a Spellstrike\b/;
@@ -57,6 +57,7 @@
     const name = C.key(o.name);
     if (o.attackBy && kind === 'damage') return true;         // an impulse attack, with its damage
     if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
+    if (o.forms) return true;                 // a battle form: its numbers, attacks and time (forms.js)
     if (o.item && o.item.byHand) return true;               // written by hand: what it does is on its effect, or left to its words on purpose
     // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
     if (kind === 'spell') return !!o.by || !!O.carriesSpell(o);
@@ -122,19 +123,21 @@
     return half ? Object.assign(whole, { text: half.immanence, also: Object.assign({}, half.card, abilityOf(half.card, libs), C.handFor(half.card.name, libs)) }) : whole;
   }
   const abilityOf = (o, libs) => { const e = libs && C.abilityEntry(o.name, { raw: libs }, ' '); return { ability: e && !e.rider ? e : null, rider: null }; };
+  /** The battle forms a card could take, whoever has it. */
+  const formsOf = (o, libs) => { const list = libs && libs.forms && F.versions(o, { forms: libs.forms, has: () => true, level: 20 }); return list ? { forms: list } : null; };
   function ownCard(rec, libs) {
     const parts = C.splitText(rec.text), cost = C.costOf(rec);
     // what it rolls, with its formulas not worked out: enough to know that the app rolls it
     const e = libs && C.abilityEntry(rec.name, { raw: libs }, rec.source || ' ');
     return Object.assign({ ability: e && !e.rider && (cost !== null || (libs.abilities || {})[rec.name]) ? e : null, rider: (e && e.rider) || null, id: 'rec:' + rec.name, name: rec.name, cost, traits: (rec.traits || []).map(C.key), trigger: parts.trigger, requirements: parts.requirements,
-      frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) }, C.handFor(rec.name, libs));
+      frequency: parts.frequency, text: parts.text, level: rec.level || 1, source: '', group: 'feat', skill: C.skillIn(parts.text) }, C.handFor(rec.name, libs), formsOf({ name: rec.name }, libs));
   }
   /** A spell of the spell list as a card. */
   function spellCard(sp, libs) {
-    const parts = C.splitText(sp.text), time = String(sp.time || ''), range = /^([123]) (?:to|or) ([123])$/.exec(time), base = { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
+    const own = formsOf({ name: sp.name, spell: { rank: 10 } }, libs), parts = C.splitText(sp.text), time = String(sp.time || ''), range = /^([123]) (?:to|or) ([123])$/.exec(time), base = { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
     return Object.assign({ id: 'rec:' + sp.name, name: sp.name, cost: Number(time[0]) || time || null, costs: range ? [Number(range[1]), Number(range[2])] : null, traits: (sp.traits || []).map(C.key),
       trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text, level: sp.rank, source: '', group: 'spell',
-      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } }, C.handFor(sp.name, libs), (((libs || {}).abilities || {})[sp.name] || {}).cast ? { cast: libs.abilities[sp.name].cast.damage } : null);
+      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } }, own, C.handFor(sp.name, libs), (((libs || {}).abilities || {})[sp.name] || {}).cast ? { cast: libs.abilities[sp.name].cast.damage } : null);
   }
   /** Every class's abilities (feats, features, actions such as Spellstrike, and its own spells): [{ name, total, does, done, gaps: [{ name, level, type: feat|feature|action|spell,
    * gaps }] }]. total: all of them; does: those whose text does something; done: those with nothing left by hand. */
