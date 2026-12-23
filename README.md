@@ -1096,7 +1096,7 @@ with only Owlbear's Initiative Tracker and Stat Bubbles.
 
 To try it: `node player/serve.js 8772`, then add `http://localhost:8772/strip/manifest.json` in Owlbear as a custom
 extension. From this computer only you see it. `http://localhost:8772/strip/dev-room.html` plays an Owlbear room without one.
-Not tried in a real room yet.
+Tried in a real Owlbear room by the GM on 23 December 2026, from this computer; not yet by players, who need it hosted.
 
 ## Shared core
 
