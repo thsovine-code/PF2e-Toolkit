@@ -2,13 +2,13 @@
  * Bone Ledger page through the relay, and puts the HP the Bone Ledger sends on the player's own token. It also rolls the
  * Bone Ledger's damage with Dice+ (companion-dice.js), and passes damage the player sends to a creature on to the GM
  * Aid's bridge, which applies it if the GM lets it (DAMAGE_CHANNEL), and the same for conditions the player put on a
- * creature (CONDITION_CHANNEL), changes to the player's own PC, healing and effects for allies (pc-sync.js), and End turn pressed on their own turn (TURN_CHANNEL). It shows nothing of the Bone Ledger in Owlbear: the
- * page stays in its own tab or on another device.
+ * creature (CONDITION_CHANNEL), changes to the player's own PC, healing and effects for allies (pc-sync.js), and End turn pressed on their own turn (TURN_CHANNEL). It shows nothing of the Bone Ledger in Owlbear (only the
+ * pulse of the GM Aid's turn ring, turn-pulse.js): the page stays in its own tab or on another device.
  * Here without the Owlbear calls (given as obr), so it can be tested in Node; companion.js wires it to Owlbear. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../src/owlbear'), require('../src/link'), require('./companion-dice'), require('../../shared/src/pc-sync'));
-  else root.BLCompanion = factory(root.BLOwlbear, root.BLLink, root.BLCompanionDice, root.PF2EPcSync);
-})(typeof self !== 'undefined' ? self : this, function (OB, LK, CD, PS) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../src/owlbear'), require('../src/link'), require('./companion-dice'), require('../../shared/src/pc-sync'), require('./turn-pulse'));
+  else root.BLCompanion = factory(root.BLOwlbear, root.BLLink, root.BLCompanionDice, root.PF2EPcSync, root.BLTurnPulse);
+})(typeof self !== 'undefined' ? self : this, function (OB, LK, CD, PS, TP) {
   // The GM Aid bridge listens here for damage, conditions and turn ends from players' Bone Ledgers, and answers all of
   // them on DAMAGE_RESULT (named before the others).
   const DAMAGE_CHANNEL = 'com.pf2e-gm-aid/damage', DAMAGE_RESULT = 'com.pf2e-gm-aid/damage-result';
@@ -46,12 +46,13 @@
    *   obr: { player: { getId, getName, getRole }, items: { getAll, get, update, onChange }, scene: { isReady, onReadyChange } }
    *        (promises, as the Owlbear client gives them);
    *   relay, code: where to meet the Bone Ledger;  connect: BLLink.connect (or a stand-in for tests);
-   *   onStatus(status): told whenever something the popover shows changes;  debounceMs: wait before sending (250).
+   *   onStatus(status): told whenever something the popover shows changes;  debounceMs: wait before sending (250);
+   *   pulse: false leaves the turn ring's pulse out (a computer set to reduce motion).
    * Returns { status(), stop() }.
    */
   function start(opts) {
     const obr = opts.obr, wait = opts.debounceMs === undefined ? 250 : opts.debounceMs;
-    let items = [], player = null, lastSent = '', timer = null, link = null, stopped = false, ledgers = 0, roller = null;
+    let items = [], player = null, lastSent = '', timer = null, link = null, stopped = false, ledgers = 0, roller = null, pulse = null;
     const sent = new Set(), offs = [];        // ids of what this companion passed on, for the GM Aid's answers
     let status = { relay: opts.relay ? 'connecting' : 'off', ledgers: 0, tokens: 0, player: '', error: '' };
     const tell = (patch) => { status = Object.assign({}, status, patch); if (opts.onStatus) opts.onStatus(status); };
@@ -183,6 +184,7 @@
     async function loadItems() {
       try { items = (await obr.scene.isReady()) ? await obr.items.getAll() : []; } catch (e) { items = []; }
       sendRoom(false);
+      if (pulse) pulse.see(items);
     }
 
     (async () => {
@@ -201,12 +203,14 @@
           link.send({ type: 'damage-result', id: d.id, ok: d.ok !== false, status: ['applied', 'asked', 'dismissed', 'refused'].includes(d.status) ? d.status : 'sent', message: String(d.message || '').slice(0, 200) });
         }));
       }
+      // A GM has the GM Aid bridge's own pulse on this screen.
+      if (obr.local && TP && opts.pulse !== false && !(player && player.role === 'GM')) pulse = TP.createPulse({ obr, playerId: player ? player.id : '' });
       if (opts.relay) {
         link = opts.connect({ relay: opts.relay, code: opts.code, role: 'owlbear', onMessage,
           onStatus: (s) => tell({ relay: s.state, ledgers: s.peers.ledger }) });
       }
-      obr.items.onChange((list) => { items = list; soon(); });
-      obr.scene.onReadyChange(() => loadItems());
+      obr.items.onChange((list) => { items = list; soon(); if (pulse) pulse.see(list); });
+      obr.scene.onReadyChange(() => { if (pulse) pulse.newScene(); loadItems(); });
       await loadItems();
     })();
 
@@ -215,6 +219,7 @@
       stop() {
         stopped = true; clearTimeout(timer);
         if (roller) roller.stop();
+        if (pulse) pulse.stop();
         for (const off of offs) { try { if (typeof off === 'function') off(); } catch (e) { /* gone */ } }
         if (link) link.close(); link = null;
       }

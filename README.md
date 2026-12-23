@@ -1014,6 +1014,9 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   here already counts as ended. The "Turn ended" entry in the log shows the GM Aid's answer, for example "It isn't
   your turn in the GM Aid", or "no answer" when the GM Aid is closed or Owlbear needs the room reloaded. If your token
   isn't in Owlbear's Initiative Tracker, End turn still asks, and the GM Aid's own turn order decides.
+- **The turn ring pulses.** The GM Aid rings the token whose turn it is (red for enemies, gold for allies, green for
+  characters); with this extension on in the room you also see its soft pulse, as strong and as often as the GM set it.
+  A computer set to reduce motion doesn't show it, and the GM can turn it off for everyone.
 - **Whose turn it is.** With the GM Aid putting initiative in Owlbear's Initiative Tracker, the turn bar starts with
   a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
   ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.

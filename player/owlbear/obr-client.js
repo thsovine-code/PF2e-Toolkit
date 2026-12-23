@@ -103,6 +103,12 @@ export function createOwlbear(origins) {
       get: (ids) => call('OBR_SCENE_ITEMS_GET_ITEMS', { ids }).then((r) => r.items || []),
       update: (updates) => (updates.length ? call('OBR_SCENE_ITEMS_UPDATE_ITEMS', { updates }) : Promise.resolve()),
       onChange: (cb) => subscribe('OBR_SCENE_ITEMS_SUBSCRIBE', 'OBR_SCENE_ITEMS_EVENT_CHANGE', 'OBR_SCENE_ITEMS_UNSUBSCRIBE', (d) => d.items || [], cb)
+    },
+    // Items only this browser sees. Owlbear takes effects (shaders) here and nowhere else.
+    local: {
+      getAll: () => call('OBR_SCENE_LOCAL_GET_ALL_ITEMS', {}).then((r) => r.items || []),
+      add: (items) => (items.length ? call('OBR_SCENE_LOCAL_ADD_ITEMS', { items }) : Promise.resolve()),
+      remove: (ids) => (ids.length ? call('OBR_SCENE_LOCAL_DELETE_ITEMS', { ids }) : Promise.resolve())
     }
   };
 }

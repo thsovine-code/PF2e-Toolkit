@@ -174,3 +174,84 @@ test('companion dice: asks Dice+ twice before saying it is missing, and once it 
   assert.deepStrictEqual(out.filter((m) => m.type === 'rolled').pop(), { type: 'rolled', id: 'b', dice: [[8, 5]] }, 'rolled anyway');
   roller.stop();
 });
+
+const TP = require('../owlbear/turn-pulse');
+/* The ring as the GM Aid's bridge 25 puts it on the map: two pieces, 157 across, round a token at (100, 200) to (250, 350). */
+const ring = (token, mark, extra) => ['r1', 'r2'].map((id, i) => Object.assign({ id: id + token, type: 'PATH', layer: 'ATTACHMENT', attachedTo: token, visible: true, position: { x: 96.5, y: 196.5 }, rotation: 0, scale: { x: 1, y: 1 }, zIndex: 1000 + i,
+  metadata: { [TP.MARK]: Object.assign({ token, kind: 'turn', style: 3, tone: 'enemy', size: 157, pulse: { strength: 60, rate: 15 } }, mark) } }, extra));
+function pulseRoom(items, role) {
+  const obr = fakeObr(items), on = {};
+  obr.shown = []; obr.calls = 0; obr.refuse = false;
+  obr.player.getRole = async () => role || 'PLAYER';
+  obr.items.getAll = async () => obr.map;
+  obr.map = items;
+  obr.items.onChange = (cb) => { on.items = cb; };
+  obr.scene.onReadyChange = (cb) => { on.scene = cb; };
+  obr.local = {
+    getAll: async () => { obr.calls++; return obr.shown; },
+    add: async (l) => { obr.calls++; if (obr.refuse) throw new Error('no'); obr.shown = obr.shown.concat(l); },
+    remove: async (ids) => { if (ids.length) obr.calls++; obr.shown = obr.shown.filter((i) => !ids.includes(i.id)); }
+  };
+  obr.change = async (l) => { obr.map = l; on.items(l); await settle(); };
+  obr.scene.change = async () => { obr.shown = []; on.scene(true); await settle(); };
+  return obr;
+}
+
+test('companion: the turn ring pulses on a player\'s own screen, once a turn, and follows the GM\'s settings', async () => {
+  const token = ogre(), obr = pulseRoom([token, ...ring('o1')]);
+  obr.shown = [{ id: 'old', metadata: { [TP.OURS]: true } }, { id: 'weather', metadata: {} }];
+  const c = CC.start({ obr, debounceMs: 0 });
+  await settle();
+  const waves = () => obr.shown.filter((i) => i.metadata[TP.OURS]);
+  assert.deepStrictEqual([obr.shown.length, waves().length, obr.sent.length], [2, 1, 0], 'one wave, the left-over one gone, the other extension\'s item kept');
+  const w = waves()[0];
+  assert.deepStrictEqual([w.type, w.effectType, w.attachedTo, w.disableHit, w.zIndex], ['EFFECT', 'STANDALONE', 'o1', true, 999]);
+  assert.deepStrictEqual([w.position.x + w.width / 2, w.position.y + w.height / 2], [175, 275], 'round the token');
+  assert.match(w.sksl, /vec3\(0\.898, 0\.282, 0\.302\)/);
+  const n = obr.calls;
+  for (let x = 0; x < 5; x++) await obr.change([Object.assign({}, token, { position: { x, y: 0 } }), ...ring('o1', {}, { position: { x, y: 0 } })]);
+  assert.strictEqual(obr.calls, n, 'a token moving about asks nothing: the wave is attached to it');
+  await obr.change([token, ...ring('o1', { pulse: { strength: 100, rate: 30 } })]);
+  assert.match(waves()[0].sksl, /mod\(time, 2\.000\)/);
+  assert.strictEqual(waves().length, 1);
+  await obr.scene.change();
+  assert.strictEqual(waves().length, 1, 'drawn again on the map opened next');
+  for (const gone of [ring('o1', { pulse: undefined }), ring('o1', {}, { visible: false }), []]) {
+    await obr.change([token, ...gone]); assert.strictEqual(waves().length, 0);
+    await obr.change([token, ...ring('o1')]); assert.strictEqual(waves().length, 1);
+  }
+  c.stop();
+  await settle();
+  assert.strictEqual(waves().length, 0);
+  await obr.change([token, ...ring('o1', { tone: 'pc' })]);
+  assert.strictEqual(waves().length, 0, 'a stopped one draws no more');
+});
+
+test('companion: no pulse for a GM or with reduced motion; a bad mark or a refusal does no harm', async () => {
+  const map = [ogre(), ...ring('o1')];
+  for (const [role, pulse] of [['GM', true], ['PLAYER', false]]) {
+    const obr = pulseRoom(map, role), c = CC.start({ obr, pulse, debounceMs: 0 });
+    await settle();
+    assert.strictEqual(obr.calls, 0);
+    c.stop();
+  }
+  const obr = pulseRoom(map);
+  obr.refuse = true;
+  const c = CC.start({ obr, debounceMs: 0 });
+  await settle();
+  for (let i = 0; i < 10; i++) await obr.change(map);
+  const n = obr.calls;
+  await obr.change(map);
+  assert.strictEqual(obr.calls, n, 'it leaves off after a few');
+  assert.strictEqual(c.status().error, '');
+  c.stop();
+  const one = (mark, extra) => TP.wanted([ogre(), ...ring('o1', mark, extra)])[0];
+  assert.deepStrictEqual([one({ tone: '); evil(' }).tone, one({ tone: 'constructor' }).tone], ['enemy', 'enemy']);
+  assert.deepStrictEqual([one({ pulse: { strength: 1e9, rate: -5 } }).strength, one({ pulse: { strength: 1e9, rate: -5 } }).rate], [100, 5]);
+  for (const bad of [{ pulse: { strength: 'x', rate: 15 } }, { size: '157' }, { size: NaN }, { pulse: 'on' }]) assert.strictEqual(one(bad), undefined);
+  assert.strictEqual(TP.wanted([...ring('o1')]).length, 0, 'no token, no wave');
+  const turned = one({}, { rotation: 90, position: { x: 253.5, y: 196.5 } });
+  assert.deepStrictEqual([Math.round(turned.x), Math.round(turned.y)], [175, 275], 'a turned token: still round its middle');
+  const flipped = one({}, { scale: { x: -1, y: 1 }, position: { x: 253.5, y: 196.5 } });
+  assert.deepStrictEqual([Math.round(flipped.x), Math.round(flipped.y), Math.round(flipped.size)], [175, 275, 157], 'and a flipped one');
+});

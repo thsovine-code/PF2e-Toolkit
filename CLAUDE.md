@@ -595,6 +595,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     locally. A renamed repository means editing manifest.json. A test checks the paths' shape.
     `companion-core.js` (`BLCompanion`) is the logic with Owlbear passed in, so it is tested in Node;
     `companion.js` wires it to `obr-client.js` (a trimmed copy of the GM Aid bridge's SDK-protocol client).
+    `turn-pulse.js` (`BLTurnPulse`): the pulse of the GM Aid's turn ring (its bridge 25), read off the ring's
+    `com.pf2e-gm-aid/mark` `{ kind: 'turn', tone, size, pulse: { strength, rate } }` and drawn as a LOCAL Owlbear EFFECT
+    item (Owlbear refuses effects on the shared map). Never for a GM (the bridge draws theirs) or with reduced motion.
+    `shader` and `INK` are copies of the GM Aid's `pulseShader` and `RING.ink`: change both.
     `dev-room.html` plays an Owlbear room on localhost (companion.js trusts its own origin only there).
     `companion-dice.js` (`BLCompanionDice`) rolls the ledger's `roll` messages with Dice+ (source `bone-ledger`,
     answers from this tab's own connection only, one roll at a time). The companion forwards `damage` on

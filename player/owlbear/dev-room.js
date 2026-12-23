@@ -46,6 +46,9 @@
       case 'OBR_SCENE_IS_READY': return answer(win, m, { ready: true });
       case 'OBR_SCENE_ITEMS_GET_ALL_ITEMS': return answer(win, m, { items });
       case 'OBR_SCENE_ITEMS_GET_ITEMS': return answer(win, m, { items: items.filter((i) => m.data.ids.includes(i.id)) });
+      // No map is drawn here, so there is nothing for the turn ring's pulse to lie on.
+      case 'OBR_SCENE_LOCAL_GET_ALL_ITEMS': return answer(win, m, { items: [] });
+      case 'OBR_SCENE_LOCAL_ADD_ITEMS': case 'OBR_SCENE_LOCAL_DELETE_ITEMS': return answer(win, m, {});
       case 'OBR_SCENE_ITEMS_SUBSCRIBE': subs.add(win); return;
       case 'OBR_SCENE_ITEMS_UNSUBSCRIBE': subs.delete(win); return;
       case 'OBR_SCENE_ITEMS_UPDATE_ITEMS':
