@@ -73,7 +73,9 @@ test('companion dice: rolls one at a time, takes answers from its own tab only, 
   const roller = CD.createRoller({ obr, reply: (m) => replies.push(m), uuid: () => 'u' + (++n) });
   roller.roll({ id: 'a', notation: '2d6', rollAs: 'Flail damage' });
   roller.roll({ id: 'b', notation: '2d6' });
-  await new Promise((r) => setTimeout(r, 400));
+  // both answers, however busy the machine is; then a moment for one too many
+  for (let i = 0; i < 100 && replies.filter((m) => m.type === 'rolled').length < 2; i++) await new Promise((r) => setTimeout(r, 40));
+  await new Promise((r) => setTimeout(r, 100));
   const rolled = replies.filter((m) => m.type === 'rolled');
   assert.deepStrictEqual(rolled, [{ type: 'rolled', id: 'a', dice: [[6, 3], [6, 4]] }, { type: 'rolled', id: 'b', dice: [[6, 3], [6, 4]] }], 'the made-up answer from another tab is ignored');
   assert.strictEqual(obr.sent.filter((s) => s.channel === CD.CHANNEL.roll)[0].data.rollAs, 'Flail damage');
