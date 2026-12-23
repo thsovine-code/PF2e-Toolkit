@@ -456,7 +456,10 @@
         });
       },
       tracker() { return this.character ? this.trackers[this.activeId] || null : null; },   // none while its character is unbuilt
-      pool() { return O.actionPool(this.tracker ? this.tracker.conditions : []); },
+      /** The actions of the turn shown (the next one, once yours has ended). */
+      pool() { return this.tracker ? O.actionPool(this.planFrom.conditions, this.planFrom.turn) : O.actionPool([]); },
+      /** The same as you stand now: whether you have a reaction, and what your conditions do to your turns. */
+      poolNow() { return O.actionPool(this.tracker ? this.tracker.conditions : []); },
       actionsLeft() { return this.tracker ? Math.max(0, this.pool.total - this.planFrom.turn.actionsUsed) : 0; },
       pips() {
         const out = [];

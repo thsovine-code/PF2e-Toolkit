@@ -102,7 +102,7 @@ Each card's rules text, trigger, requirements and frequency come from the shared
   round/day, not trained, no free hand, weapon not in hand, no shield, no panache.
 
 The rules it applies:
-- **Actions:** three pips. Stunned and slowed take some away (stunned is paid off when the turn starts), and quickened
+- **Actions:** three pips. Stunned and slowed take some away (stunned is paid off when the turn starts, and what it took stays lost for that turn), and quickened
   adds one. Paralyzed or unconscious means no actions; stunned or confused means no reaction.
 - **Multiple attack penalty:** every attack-trait action counts, Trip and Grapple included, and agile weapons take less.
   The bonus on every attack card already includes it.

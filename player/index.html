@@ -389,7 +389,7 @@
       <div class="round" v-if="tracker.init && tracker.init.total !== undefined" title="Your initiative: tell the GM">Initiative {{ tracker.init.total }}</div>
       <div class="pips" :title="nextUp ? 'Actions for your next turn' : 'Actions this turn. Click a spent one to give it back.'">
         <span v-for="(p, i) in pips" :key="i" class="pip" :class="{ used: p.used, lost: p.lost, extra: p.extra, over: p.over }" @click="p.used && giveBackAction()">{{ p.lost ? '×' : '◆' }}</span>
-        <span class="pip reaction" :class="{ used: tracker.turn.reactionUsed, lost: !pool.reactions }" title="Reaction. Click to mark it used or give it back." @click="toggleReaction">&#x27f2;</span>
+        <span class="pip reaction" :class="{ used: tracker.turn.reactionUsed, lost: !poolNow.reactions }" title="Reaction. Click to mark it used or give it back." @click="toggleReaction">&#x27f2;</span>
       </div>
       <div class="map" :class="{ hot: planFrom.turn.attacks > 0 }">
         <span>{{ mapLine }}</span>
@@ -425,9 +425,9 @@
         <button type="button" class="btn small gold" @click="endEncounter">End encounter</button>
         <button type="button" class="btn small ghost" @click="keepAfterEncounter">{{ endAsk.length ? 'Keep everything' : 'Not now' }}</button>
       </div>
-      <ul class="notes" v-if="notes.length || (pool.notes.length && !exploring)">
+      <ul class="notes" v-if="notes.length || (poolNow.notes.length && !exploring)">
         <li v-for="(n, i) in notes" :key="'n' + i">{{ n }}</li>
-        <li v-for="(n, i) in exploring ? [] : pool.notes" :key="'p' + i" class="pool">{{ n }}</li>
+        <li v-for="(n, i) in exploring ? [] : poolNow.notes" :key="'p' + i" class="pool">{{ n }}</li>
       </ul>
     </section>
 
@@ -1772,7 +1772,7 @@
 <script src="src/staves.js?v=eaf2a497"></script>
 <script src="src/character.js?v=f7596ccc"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=e4a307d1"></script>
+<script src="src/options.js?v=3e8363dc"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1782,6 +1782,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=f4c515e9"></script>
+<script src="src/app.js?v=2eaba40c"></script>
 </body>
 </html>

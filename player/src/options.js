@@ -603,16 +603,18 @@
     return def ? def.label + (def.valued && c.value !== null && c.value !== undefined ? ' ' + c.value : '') : c.key;
   }
 
-  /** How many actions this turn has, and whether reactions are open, after stunned, slowed, quickened and the like. */
-  function actionPool(conds) {
+  /** How many actions this turn has, and whether reactions are open, after stunned, slowed, quickened and the like.
+   * turn.stunned: what stunned took as the turn started. The condition went down by that much, but the actions are still
+   * lost, and they count towards what slowed takes (stunned 1 and slowed 2 lose 2 in all). */
+  function actionPool(conds, turn) {
     const notes = [];
     if (['paralyzed', 'unconscious', 'petrified'].some((k) => has(conds, k)) || val(conds, 'dying') > 0) {
       return { total: 0, base: 3, lost: 3, extra: 0, reactions: false, cantAct: true, notes: ['You can\'t act.'] };
     }
     const stunned = val(conds, 'stunned'), slowed = val(conds, 'slowed');
-    const lost = Math.min(3, stunned > 0 ? stunned : slowed);            // stunned overrides slowed
-    if (stunned > 0) notes.push('Stunned ' + stunned + ': lose ' + lost + ' action' + (lost === 1 ? '' : 's') + ' this turn.');
-    else if (slowed > 0) notes.push('Slowed ' + slowed + ': lose ' + lost + ' action' + (lost === 1 ? '' : 's') + ' each turn.');
+    const lost = Math.min(3, Math.max(stunned + ((turn && turn.stunned) || 0), slowed));
+    if (stunned > 0) notes.push('Stunned ' + stunned + ': lose ' + Math.min(3, stunned) + ' action' + (stunned === 1 ? '' : 's') + ' this turn.');
+    else if (slowed > 0) notes.push('Slowed ' + slowed + ': lose ' + Math.min(3, slowed) + ' action' + (slowed === 1 ? '' : 's') + ' each turn.');
     const extra = has(conds, 'quickened') ? 1 : 0;
     if (extra) notes.push('Quickened: the extra action is only for what the effect allows.');
     const reactions = !(stunned > 0) && !has(conds, 'confused');
@@ -1513,7 +1515,7 @@
       tr.turn.lastHand = { what: hand.what, id: hand.id, at: tr.turn.actionsUsed, swapped: true };
       return null;
     }
-    const pool = actionPool(tr.conditions);
+    const pool = actionPool(tr.conditions, tr.turn);
     if (pool.cantAct) return 'You can\'t act.';
     const cost = actions || 1;
     if (pool.total - tr.turn.actionsUsed < cost) return cost > 1 ? 'Needs ' + cost + ' actions: your backpack has to come off first.' : 'No actions left for Interact.';
@@ -2064,7 +2066,7 @@
     if (o.pet) return assessPet(o, ctx);
     const reasons = [], checks = [];
     const conds = ctx.conditions || [], turn = ctx.turn || freshTurn(), states = ctx.states || {};
-    const pool = actionPool(conds);
+    const pool = actionPool(conds, turn);
     const left = pool.total - turn.actionsUsed;
     let unlockedBy = null;
 
@@ -2367,7 +2369,7 @@
     const id = bomb ? o.id : 'gear:' + o.item.key, thing = itemsOf(ctx.character).find((i) => i.id === id), lo = loadout(ctx.character, ctx.held || defaultLoadout(ctx.character));
     if (!thing) return null;
     const down = (ctx.dropped || []).includes(id), way = down ? { bag: null, actions: 1 } : G.reach(ctx.character, { gear: ctx.gear }, id), cost = free ? 0 : way.actions;
-    const total = cost + (typeof o.cost === 'number' ? o.cost : 0), left = actionPool(ctx.conditions || []).total - (ctx.turn && !ctx.turn.ended ? ctx.turn.actionsUsed : 0);      // an ended turn: this starts the next
+    const total = cost + (typeof o.cost === 'number' ? o.cost : 0), left = actionPool(ctx.conditions || [], ctx.turn && !ctx.turn.ended ? ctx.turn : null).total - (ctx.turn && !ctx.turn.ended ? ctx.turn.actionsUsed : 0);      // an ended turn: this starts the next
     const error = way.bag && !free && lo.free < 2 ? 'Getting it out of your ' + way.bag + ' takes both hands free.' : lo.free < thing.hold ? (thing.hold > 1 ? 'Needs both hands free.' : 'Needs a hand free.') : total > left ? 'Needs ' + total + ' actions with the draw; ' + Math.max(0, left) + ' left.' : '';
     return { id, hands: thing.hold, cost, error };
   }
@@ -2552,11 +2554,11 @@
     if (tr.fast && --tr.fast.left <= 0) delete tr.fast;      // a Hymn of Healing: 4 rounds at most
     tr.uses = resetUses(tr.uses, character, 'turn');
     tr.round = (Number.isInteger(tr.round) ? tr.round : 1) + 1;      // 0: initiative is rolled, and this is the first turn
-    const pool = actionPool(tr.conditions);
-    const stunned = val(tr.conditions, 'stunned');
+    const stunned = val(tr.conditions, 'stunned'), took = Math.min(3, stunned);
     if (stunned > 0) {
-      tr.conditions = setConditionValue(tr.conditions, 'stunned', stunned - pool.lost);
-      notes.push('Stunned took ' + pool.lost + ' action' + (pool.lost === 1 ? '' : 's') + (stunned - pool.lost > 0 ? '; stunned ' + (stunned - pool.lost) + ' left.' : ' and is gone.'));
+      tr.turn.stunned = took;      // the condition goes down, the actions stay lost (actionPool)
+      tr.conditions = setConditionValue(tr.conditions, 'stunned', stunned - took);
+      notes.push('Stunned took ' + took + ' action' + (took === 1 ? '' : 's') + (stunned - took > 0 ? '; stunned ' + (stunned - took) + ' left.' : ' and is gone.'));
     }
     // Slowed, quickened and the like are not repeated here: actionPool's notes describe them for as long as they last.
     if (val(tr.conditions, 'dying') > 0) notes.push('Dying ' + val(tr.conditions, 'dying') + ': roll a recovery check (DC ' + R.recoveryDc(val(tr.conditions, 'dying')) + ').');

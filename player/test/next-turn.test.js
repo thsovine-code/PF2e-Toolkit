@@ -31,3 +31,17 @@ test('next turn: three actions can be planned after a spent turn, and a fourth i
   assert.equal(O.planTurn(ended, bard, plan.slice(0, 1), {}).steps[0].view.status, 'blocked');
   assert.deepEqual(O.planTurn(O.nextTurn(ended, bard), bard, plan, {}).steps.map((s) => s.view.status), ['ready', 'ready', 'ready', 'blocked']);
 });
+
+test('stunned: the actions it took stay lost for that turn, and the turn after has all three', () => {
+  const at = (n, slowed) => { const tr = O.endTurn(O.freshTracker(bard)).tracker; tr.conditions = O.addCondition(tr.conditions, 'stunned', n); if (slowed) tr.conditions = O.addCondition(tr.conditions, 'slowed', slowed); return O.newTurn(tr, bard).tracker; };
+  const total = (tr) => O.actionPool(tr.conditions, tr.turn).total, stride = bard.options.find((o) => o.name === 'Stride');
+  const one = at(1);
+  assert.equal(total(one), 2);
+  assert.equal(total(O.newTurn(one, bard).tracker), 3);
+  assert.deepEqual(O.planTurn(one, bard, ['a', 'b', 'c'].map((key) => ({ key, id: stride.id })), {}).steps.map((s) => s.view.status), ['ready', 'ready', 'blocked']);
+  assert.equal(total(at(1, 2)), 1, 'what stunned took counts towards slowed');
+  assert.equal(total(at(2, 1)), 1);
+  const five = at(5);
+  assert.equal(total(five), 0);
+  assert.equal(total(O.newTurn(five, bard).tracker), 1, 'the other two come off the next turn');
+});
