@@ -6,7 +6,7 @@
   const I = 'rodeo.owlbear.initiative-tracker/metadata';
   const tok = (id, name, meta, extra) => Object.assign({ id, type: 'IMAGE', layer: 'CHARACTER', name, visible: true, createdUserId: 'gm', metadata: meta }, extra || {});
   let items = [
-    tok('t-bufor', 'Bufor Rutius', { [L]: { key: 'pc:bufor' }, [B]: { health: 68, 'max health': 68, 'temporary health': 0, 'armor class': 22 } }, { createdUserId: 'player-1' }),
+    tok('t-swash', 'Example Swashbuckler', { [L]: { key: 'pc:swash' }, [B]: { health: 68, 'max health': 68, 'temporary health': 0, 'armor class': 22 } }, { createdUserId: 'player-1' }),
     tok('t-ogre', 'Ogre Warrior', { [L]: { key: 'c:ogre1' }, [B]: { health: 50, 'max health': 50, 'temporary health': 0, 'armor class': 17, hide: false },
       [T]: { v: 1, stance: 'enemy', ac: 17, fortitude: 13, reflex: 6, will: 4, perception: 8, conditions: [], damage: 'ask', condSend: 'ask' } }),
     tok('t-gob', 'Goblin Warrior', { [L]: { key: 'c:gob1' }, [B]: { health: 6, 'max health': 6, 'armor class': 16, hide: true },
@@ -15,7 +15,7 @@
     tok('t-map', 'Lantern', {})
   ];
   // Initiative, as the GM Aid puts it in Owlbear's Initiative Tracker. The Ogre goes first.
-  const INIT_COUNTS = { 't-ogre': '20', 't-bufor': '14', 't-wolf': '11', 't-gob': '8' };
+  const INIT_COUNTS = { 't-ogre': '20', 't-swash': '14', 't-wolf': '11', 't-gob': '8' };
   items = items.map((i) => (INIT_COUNTS[i.id] ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: { count: INIT_COUNTS[i.id], active: i.id === 't-ogre' } }) }) : i));
   const ref = 'dev-ref';
   const frames = [document.getElementById('background'), document.getElementById('popover')];
@@ -81,7 +81,7 @@
     kept = kept ? null : now;
     changed();
   };
-  document.getElementById('hurt-pc').onclick = () => edit('t-bufor', (i) => { i.metadata[B].health = Math.max(0, i.metadata[B].health - 5); return i; });
+  document.getElementById('hurt-pc').onclick = () => edit('t-swash', (i) => { i.metadata[B].health = Math.max(0, i.metadata[B].health - 5); return i; });
   // A shop as the GM Aid opens it, on a PC's token; what is bought is sold here, as the GM Aid would.
   const WARES = [
     { id: 'i0', name: 'Charm of Resistance (Cold)', level: 6, cp: 24500, left: 1, group: 'Permanent Items', page: 'Equipment 3065' },

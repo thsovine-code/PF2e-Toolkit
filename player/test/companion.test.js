@@ -155,28 +155,28 @@ test('companion: damage goes to the GM Aid only for a creature whose token says 
 
 test('companion: conditions go to the GM Aid only where the GM takes them; End turn only for the player\'s own PC token', async () => {
   const withCond = (mode) => { const o = ogre(null); if (mode) o.metadata[T].condSend = mode; return o; };
-  const pc = { id: 'p1', type: 'IMAGE', layer: 'CHARACTER', name: 'Bufor', visible: true, metadata: { [L]: { key: 'pc:x' } } };
+  const pc = { id: 'p1', type: 'IMAGE', layer: 'CHARACTER', name: 'Tamsin', visible: true, metadata: { [L]: { key: 'pc:x' } } };
   for (const [mode, sent, note] of [[null, false, /not taking conditions/], ['ask', true, /waiting for the GM/], ['auto', true, /puts them on/]]) {
     const obr = fakeObr([withCond(mode), pc]);
     const lk = fakeLink();
     const c = CC.start({ obr, relay: 'ws://x', code: 'abc', connect: lk.connect, debounceMs: 0 });
     await settle();
-    lk.deliver({ type: 'condition', id: 'c1', tokenId: 'o1', conditions: [{ key: 'prone', value: null }, { key: 'frightened', value: 2 }, { key: 'Bad', value: 1 }], title: 'Trip', from: 'Bufor' });
+    lk.deliver({ type: 'condition', id: 'c1', tokenId: 'o1', conditions: [{ key: 'prone', value: null }, { key: 'frightened', value: 2 }, { key: 'Bad', value: 1 }], title: 'Trip', from: 'Tamsin' });
     await settle();
     const out = obr.sent.filter((x) => x.channel === CC.CONDITION_CHANNEL);
     assert.strictEqual(out.length, sent ? 1 : 0, String(mode));
     assert.match(lk.out.find((m) => m.type === 'damage-result').message, note);
     if (sent) {
-      assert.deepStrictEqual(out[0].data, { id: 'c1', tokenId: 'o1', conditions: [{ key: 'prone', value: null }, { key: 'frightened', value: 2 }], title: 'Trip', from: 'Bufor', key: 'c:a', player: 'Kim' });
+      assert.deepStrictEqual(out[0].data, { id: 'c1', tokenId: 'o1', conditions: [{ key: 'prone', value: null }, { key: 'frightened', value: 2 }], title: 'Trip', from: 'Tamsin', key: 'c:a', player: 'Kim' });
       obr.emit(CC.DAMAGE_RESULT, { id: 'c1', ok: true, status: 'applied', message: 'Ogre: Prone, Frightened 2.' }, 'conn-gm');
       assert.strictEqual(lk.out.filter((m) => m.type === 'damage-result').pop().message, 'Ogre: Prone, Frightened 2.');
     }
     // End turn: the PC's token goes with its link key; a creature's token is refused.
-    lk.deliver({ type: 'end-turn', id: 'e1', tokenId: 'p1', from: 'Bufor' });
-    lk.deliver({ type: 'end-turn', id: 'e2', tokenId: 'o1', from: 'Bufor' });
+    lk.deliver({ type: 'end-turn', id: 'e1', tokenId: 'p1', from: 'Tamsin' });
+    lk.deliver({ type: 'end-turn', id: 'e2', tokenId: 'o1', from: 'Tamsin' });
     await settle();
     const turns = obr.sent.filter((x) => x.channel === CC.TURN_CHANNEL);
-    assert.deepStrictEqual(turns.map((x) => x.data), [{ id: 'e1', tokenId: 'p1', from: 'Bufor', key: 'pc:x', player: 'Kim' }]);
+    assert.deepStrictEqual(turns.map((x) => x.data), [{ id: 'e1', tokenId: 'p1', from: 'Tamsin', key: 'pc:x', player: 'Kim' }]);
     assert.match(lk.out.filter((m) => m.type === 'damage-result' && m.id === 'e2').pop().message, /isn't linked/);
     c.stop();
   }

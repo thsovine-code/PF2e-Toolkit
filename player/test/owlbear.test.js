@@ -16,7 +16,7 @@ const room = [
   token('a1', 'Guard', { [L]: { key: 'c:e' }, [B]: { health: 30, 'max health': 30, 'armor class': 18 }, [T]: { v: 1, stance: 'ally', ac: 18, conditions: [] } }),
   token('old', 'Bandit', { [L]: { key: 'c:f' }, [B]: { health: 12, 'max health': 12, 'armor class': 13 } }),
   token('done', 'Wolf', { [L]: { key: 'c:g' }, [B]: { health: 0, 'max health': 18, 'armor class': 15 }, [T]: { v: 1, off: true } }),
-  token('p1', 'Bufor Rutius', { [L]: { key: 'pc:x' }, [B]: { health: 60, 'max health': 68, 'temporary health': 0 } }, { createdUserId: 'me' }),
+  token('p1', 'Tamsin Reed', { [L]: { key: 'pc:x' }, [B]: { health: 60, 'max health': 68, 'temporary health': 0 } }, { createdUserId: 'me' }),
   token('n1', 'Just a map pin', {}),
   Object.assign(token('m', 'Map'), { layer: 'MAP' })
 ];
@@ -78,7 +78,7 @@ test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the 
   const I = OB.INIT;
   const inInit = (id, name, count, active, meta, extra) => token(id, name, Object.assign({ [I]: { count, active } }, meta || {}), extra);
   const tokens = [
-    inInit('p1', 'Bufor Rutius', '14', false, { [L]: { key: 'pc:x' } }),
+    inInit('p1', 'Tamsin Reed', '14', false, { [L]: { key: 'pc:x' } }),
     inInit('o1', 'Ogre', '20', true, { [L]: { key: 'c:a' } }),
     inInit('v1', 'Valeros', '9', false, { [L]: { key: 'pc:y' } }),
     inInit('w1', 'Wolf', '14', false),                                     // the GM's own token, not linked
@@ -86,7 +86,7 @@ test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the 
     inInit('x1', 'Nobody', 'abc', false),
     token('n1', 'Not in it', { [L]: { key: 'c:z' } })
   ];
-  assert.deepStrictEqual(OB.turnOrder(tokens).map((e) => e.name), ['Ogre', 'Bufor Rutius', 'Wolf', 'Valeros', 'Nobody'], 'highest first, on a tie the PC before the unlinked token, hidden left out');
+  assert.deepStrictEqual(OB.turnOrder(tokens).map((e) => e.name), ['Ogre', 'Tamsin Reed', 'Wolf', 'Valeros', 'Nobody'], 'highest first, on a tie the PC before the unlinked token, hidden left out');
   const at = (activeId) => tokens.map((t) => (OB.initOf(t) ? token(t.id, t.name, Object.assign({}, t.metadata, { [I]: { count: t.metadata[I].count, active: t.id === activeId } }), { visible: t.visible }) : t));
   assert.strictEqual(OB.turnInfo(at('o1'), 'p1').state, 'next', 'right after the Ogre');
   assert.strictEqual(OB.turnInfo(at('p1'), 'p1').state, 'mine');
@@ -145,12 +145,12 @@ test('owlbear: the companion manifest\'s paths are whole paths from the site roo
 });
 
 test('owlbear: the player\'s own token, and their HP written to it', () => {
-  const ch = { name: 'Bufor Rutius' };
+  const ch = { name: 'Tamsin Reed' };
   assert.strictEqual(OB.myToken(room, ch, 'me').id, 'p1');
-  assert.strictEqual(OB.myToken(room, { name: 'Bufor' }, null).id, 'p1', 'a first-name match');
+  assert.strictEqual(OB.myToken(room, { name: 'Tamsin' }, null).id, 'p1', 'a first-name match');
   assert.strictEqual(OB.myToken(room, { name: 'Ogre' }, null), null, 'only tokens linked to a PC');
   assert.strictEqual(OB.myToken(room, ch, null, 'a1').id, 'a1', 'one picked by hand wins');
-  const two = room.concat(token('p2', 'Bufor Rutius', { [L]: { key: 'pc:y' } }, { createdUserId: 'someone' }));
+  const two = room.concat(token('p2', 'Tamsin Reed', { [L]: { key: 'pc:y' } }, { createdUserId: 'someone' }));
   assert.strictEqual(OB.myToken(two, ch, 'someone').id, 'p2', 'the one the player owns');
 
   const mine = OB.myToken(room, ch, 'me');
@@ -224,7 +224,7 @@ test('My turn only: rolls go to the table on your turn, outside a turn order, an
 });
 
 test('the GM Aid\'s round on a PC\'s token: read, and passed on by the companion; nothing for anything else', () => {
-  const pc = token('p1', 'Bufor Rutius', { [L]: { key: 'pc:x' }, [OB.TURN]: { v: 1, round: 3 } });
+  const pc = token('p1', 'Tamsin Reed', { [L]: { key: 'pc:x' }, [OB.TURN]: { v: 1, round: 3 } });
   assert.strictEqual(OB.roundOf(pc), 3);
   assert.deepStrictEqual(OB.roomTokens([pc])[0].metadata[OB.TURN], { v: 1, round: 3 });
   assert.strictEqual(OB.roundOf(token('p2', 'Old', { [L]: { key: 'pc:y' } })), null, 'an older GM Aid, or no live encounter');

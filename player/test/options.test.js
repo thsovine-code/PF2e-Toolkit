@@ -369,13 +369,13 @@ test('skill action outcomes: what each result does, and what it puts on the play
   assert.strictEqual(O.skillAction(opt(sw, 'Stride')), null, 'not every action has outcomes');
   assert.strictEqual(O.skillAction(opt(sw, 'Fist')), null, 'nor a Strike');
 
-  const crit = O.outcomeOf(trip, 'criticalSuccess', 'Bufor');
+  const crit = O.outcomeOf(trip, 'criticalSuccess', 'Tamsin');
   assert.match(crit.text, /falls prone and takes 1d6 bludgeoning/);
   assert.deepStrictEqual(crit.self, [], 'knocking the target down puts nothing on you');
   assert.deepStrictEqual(crit.damage, { formula: '1d6', type: 'bludgeoning' });
 
-  const fumble = O.outcomeOf(trip, 'criticalFailure', 'Bufor');
-  assert.match(fumble.text, /^Bufor loses balance/);
+  const fumble = O.outcomeOf(trip, 'criticalFailure', 'Tamsin');
+  assert.match(fumble.text, /^Tamsin loses balance/);
   let res = O.applyOutcome(O.freshTracker(sw), fumble);
   assert.deepStrictEqual(res.applied, ['Prone']);
   assert.ok(res.tracker.conditions.some((c) => c.key === 'off-guard' && c.auto), 'prone brings off-guard along');
@@ -383,14 +383,14 @@ test('skill action outcomes: what each result does, and what it puts on the play
 
   const escape = O.skillAction(opt(sw, 'Escape'));
   const grabbed = O.freshTracker(sw); grabbed.conditions = O.addCondition(grabbed.conditions, 'grabbed');
-  res = O.applyOutcome(grabbed, O.outcomeOf(escape, 'success', 'Bufor'));
+  res = O.applyOutcome(grabbed, O.outcomeOf(escape, 'success', 'Tamsin'));
   assert.deepStrictEqual(res.applied, ['No longer grabbed']);
   assert.deepStrictEqual(res.tracker.conditions, [], 'the off-guard grabbed brought goes too');
 
   const feint = O.skillAction(opt(sw, 'Feint'));
-  res = O.applyOutcome(O.freshTracker(sw), O.outcomeOf(feint, 'criticalFailure', 'Bufor'));
+  res = O.applyOutcome(O.freshTracker(sw), O.outcomeOf(feint, 'criticalFailure', 'Tamsin'));
   assert.deepStrictEqual(res.applied, ['Off-Guard until the end of your next turn'], 'a critically failed Feint leaves you off-guard, for a while');
-  const demo = O.outcomeOf(O.skillAction(opt(sw, 'Demoralize')), 'success', 'Bufor');
+  const demo = O.outcomeOf(O.skillAction(opt(sw, 'Demoralize')), 'success', 'Tamsin');
   assert.match(demo.text, /^The target is frightened 1\. The target is then immune/, 'sentences start with a capital');
   assert.deepStrictEqual(O.applyOutcome(O.freshTracker(sw), demo).applied, [], 'frightening the target puts nothing on you');
 });
@@ -442,7 +442,7 @@ test('a new turn: actions and reaction back, shield lowered, stunned paid off; e
 test('timed conditions: a failed Feint\'s off-guard lasts through your next turn and ends with it', () => {
   const sw = character('swashbuckler');
   const feint = O.skillAction(opt(sw, 'Feint'));
-  let tr = O.applyOutcome(O.freshTracker(sw), O.outcomeOf(feint, 'criticalFailure', 'Bufor')).tracker;
+  let tr = O.applyOutcome(O.freshTracker(sw), O.outcomeOf(feint, 'criticalFailure', 'Tamsin')).tracker;
   const og = () => tr.conditions.find((c) => c.key === 'off-guard');
   assert.deepStrictEqual(og().until, { at: 'end', left: 2, from: 'Feint' });
   let r = O.endTurn(tr); tr = r.tracker;
@@ -457,7 +457,7 @@ test('timed conditions: a failed Feint\'s off-guard lasts through your next turn
 
   // Disarm's lasts only until your next turn starts
   const disarm = O.skillAction(opt(sw, 'Disarm'));
-  tr = O.applyOutcome(O.freshTracker(sw), O.outcomeOf(disarm, 'criticalFailure', 'Bufor')).tracker;
+  tr = O.applyOutcome(O.freshTracker(sw), O.outcomeOf(disarm, 'criticalFailure', 'Tamsin')).tracker;
   tr = O.endTurn(tr).tracker;
   assert.ok(og(), 'on while the others act');
   tr = O.newTurn(tr, sw).tracker;
@@ -465,7 +465,7 @@ test('timed conditions: a failed Feint\'s off-guard lasts through your next turn
 
   // put on when it is not your turn (a reaction's outcome, after End turn), "your next turn" is the coming one
   tr = O.endTurn(O.freshTracker(sw)).tracker;
-  tr = O.applyOutcome(tr, O.outcomeOf(feint, 'criticalFailure', 'Bufor')).tracker;
+  tr = O.applyOutcome(tr, O.outcomeOf(feint, 'criticalFailure', 'Tamsin')).tracker;
   assert.strictEqual(og().until.left, 1);
 });
 
@@ -484,7 +484,7 @@ test('timed conditions: set by hand, in rounds, outlasting prone, and ended with
 
   // off-guard from a failed Feint on top of prone's: standing up leaves the Feint's; its time up with prone still on, prone's stays
   const sw = character('swashbuckler');
-  const feint = O.outcomeOf(O.skillAction(opt(sw, 'Feint')), 'criticalFailure', 'Bufor');
+  const feint = O.outcomeOf(O.skillAction(opt(sw, 'Feint')), 'criticalFailure', 'Tamsin');
   tr = O.freshTracker(sw); tr.conditions = O.addCondition(tr.conditions, 'prone');
   tr = O.applyOutcome(tr, feint).tracker;
   const stood = O.removeCondition(tr.conditions, 'prone');
