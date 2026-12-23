@@ -116,3 +116,15 @@ test('page: effects have their section, their switches on every card style, the 
   assert.match(app, /evaluation: \{ modifierTotal: 0 \}/);
   assert.doesNotMatch(app, /R\.conditionModifiers\(/);
 });
+
+test('page: Import asks for the JSON ID, and the page may ask Pathbuilder and nobody else on the web', () => {
+  const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+  assert.match(csp, /connect-src 'self' ws:\/\/localhost:8771 wss: https:\/\/pathbuilder2e\.com$/);
+  assert.strictEqual((html.match(/@click="openImport"/g) || []).length, 2, 'the header and the start page');
+  assert.match(html, /<form class="restore-box import-box"[^>]*@submit\.prevent="importById">/);
+  assert.match(html, /<label class="import-label" for="import-id">Pathbuilder 2e JSON ID<\/label>/);
+  assert.match(html, /@change="importFile\(\$event\); importAsk = null"/, 'files still work, from the same window');
+  assert.ok(html.indexOf('shared/src/pathbuilder-id.js') < html.indexOf('src/app.js'), 'loaded before the app');
+  // closed while Pathbuilder answers: nothing is imported behind the player's back
+  assert.match(app, /if \(this\.importAsk !== a\) return;\s*if \(r\.error\)/);
+});

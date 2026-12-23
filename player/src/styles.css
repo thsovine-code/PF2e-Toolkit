@@ -1230,6 +1230,12 @@ header.top { z-index: 30; }
 .restore-choice { display: grid; grid-template-columns: 170px 1fr; gap: 10px; align-items: start; }
 .restore-choice .btn { width: 100%; }
 .restore-foot { display: flex; justify-content: flex-end; }
+.import-label { font-size: 13px; color: var(--bone-dim); }
+.import-row { display: flex; gap: 8px; margin-top: -4px; }
+.import-row input { flex: 1; min-width: 0; font: 18px var(--font-mono); letter-spacing: .04em; }
+.restore-box .import-error { color: var(--garnet-text); font-size: 13px; }
+.import-file { display: flex; gap: 10px; align-items: center; padding-top: 12px; border-top: 1px solid var(--surface-line); }
+.import-file .btn { flex: none; }
 
 /* The notice that something broke (oops.js): over everything, the turn frame and the restore dialog too. */
 .oops { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 950; width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 28px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px;

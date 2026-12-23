@@ -26,9 +26,14 @@ data from `shared/data` next to it.
 
 ## Bone Ledger (rebuild)
 
-**Getting a character in.** **Import** takes a Pathbuilder 2e export: the JSON (in Pathbuilder: Menu, Export JSON) or
-the PDF stat block. Or pick a demo on the start page. **Pathbuilder 2e ↗** at the top opens Pathbuilder in a new tab.
+**Getting a character in.** In Pathbuilder 2e, choose Menu, Export JSON: it shows a **JSON ID**, a number. Click
+**Import** here, type the number and press Enter. Or click **Choose a file** there for the JSON or the PDF stat block, or
+pick a demo on the start page. **Pathbuilder 2e ↗** at the top opens Pathbuilder in a new tab.
 Characters and their turn state are saved in the browser and are there next time.
+- **The JSON ID** needs a connection, and Pathbuilder has to answer: your browser asks it for that one character when you
+  click Import, and never otherwise. If it can't be reached, click View JSON in Pathbuilder, copy all of its text and
+  paste that in the same box. After changing the character in Pathbuilder, export it again and use the number it shows
+  then. Conditions ticked in Pathbuilder don't come along.
 Importing the same character again, from either kind of file, updates it and keeps its turn state.
 - **Saving.** Each change is kept in the browser twice, in its local storage and its IndexedDB (which has far more
   room), and the newer copy is read back. So a full local storage doesn't lose anything. On your first import the app
@@ -39,7 +44,7 @@ Importing the same character again, from either kind of file, updates it and kee
   browser clears those, the app builds them again from the file; should that fail (no connection), a note at the top
   names the characters, still saved, with **Try again**.
 - **Backups.** **Export** saves a backup file (`bone-ledger-2026-12-21.json`): every character with its turn state
-  and portrait, and your settings. **Import** brings one back, here or in another browser: **Add to this browser**
+  and portrait, and your settings. **Import**, **Choose a file** brings one back, here or in another browser: **Add to this browser**
   (its characters join, or replace the ones of the same name; yours and your settings stay) or **Replace everything**
   (the browser becomes the backup). **Undo restore** in Settings puts back what was there, until you reload. With no
   characters yet, a backup goes straight in. Settings, Saving & backups also exports the character on screen alone

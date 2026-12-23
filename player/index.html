@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Everything comes from this folder and the shared one next to it; nothing from the internet. 'unsafe-eval' is only
-     for Vue, which compiles the template below inside the page. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss:">
+<!-- Everything comes from this folder and the shared one next to it; nothing from the internet. The page itself connects
+     to two places: the Owlbear link's relay, and Pathbuilder for a character asked for by its JSON ID. 'unsafe-eval' is
+     only for Vue, which compiles the template below inside the page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:8771 wss: https://pathbuilder2e.com">
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=01fd866f">
+<link rel="stylesheet" href="src/styles.css?v=f38150a5">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -29,7 +30,7 @@
       </select>
       <!-- Pathbuilder 2e, where characters are made and exported (demos load from the start page) -->
       <a class="pb-link" href="https://pathbuilder2e.com/" target="_blank" rel="noopener noreferrer" title="Open Pathbuilder 2e in a new tab">Pathbuilder 2e &#8599;</a>
-      <label class="btn gold" :class="{ busy }">{{ busy ? 'Loading...' : 'Import' }}<input type="file" accept=".json,application/json,.pdf" @change="importFile" hidden></label>
+      <button class="btn gold" @click="openImport" :disabled="busy" title="A character from Pathbuilder 2e, by its JSON ID or from a file; or a backup file">{{ busy ? 'Loading...' : 'Import' }}</button>
       <button class="btn export-btn" v-if="characterList.length" @click="exportAll" :class="{ due: backupInfo.due }"
         :title="'Save every character, its turn state and portrait, and your settings to a backup file that Import brings back. ' + backupText + (backupInfo.due ? ': time for a new one.' : '.')">Export<i class="due-dot" v-if="backupInfo.due" aria-hidden="true"></i></button>
       <button class="btn ghost" v-if="character" @click="removeCharacter" title="Remove this character from this browser">&times;</button>
@@ -388,6 +389,24 @@
       </form>
     </div>
   </div>
+  <!-- Import: by the JSON ID Pathbuilder shows after Export JSON (its address or the JSON's own text will do too), or a file -->
+  <div class="restore-veil" v-if="importAsk" @click.self="importAsk = null">
+    <form class="restore-box import-box" role="dialog" aria-modal="true" aria-labelledby="import-title" @submit.prevent="importById">
+      <h3 id="import-title">Import a character</h3>
+      <p class="quiet" id="import-how">In Pathbuilder 2e, choose Menu &rarr; Export JSON, then type the JSON ID it shows.</p>
+      <label class="import-label" for="import-id">Pathbuilder 2e JSON ID</label>
+      <div class="import-row">
+        <input id="import-id" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="123456" v-model="importAsk.text" @input="importAsk.error = ''" :aria-invalid="!!importAsk.error" aria-describedby="import-how">
+        <button class="btn gold" type="submit" :disabled="importAsk.busy || busy || !importAsk.text.trim()">{{ importAsk.busy ? 'Asking...' : 'Import' }}</button>
+      </div>
+      <p class="import-error" role="alert" v-if="importAsk.error">{{ importAsk.error }}</p>
+      <div class="import-file">
+        <label class="btn">Choose a file<input type="file" accept=".json,application/json,.pdf,application/pdf" @change="importFile($event); importAsk = null" hidden></label>
+        <span class="opt-hint">A Pathbuilder JSON or PDF, a pet's PDF, or a Bone Ledger backup.</span>
+      </div>
+      <div class="restore-foot"><button type="button" class="btn ghost" @click="importAsk = null">Cancel</button></div>
+    </form>
+  </div>
   <div class="restore-veil" v-if="restoreOffer" @click.self="restoreOffer = null">
     <div class="restore-box" role="dialog" aria-modal="true" aria-labelledby="restore-title">
       <h3 id="restore-title">Restore a backup</h3>
@@ -422,9 +441,9 @@
 
   <section class="welcome" v-if="!character">
     <h2>A ledger of everything you can do</h2>
-    <p>Import a character exported from Pathbuilder 2e, as JSON (Menu &rarr; Export JSON) or as a PDF stat block, or try a demo. The app reads your feats, features, weapons and spells, then shows every option you have, and works out live which ones you can use this turn and why. A JSON knows a little more than a PDF (your full feat list and shield), so use it when you can.</p>
+    <p>Import a character from Pathbuilder 2e by its JSON ID (Menu &rarr; Export JSON shows it), or from its JSON or PDF file, or try a demo. The app reads your feats, features, weapons and spells, then shows every option you have, and works out live which ones you can use this turn and why. A JSON knows a little more than a PDF (your full feat list and shield), so use it when you can.</p>
     <div class="welcome-actions">
-      <label class="btn gold big">Import JSON or PDF<input type="file" accept=".json,application/json,.pdf,application/pdf" @change="importFile" hidden></label>
+      <button class="btn gold big" @click="openImport" :disabled="busy">Import a character</button>
       <button class="btn big" v-for="d in demos" :key="d.key" @click="loadDemo(d.key)" :disabled="busy">{{ d.label }}</button>
     </div>
   </section>
@@ -1861,6 +1880,7 @@
 <script src="../shared/src/spells.js?v=154bc686"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
 <script src="../shared/src/pathbuilder.js?v=f5944ac3"></script>
+<script src="../shared/src/pathbuilder-id.js?v=8ecd2001"></script>
 <script src="../shared/src/pdf-text.js?v=dc2a59d8"></script>
 <script src="../shared/src/damage-text.js?v=e6dba3b0"></script>
 <script src="../shared/src/combat.js?v=bedf207b"></script>
@@ -1887,6 +1907,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=e3cd7d4a"></script>
+<script src="src/app.js?v=499a4eef"></script>
 </body>
 </html>

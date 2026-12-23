@@ -6,6 +6,7 @@
   const AR = window.BLArchives;
   const PG = window.BLPages;
   const SHP = window.BLShop;
+  const PI = window.PF2EPathbuilderId;
   const SV = window.BLStaves;
   const F = window.BLForms;
   const RC = window.BLRecalc;
@@ -320,6 +321,7 @@
         prefs: upgradePrefs(saved.prefs),
         backupAt: saved.backupAt || null,   // when the last whole backup was exported (ISO)
         storeInfo: { persisted: null, usage: null, kv: !!KV },   // Settings, Saving: what the browser says
+        importAsk: null,       // the Import window: { text (a JSON ID), error, busy }
         restoreOffer: null,    // a backup file read, waiting for Add or Replace: { b, merge, replace, file }
         beforeRestore: false,  // this session restored a backup: Undo restore is offered
         settingsOpen: false,
@@ -1394,7 +1396,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.shopWin = null; this.gearDiff = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
+        if (e.key === 'Escape') { this.importAsk = null; this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.shopWin = null; this.gearDiff = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -1621,6 +1623,23 @@
         } catch (e) {
           this.flash('Could not load the rules data (' + e.message + '). Open the page through `npm run serve`, not as a file.');
         } finally { this.busy = false; }
+      },
+      openImport() {
+        this.importAsk = { text: '', error: '', busy: false };
+        this.$nextTick(() => { const el = document.getElementById('import-id'); if (el) el.focus(); });
+      },
+      /* The character under the JSON ID typed in the Import window. Closing the window while Pathbuilder answers calls it off. */
+      async importById() {
+        const a = this.importAsk;
+        if (!a || a.busy) return;
+        a.error = '';
+        a.busy = true;
+        const r = await PI.get(a.text, (url, o) => fetch(url, o));
+        a.busy = false;
+        if (this.importAsk !== a) return;
+        if (r.error) { a.error = r.error; return; }
+        this.importAsk = null;
+        await this.addFromJson(r.json, 'Pathbuilder');
       },
       async importFile(ev) {
         const file = ev.target.files && ev.target.files[0];

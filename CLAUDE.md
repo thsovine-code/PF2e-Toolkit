@@ -557,6 +557,10 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   brings the condition, `tick` makes it auto again instead of removing it. `outcomeOf` turns a skill action's `effect`
   (rounds 1 or 2) into `self: [{ add, until: 'start-next'|'end-next', from }]`. `endEncounter` removes timed
   conditions.
+- Import by JSON ID: `shared/src/pathbuilder-id.js` (`PF2EPathbuilderId`, `PI` in app.js; the GM Aid's `src/pathbuilder-id.js` is the same file: change both). `read(text)` = { id } | { json } (the export's pasted text) | { error };
+  `get(text, fetch)` = { json, id } | { error }. App: `importAsk` (the window; it has the file button too), `openImport`, `importById`. **Only the page itself may ask**: `pathbuilder2e.com/json.php` lets other sites' pages read it
+  (`Access-Control-Allow-Origin: *`), but Cloudflare's bot check turns servers and scripts away (curl gets a 403), so never through the relay, and never with a made-up user agent. Checked live on 23 December 2026, both apps. There is no
+  official API: the file import stays. A JSON ID is somebody's character: never write a real one in a test, a comment or a note.
 - PDF import: `shared/src/pdf-text.js` is UMD now (`window.PF2EPdfText`). In Node, `extractLines(buffer)` uses zlib.
   In the browser, `extractLinesAsync(arrayBuffer)` first unpacks every compressed stream except images with
   DecompressionStream, then runs the same sync reader with a lookup in place of zlib (`openPdf(buf, inflate)`).
@@ -725,7 +729,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 ## Conventions
 
 - Plain JavaScript, no new dependencies unless the user agrees. Nothing may load from the internet (CSP `<meta>` in
-  `player/index.html`); the only outside connection is the Owlbear link's WebSocket to the relay (`connect-src`).
+  `player/index.html`); the only outside connections (`connect-src`) are the Owlbear link's WebSocket to the relay and
+  Pathbuilder, for a character asked for by its JSON ID.
 - Comments are plain sentences explaining why, in the voice of the shared code (British spelling: colour, armour).
 - Requirement handling: add a rule to `REQUIREMENT_RULES` in options.js when the app can know the answer for sure; set
   `unlocks: true` when meeting it is a state the turn brought about. Anything else stays a "check" for the player.
