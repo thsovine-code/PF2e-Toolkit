@@ -85,6 +85,10 @@ export function createOwlbear(origins) {
       getId: () => call('OBR_PLAYER_GET_ID', {}).then((r) => r.id),
       getConnectionId: () => call('OBR_PLAYER_GET_CONNECTION_ID', {}).then((r) => r.connectionId)
     },
+    // The others in the room: [{ id, connectionId, role, name, ... }]. Who sent a broadcast is told by its connectionId.
+    party: {
+      getPlayers: () => call('OBR_PARTY_GET_PLAYERS', {}).then((r) => r.players || [])
+    },
     // Messages between extensions in the room (Dice+, and damage for the GM Aid). A listener gets { data,
     // connectionId }: who sent it, set by Owlbear.
     broadcast: {

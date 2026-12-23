@@ -9,7 +9,7 @@ const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 const PAGES = ['player/index.html', 'player/owlbear/background.html', 'player/owlbear/popover.html', 'player/owlbear/dev-room.html',
-  'strip/background.html', 'strip/strip.html', 'strip/window.html', 'strip/dev-room.html'];
+  'strip/background.html', 'strip/strip.html', 'strip/asks.html', 'strip/window.html', 'strip/dev-room.html'];
 const MODULES = ['player/owlbear/companion.js', 'strip/strip.js'];          // ES modules whose imports are stamped too (before the pages)
 const TAG_RE = /(<(?:script|link)\b[^>]*?\b(?:src|href)=")([^"?#:]+\.(?:js|css))(?:\?v=[\w-]*)?(")/g;
 const IMPORT_RE = /(\bfrom\s+')(\.{1,2}\/[^'?#]+\.js)(?:\?v=[\w-]*)?(')/g;

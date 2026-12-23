@@ -79,13 +79,16 @@ test('strip: the panel is as wide as its portraits, which shrink before the row 
   assert.ok(ST.layout(many(4), p, 0).width > 0, 'a width Owlbear never told');
 });
 
-/* A stand-in Owlbear for the background page. */
-function fakeRoom(items, role) {
+/* A stand-in Owlbear for the background page of one person's strip. people: everybody in the room (table), who see the same tokens
+ * and hear each other's broadcasts, with the sender's connection as Owlbear gives it. */
+function fakeRoom(items, role, who) {
   const calls = [];
-  const r = { calls, items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null };
+  const r = { calls, who: Object.assign({ id: 'me', connectionId: 'c-me', role, name: 'Alex' }, who), heard: {}, out: [], items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null };
   const note = (what) => async (...a) => { if (r.refuse) throw new Error(r.refuse); calls.push([what, ...a]); };
   r.obr = {
-    player: { getRole: async () => { if (!role) throw new Error('late'); return role; }, getId: async () => 'me' },
+    player: { getRole: async () => { if (!role) throw new Error('late'); return role; }, getId: async () => r.who.id },
+    broadcast: { on: (channel, fn) => { r.heard[channel] = fn; }, send: async (channel, data, to) => { if (r.refuse) throw new Error(r.refuse); r.out.push([channel, data, to]); for (const o of r.people) if (o !== r && o.heard[channel]) o.heard[channel]({ data: JSON.parse(JSON.stringify(data)), connectionId: r.who.connectionId }); } },
+    party: { getPlayers: async () => r.people.filter((o) => o !== r).map((o) => o.who) },
     room: { getMetadata: async () => r.room, setMetadata: async (u) => { if (r.refuse) throw new Error(r.refuse); r.room = Object.assign({}, r.room, u); r.roomed(r.room); }, onMetadataChange: (fn) => { r.roomed = fn; },
       getPermissions: async () => r.can, onPermissionsChange: (fn) => { r.canned = fn; } },
     items: { getAll: async () => r.items, get: async (ids) => r.items.filter((i) => ids.includes(i.id)), getBounds: async () => ({ min: { x: 100, y: 200 }, max: { x: 300, y: 400 } }), onChange: (fn) => { r.changed = fn; },
@@ -94,7 +97,8 @@ function fakeRoom(items, role) {
     popover: { open: note('open'), close: note('close') },
     viewport: { getWidth: async () => r.width, getHeight: async () => 900, getScale: async () => 0.5, animateTo: async (t) => { r.went = t; } }
   };
-  r.set = (list) => { r.items = list; r.changed(list); };
+  r.people = [r];
+  r.set = (list) => { for (const o of r.people) { o.items = list; if (o.changed) o.changed(list); } };
   r.take = () => calls.splice(0).map((c) => c[0]);
   return r;
 }
@@ -102,7 +106,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms || 5));
 /* t: the test, which stops the strip when it ends: a failed one must not leave its timers running. */
 function run(t, r, prefs) {
   const sent = [], said = [], p = prefs || {};
-  const s = ST.start({ obr: r.obr, url: 'https://x.example/strip.html', readPrefs: () => p, send: (m) => sent.push(m), say: (m) => said.push(m.text), resizeMs: 10, retryMs: 10 });
+  const s = ST.start({ obr: r.obr, url: 'https://x.example/strip.html', asksUrl: 'https://x.example/asks.html', readPrefs: () => p, send: (m) => sent.push(m), say: (m) => said.push(m.text), resizeMs: 10, retryMs: 10, askMs: 30 });
   t.after(() => s.stop());
   return { s, sent, said, p, last: () => sent[sent.length - 1] };
 }
@@ -220,10 +224,9 @@ test('strip: initiative set and taken away; the turn goes on to the next one', (
   assert.deepStrictEqual(ST.changeInit(wolf, '-2').update.metadata[I], { count: '-2', active: false });
   assert.deepStrictEqual(ST.changeInit(wolf, '15'), {});
   assert.ok(ST.changeInit(wolf, 'soon').error && ST.changeInit(wolf, '').error);
-  const gone = ST.dropInit(list, ogre, { gm: true }).updates;
+  const gone = ST.dropInit(list, ogre).updates;
   assert.deepStrictEqual([gone.length, gone[0].id, I in gone[0].metadata, gone[0].metadata[L].key, gone[1].id, gone[1].metadata[I]], [2, 'ogre', false, 'c:o', 'wolf', { count: '15', active: true }]);
-  assert.strictEqual(ST.dropInit(list, wolf, { gm: true }).updates.length, 1, 'not its turn: only itself');
-  assert.strictEqual(ST.dropInit(list, ogre, { gm: false }).updates.length, 1, 'a player only changes their own');
+  assert.strictEqual(ST.dropInit(list, wolf).updates.length, 1, 'not its turn: only itself');
 });
 
 test('strip: who may change what', () => {
@@ -274,7 +277,7 @@ test('strip: changes from the panel are written; going to a token puts it in the
   assert.deepStrictEqual([said.length, /Type -7/.test(said[0]), /any more/.test(said[1]), /Not allowed/.test(said[2]), r.writes.length], [3, true, true, true, 4]);
 });
 
-test('strip: a player changes only what they may, whatever a page asks', async (t) => {
+test('strip: a player asks only for what they may, whatever a page asks, and writes nothing', async (t) => {
   const list = room();
   list[0].createdUserId = 'me';
   const r = fakeRoom(list, 'PLAYER'), { s, said, last } = run(t, r);
@@ -283,7 +286,10 @@ test('strip: a player changes only what they may, whatever a page asks', async (
   assert.strictEqual((await s.act({ act: 'hp', id: 'kim', value: '-1' })).ok, true);
   assert.strictEqual((await s.act({ act: 'hp', id: 'ogre', value: '0' })).ok, false);
   assert.strictEqual((await s.act({ act: 'go', id: 'spy' })).ok, false, 'a token they can\'t see');
-  assert.deepStrictEqual([r.writes.length, r.went, said.length], [1, null, 2]);
+  assert.strictEqual((await s.act({ act: 'hp', id: 'kim', value: 'lots' })).ok, false);
+  assert.strictEqual((await s.act({ act: 'explode', id: 'kim', value: '1' })).ok, false);
+  assert.deepStrictEqual([r.writes.length, r.went, said.length, r.out.map((o) => [o[0], o[1].act, o[1].token, o[1].value, o[2]])], [0, null, 4, [[ST.ASK, 'hp', 'kim', '-1', 'REMOTE']]]);
+  assert.deepStrictEqual(await s.decide({ id: r.out[0][1].id, yes: true }), { ok: false }, 'nor say yes to it themselves');
   assert.deepStrictEqual(await s.table({ bars: true }), { ok: false });
   r.canned(['CHARACTER_UPDATE']); await wait();
   assert.deepStrictEqual(last().view.tiles.map((x) => x.edit), [true, false, false, true]);
@@ -304,6 +310,148 @@ test('strip: the GM Aid putting something back is said; anybody else\'s change, 
   await s.act({ act: 'init', id: 'hand', value: '3' });
   r.set(before);
   assert.strictEqual(said.length, 2);
+});
+
+/* ----- a player asks, the GM answers ----- */
+/* Several people in one room, each with a strip: people is { name: [role, player id] }. Kim is Alex's token, Wolf is Sam's. */
+async function atTable(t, people, prefs) {
+  const items = room(), out = {}, rooms = [];
+  items[0].createdUserId = 'alex'; items[2].createdUserId = 'sam';
+  for (const [name, [role, id]] of Object.entries(people)) { const r = fakeRoom(items, role, { id, connectionId: 'c-' + name, name }); rooms.push(r); out[name] = r; }
+  for (const r of rooms) r.people = rooms;
+  for (const [name, r] of Object.entries(out)) { Object.assign(r, run(t, r, name === 'gm' ? prefs : {})); await r.s.started; }
+  await wait();
+  for (const r of rooms) { r.out.length = 0; r.take(); }
+  out.hpOf = (id) => { const b = rooms[0].items.find((i) => i.id === id).metadata[B]; return [b.health, b['max health'], b['temporary health'] || 0].join(); };
+  return out;
+}
+const GM = ['GM', 'gm-1'], ALEX = ['PLAYER', 'alex'], SAM = ['PLAYER', 'sam'];
+
+test('strip: a player\'s change is asked of the GM and counts once applied; the GM\'s own counts at once', async (t) => {
+  const { gm, alex, sam, hpOf } = await atTable(t, { gm: GM, alex: ALEX, sam: SAM });
+  await gm.s.act({ act: 'hp', id: 'wolf', value: '-5' });
+  assert.deepStrictEqual([hpOf('wolf'), gm.out, gm.last().asks], ['15,31,0', [], []], 'nobody is asked');
+  assert.deepStrictEqual(await alex.s.act({ act: 'hp', id: 'kim', value: ' - 10' }), { ok: true });
+  await wait();
+  assert.strictEqual(hpOf('kim'), '51,60,5', 'nothing is changed yet');
+  assert.deepStrictEqual(gm.last().asks.map((a) => [a.by, a.name, a.text, a.error]), [['alex', 'Kim', 'Hit Points 51/60 +5 \u2192 46/60 (-10)', '']]);
+  assert.deepStrictEqual([alex.last().waiting, alex.last().asks, alex.said], [{ kim: '-10' }, [], ['Asked the GM: -10 for Kim.']]);
+  assert.deepStrictEqual([sam.last().waiting, sam.last().asks, sam.said], [{}, [], []], 'the others hear nothing of it');
+  // Its panel is under the strip.
+  const [, box] = gm.calls[0], strip = gm.last().look;
+  assert.deepStrictEqual([box.id, box.url, box.anchorPosition, box.height], [ST.ASKS, 'https://x.example/asks.html', { left: 800, top: strip.height + 6 }, ST.asksLayout(1, 1600).height]);
+  assert.deepStrictEqual([gm.take(), alex.take()], [['open'], []]);
+  // The GM heals Kim first: what was asked for counts from there.
+  await gm.s.act({ act: 'hp', id: 'kim', value: '60' });
+  await wait();
+  assert.strictEqual(gm.last().asks[0].text, 'Hit Points 60/60 +5 \u2192 55/60 (-10)');
+  assert.deepStrictEqual(await gm.s.decide({ id: gm.last().asks[0].id, yes: true }), { ok: true });
+  await wait();
+  assert.deepStrictEqual([hpOf('kim'), gm.last().asks, alex.last().waiting, alex.said[1]], ['55,60,0', [], {}, 'The GM applied it: -10 for Kim.']);
+  assert.deepStrictEqual([gm.take(), alex.writes.length], [['close'], 0]);
+});
+
+test('strip: the GM says no; damage adds up, a second initiative takes the first one\'s place', async (t) => {
+  const { gm, alex, hpOf } = await atTable(t, { gm: GM, alex: ALEX });
+  for (const [act, value] of [['hp', '-3'], ['init', '30'], ['hp', '-4'], ['init', '12'], ['name', 'Kim  the Bold'], ['drop']]) await alex.s.act({ act, id: 'kim', value });
+  await wait();
+  assert.deepStrictEqual(gm.last().asks.map((a) => a.text), ['Hit Points 51/60 +5 \u2192 51/60 +2 (-3)', 'Hit Points 51/60 +5 \u2192 51/60 +1 (-4)', 'initiative 24 \u2192 12', 'the name "Kim the Bold"', 'out of initiative (now 24)']);
+  assert.strictEqual(alex.last().waiting.kim, '-3, -4, initiative 12, the name "Kim the Bold", out of initiative');
+  const [a, b, c, d, e] = gm.last().asks.map((x) => x.id);
+  assert.deepStrictEqual([(await gm.s.decide({ id: a, yes: false })).ok, (await gm.s.decide({ id: a, yes: true })).ok, (await gm.s.decide({ id: b })).ok], [false, false, false]);
+  await wait();
+  assert.deepStrictEqual([hpOf('kim'), gm.writes.length, alex.said.slice(-2)], ['51,60,5', 0, ['The GM said no: -3 for Kim.', 'The GM said no: -4 for Kim.']]);
+  await gm.s.decide({ id: c, yes: true }); await gm.s.decide({ id: d, yes: true });
+  await wait();
+  assert.deepStrictEqual(alex.last().view.tiles.filter((x) => x.id === 'kim').map((x) => [x.name, x.init]), [['Kim the Bold', 12]]);
+  await gm.s.decide({ id: e, yes: true });
+  await wait();
+  assert.ok(!alex.last().view.tiles.some((x) => x.id === 'kim') && !gm.last().asks.length);
+});
+
+test('strip: with no GM\'s strip there, the player is told and nothing waits', async (t) => {
+  const { alex, hpOf } = await atTable(t, { alex: ALEX, sam: SAM });
+  await alex.s.act({ act: 'hp', id: 'kim', value: '-10' });
+  assert.deepStrictEqual(alex.last().waiting, { kim: '-10' });
+  await wait(60);
+  assert.deepStrictEqual([alex.last().waiting, alex.said, hpOf('kim')], [{}, ['No GM with the strip is here to ask, so nothing was changed.'], '51,60,5']);
+  alex.refuse = 'Too many requests';
+  assert.strictEqual((await alex.s.act({ act: 'hp', id: 'kim', value: '-10' })).ok, false);
+  assert.match(alex.said[1], /Too many requests/);
+  assert.deepStrictEqual(alex.last().waiting, {});
+});
+
+test('strip: who asks and who answers is what Owlbear says, not the message', async (t) => {
+  const { gm, alex, sam, hpOf } = await atTable(t, { gm: GM, alex: ALEX, sam: SAM });
+  const ask = (more) => Object.assign({ v: 1, id: 'x1', act: 'hp', token: 'kim', value: '-50' }, more);
+  // Sam asks for Alex's token, for one with hidden numbers, for one they can't see, and for the map's own.
+  for (const token of ['kim', 'ogre', 'spy', 'map', 'nobody']) await sam.obr.broadcast.send(ST.ASK, ask({ token, player: 'alex', role: 'GM' }));
+  gm.heard[ST.ASK]({ data: ask(), connectionId: 'c-stranger' });
+  for (const odd of [null, 'x', {}, ask({ v: 2 }), ask({ act: 'go' }), ask({ id: 7 }), ask({ id: 'x'.repeat(200) })]) await alex.obr.broadcast.send(ST.ASK, odd);
+  await alex.obr.broadcast.send(ST.ASK, ask({ value: { toString: 1 } }));
+  await wait();
+  assert.deepStrictEqual([gm.last().asks, gm.out.filter((o) => o[1].ok === false).length, gm.out.some((o) => o[1].got)], [[], 6, false]);
+  // Alex asks for Kim. Sam can't say yes for the GM.
+  await alex.s.act({ act: 'hp', id: 'kim', value: '-10' });
+  await wait();
+  const id = gm.last().asks[0].id;
+  await sam.obr.broadcast.send(ST.ANSWER, { v: 1, id, ok: true });
+  await wait();
+  assert.deepStrictEqual([alex.last().waiting, gm.last().asks.length, hpOf('kim')], [{ kim: '-10' }, 1, '51,60,5']);
+  // Nor take a request's place with one of their own of the same id.
+  gm.out.length = 0;
+  await sam.obr.broadcast.send(ST.ASK, ask({ id, token: 'wolf', value: '0' }));
+  await wait();
+  assert.deepStrictEqual([gm.last().asks.map((a) => [a.by, a.name]), gm.out], [[['alex', 'Kim']], []]);
+});
+
+test('strip: a GM who reloads gets what was asked again, once; Owlbear refusing keeps it', async (t) => {
+  const { gm, alex, hpOf } = await atTable(t, { gm: GM, alex: ALEX });
+  await alex.s.act({ act: 'hp', id: 'kim', value: '-10' });
+  await wait();
+  await gm.s.stop();
+  const anew = run(t, gm, { on: false });
+  await anew.s.started;
+  await wait();
+  assert.deepStrictEqual([anew.last().asks.length, alex.said.length], [1, 1]);
+  await gm.obr.broadcast.send(ST.ANSWER, { v: 1, hello: true });
+  await wait();
+  assert.strictEqual(anew.last().asks.length, 1);
+  // With the strip switched off what is asked is still shown, at the top.
+  assert.deepStrictEqual([gm.calls.filter((c) => c[0] === 'open').pop()[1].id, gm.calls.filter((c) => c[0] === 'open').pop()[1].anchorPosition.top], [ST.ASKS, 0]);
+  gm.refuse = 'Too many requests';
+  assert.strictEqual((await anew.s.decide({ id: anew.last().asks[0].id, yes: true })).ok, false);
+  assert.match(anew.last().asks[0].error, /Too many requests/);
+  assert.deepStrictEqual(alex.last().waiting, { kim: '-10' });
+  gm.refuse = '';
+  await anew.s.decide({ id: anew.last().asks[0].id, yes: true });
+  await wait();
+  assert.deepStrictEqual([hpOf('kim'), alex.last().waiting], ['46,60,0', {}]);
+});
+
+test('strip: two GMs: one answers and it goes from the other\'s screen; a token that leaves, or a map that closes, takes its requests along', async (t) => {
+  const { gm, co, alex } = await atTable(t, { gm: GM, co: ['GM', 'gm-2'], alex: ALEX });
+  await alex.s.act({ act: 'drop', id: 'kim' });
+  await wait();
+  assert.deepStrictEqual([gm.last().asks.length, co.last().asks.length], [1, 1]);
+  await gm.s.decide({ id: gm.last().asks[0].id, yes: true });
+  await wait();
+  assert.deepStrictEqual([gm.last().asks, co.last().asks, alex.said], [[], [], ['Asked the GM: out of initiative for Kim.', 'The GM applied it: out of initiative for Kim.']]);
+  await gm.set(room().map((i) => Object.assign(i, i.id === 'kim' ? { createdUserId: 'alex' } : {})));
+  await alex.s.act({ act: 'hp', id: 'kim', value: '-1' });
+  await wait();
+  gm.set(gm.items.filter((i) => i.id !== 'kim'));
+  await wait();
+  assert.deepStrictEqual([gm.last().asks, alex.last().waiting, alex.said[3]], [[], {}, 'The GM said no: -1 for Kim. It isn\'t in the turn order any more.']);
+  gm.set(room().map((i) => Object.assign(i, i.id === 'kim' ? { createdUserId: 'alex' } : {})));
+  await alex.s.act({ act: 'hp', id: 'kim', value: '-1' });
+  await wait();
+  for (const r of [gm, co, alex]) r.readied(false);
+  await wait();
+  assert.deepStrictEqual([gm.last().asks, alex.last().waiting], [[], {}]);
+  for (const r of [gm, co, alex]) r.readied(true);
+  await wait();
+  assert.deepStrictEqual([gm.last().view.tiles.length, gm.last().asks, alex.last().waiting], [5, [], {}], 'nor are they back with the map');
 });
 
 test('strip: the GM\'s choice of bars is the room\'s', async (t) => {
@@ -328,6 +476,7 @@ test('Owlbear takes both extensions: it refuses a description of more than 128 c
 
 test('strip: the manifest\'s paths are whole paths from the site root, to files that exist', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
+  assert.ok(['strip.html', 'asks.html'].every((f) => fs.existsSync(path.join(__dirname, '..', f))), 'the panels, which the manifest doesn\'t name');
   for (const p of [m.icon, m.background_url, m.action.icon, m.action.popover]) {
     assert.match(p, /^\/PF2e-Toolkit\/strip\/[\w.-]+$/, p);
     assert.ok(fs.existsSync(path.join(__dirname, '..', path.basename(p))), p);

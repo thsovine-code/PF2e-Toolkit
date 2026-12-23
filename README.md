@@ -1098,8 +1098,13 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
   temporary (`t0` takes them away), `20/60` sets the maximum too. Enter or clicking away keeps it, Esc doesn't. A token
   with no Hit Points yet has **+ HP**. A new name goes on the token's label, if it has one, and on the token itself, except
   a PC with a label, whose player's Bone Ledger finds the token by its own name.
-- The GM can change any of them; players their own tokens, and others Owlbear lets them change, but no GM Aid creature that
-  isn't theirs and none whose Hit Points are hidden.
+- **The GM's changes count at once; a player's is asked of the GM first.** It shows under the GM's strip (with the strip folded
+  or off too) with what it would do, "Alex asks for Kim: Hit Points 51/60 → 41/60 (-10)", and **Apply** or **No**. Until then
+  nothing changes, and the player's portrait has a **?**; they are told how it went, or that no GM with the strip is there.
+  `-10` counts from the Hit Points at the time the GM applies it. Requests survive the GM reloading the page.
+- The GM can change any token; players may ask about their own, and others Owlbear lets them change, but no GM Aid creature
+  that isn't theirs and none whose Hit Points are hidden. This is the strip's rule only: what a player changes with Stat
+  Bubbles or Owlbear's Initiative Tracker themselves isn't asked.
 - **With the GM Aid**, Hit Points changed here reach it (its setting "Take HP changes made in Owlbear"), but not a maximum or
   a creature's temporary ones. From its bridge version 29 it takes initiative too (its setting "Take initiative changes made
   in Owlbear"): a new number moves the creature or PC in its order, with its group, and one taken out goes last there, with no
@@ -1115,8 +1120,8 @@ To use it, the GM adds `https://thsovine-code.github.io/PF2e-Toolkit/strip/manif
 
 To try a change before it is published: `node player/serve.js 8772`, then add `http://localhost:8772/strip/manifest.json`
 instead (with both on there are two strips). From this computer only you see it. `http://localhost:8772/strip/dev-room.html`
-plays an Owlbear room without one. Tried in a real Owlbear room by the GM on 23 December 2026, when it only read; not yet with
-the changes above, nor by players.
+plays an Owlbear room without one. Open it twice in one browser, as the GM and with `?role=PLAYER`, and the two are in one room.
+Tried in a real Owlbear room by the GM on 23 December 2026, when it only read; not yet with the changes above, nor by players.
 
 ## Shared core
 

@@ -10,6 +10,9 @@
  *
  * The background page (start) is the only one that listens to Owlbear, which sends every item on the map with each change.
  * It works out the tiles, opens the strip's panel over the map and hands them to it; the panel only draws.
+ *
+ * Only a GM's strip changes tokens. A player's asks for the change (ASK, a broadcast in the room), the GM's shows it in a panel
+ * under the strip, and the GM applies it or says no (ANSWER).
  * No Owlbear calls here (given as obr), so it can be tested in Node; strip.js wires it up. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('../player/src/owlbear'));
@@ -18,7 +21,10 @@
   const MARK = 'com.pf2e-gm-aid/mark';           // the GM Aid's grey cover on the dead: { token, kind: 'dead' }
   const POPOVER = 'com.pf2e-toolkit.strip/strip';
   const ROOM = 'com.pf2e-toolkit.strip/room';     // ours, on the room: { v, bars }, what the GM set for everybody (roomOf)
-  const MAX_TILES = 60;
+  const ASK = 'com.pf2e-toolkit.strip/ask';       // a player's strip to the GMs': { v, id, act, token, value } (askOf)
+  const ANSWER = 'com.pf2e-toolkit.strip/answer'; // a GM's back: { v, id, got } (the GM has it), { v, id, ok, text }, or { v, hello } (a GM's strip has just started)
+  const ASKS = 'com.pf2e-toolkit.strip/asks';     // the panel of what players ask for, on a GM's screen
+  const MAX_TILES = 60, MAX_ASKS = 20;
 
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const metaOf = (item) => (isObj(item && item.metadata) ? item.metadata : {});
@@ -41,9 +47,9 @@
   }
 
   /* ----- who may change what ----- */
-  /** Whether this person may change a token from the strip. who: { gm, id (their player id), can: [the room's permissions] }.
-   * A GM any; a player what Owlbear lets them change, but of tokens that aren't their own no GM Aid creature and none whose
-   * Hit Points are hidden from them. (Owlbear has the last word: it refuses the change.) */
+  /** Whether this person may change a token from the strip, or for a player: ask for it. who: { gm, id (their player id), can: [the
+   * room's permissions] }. A GM any; a player what Owlbear lets them change, but of tokens that aren't their own no GM Aid
+   * creature and none whose Hit Points are hidden from them. */
   function mayEdit(item, who) {
     if (who.gm) return true;
     const can = who.can || [], kind = item.layer === 'MOUNT' ? 'MOUNT' : 'CHARACTER', mine = !!who.id && item.createdUserId === who.id;
@@ -107,12 +113,12 @@
     return cur && cur.count === count ? {} : write(item, OB.INIT, Object.assign({}, metaOf(item)[OB.INIT], { count, active: !!cur && cur.active }));
   }
   /** Out of the turn order. Was it its turn, the turn goes to the next one, or Owlbear's Initiative Tracker would start again
-   * at the top; only a GM, who may change that one too. items: the whole map. { updates: [...] }. */
-  function dropInit(items, item, who) {
+   * at the top. items: the whole map. { updates: [...] }. */
+  function dropInit(items, item) {
     if (!OB.initOf(item)) return { updates: [] };
     const updates = [write(item, OB.INIT, undefined).update], order = OB.turnOrder((items || []).map((i) => Object.assign({}, i, { visible: true })));
     const at = order.findIndex((e) => e.id === item.id && e.active), next = at >= 0 && order.length > 1 ? items.find((i) => i.id === order[(at + 1) % order.length].id) : null;
-    if (next && who.gm) updates.push(write(next, OB.INIT, Object.assign({}, metaOf(next)[OB.INIT], { active: true })).update);
+    if (next) updates.push(write(next, OB.INIT, Object.assign({}, metaOf(next)[OB.INIT], { active: true })).update);
     return { updates };
   }
 
@@ -122,6 +128,33 @@
   function kept(item) {
     const b = OB.bubblesOf(item), i = OB.initOf(item);
     return { hp: num(b.health), max: num(b['max health']), temp: num(b['temporary health']) || 0, init: i ? i.count : null };
+  }
+
+  /* ----- what a player asks for ----- */
+  const ACTS = ['hp', 'name', 'init', 'drop'];
+  /** A request as it came, put right: { v, id, act, token, value (what was typed) }, or null when it isn't one. Who asks is
+   * never in it: Owlbear says whose connection it came from. */
+  function askOf(m) {
+    if (!isObj(m) || m.v !== 1 || !ACTS.includes(m.act) || [m.id, m.token].some((k) => typeof k !== 'string' || !k || k.length > 100)) return null;
+    const value = m.act === 'drop' || (typeof m.value !== 'string' && typeof m.value !== 'number') ? '' : String(m.value).slice(0, 80).trim();
+    return { v: 1, id: m.id, act: m.act, token: m.token, value: m.act === 'name' ? value.replace(/\s+/g, ' ').slice(0, 60) : value.replace(/\s+/g, '') };
+  }
+  /** The change itself: { act, value } on a token as it is now. As changeHp and the others. */
+  function changeOf(item, m, items) {
+    return m.act === 'hp' ? changeHp(item, m.value) : m.act === 'name' ? changeName(item, m.value) : m.act === 'init' ? changeInit(item, m.value) : m.act === 'drop' ? dropInit(items, item) : {};
+  }
+  const partly = (value) => ['damage', 'heal', 'temp'].includes((parseHp(value) || {}).kind);
+  /** A request in short, for the player who made it: "-7", "initiative 12". */
+  function brief(a) {
+    return a.act === 'hp' ? a.value + (partly(a.value) ? '' : ' HP') : a.act === 'init' ? 'initiative ' + a.value : a.act === 'name' ? 'the name "' + a.value + '"' : 'out of initiative';
+  }
+  /** What it would do to the token as it is now, for the GM: "Hit Points 51/60 \u2192 44/60 (-7)". */
+  function wouldDo(item, a, items) {
+    const now = kept(item), r = changeOf(item, a, items), says = (k) => (k.max === null ? 'none' : (k.hp === null ? k.max : k.hp) + '/' + k.max + (k.temp ? ' +' + k.temp : ''));
+    if (a.act === 'name') return 'the name "' + a.value + '"';
+    if (a.act === 'drop') return 'out of initiative' + (now.init === null ? '' : ' (now ' + now.init + ')');
+    if (a.act === 'init') return 'initiative ' + (now.init === null ? '' : now.init + ' \u2192 ') + a.value;
+    return 'Hit Points ' + says(now) + (r.update ? ' \u2192 ' + says(kept(Object.assign({}, item, r.update))) : ', no change') + (partly(a.value) ? ' (' + a.value + ')' : '');
   }
 
   /* ----- the tiles ----- */
@@ -196,54 +229,76 @@
     return { tile, width: Math.min(room, Math.ceil(tile * (n + wide) + slack)), height: Math.ceil(tile * TALL) + NAME_H + PAD };
   }
 
+  /** The panel of what players ask for: a row each, and past ASK_ROWS it scrolls. */
+  const ASK_ROW = 34, ASK_ROWS = 5, ASK_WIDE = 460;
+  const asksLayout = (n, across) => ({ width: Math.min(ASK_WIDE, Math.max(260, Math.floor((across > 0 ? across : 1280) * 0.9))), height: Math.min(n, ASK_ROWS) * ASK_ROW + PAD });
+
   /* ----- the background page ----- */
-  const RESIZE_MS = 2000, RETRY_MS = 3000, WATCH_MS = 8000;
+  const RESIZE_MS = 2000, RETRY_MS = 3000, WATCH_MS = 8000, ASK_MS = 5000;
   /**
    * Keeps the strip over the map while there is a turn order. opts:
    *   obr: { player: { getRole, getId }, room: { getMetadata, setMetadata, onMetadataChange, getPermissions, onPermissionsChange },
    *        items: { getAll, get, update, getBounds, onChange }, scene: { isReady, onReadyChange }, popover: { open, close },
+   *        broadcast: { send, on }, party: { getPlayers },
    *        viewport: { getWidth, getHeight, getScale, animateTo } } (promises, as the Owlbear client gives them);
-   *   url: the panel's page;  readPrefs(): the saved settings;
-   *   send(state): to the panel and the extension's window: { view, look (layout), prefs, gm (what the view is for), role, room (roomOf), error };
-   *   say({ id, ok, text }): how a change to a token went, for the panel: only when it didn't go, or was put back;
-   *   resizeMs: how often to look whether the browser window changed size (Owlbear doesn't say).
+   *   url: the panel's page;  asksUrl: the page of what players ask for;  readPrefs(): the saved settings;
+   *   send(state): to the panels and the extension's window: { view, look (layout), prefs, gm (what the view is for), role, room (roomOf), error,
+   *     asks: [{ id, by (the player's name), name (the token's), text (wouldDo), error }] (a GM's), waiting: { token id: what this player asked for } };
+   *   say({ id, ok, text }): how a change to a token went, for the panel: when it didn't go, was put back, or was asked for;
+   *   resizeMs: how often to look whether the browser window changed size (Owlbear doesn't say);
+   *   askMs: how long a request may go without a GM's strip having it.
    * Returns { settings() (they were changed), again() (somebody wants the state), stop(), and what the pages ask for:
-   *   act({ act: 'go' | 'hp' | 'name' | 'init' | 'drop', id (the token's), value (what was typed) }), table({ bars }) (a GM's). }
+   *   act({ act: 'go' | 'hp' | 'name' | 'init' | 'drop', id (the token's), value (what was typed) }), table({ bars }) and
+   *   decide({ id (a request's), yes }) (a GM's). }
    */
   function start(opts) {
     const obr = opts.obr;
-    let items = [], role = null, ready = false, across = 0, open = null, shown = '', error = '', stopped = false;
-    let busy = null, again = false, retry = null, me = '', can = [], room = roomOf(null), watched = null;
+    let items = [], role = null, ready = false, across = 0, shown = '', error = '', stopped = false;
+    let busy = null, again = false, retry = null, me = '', can = [], room = roomOf(null), watched = null, asks = [];
+    const open = {};                             // the panels that are open, by id: as they were asked for
+    const waiting = new Map();                   // what this player asked for and hasn't been answered, by the request's id
     const seesAll = (prefs) => role === 'GM' && !prefs.asPlayer;
     /* A GM looking at it as the players do may do what a player with no token of their own may. */
     const whoIs = (prefs) => (seesAll(prefs) ? { gm: true } : { gm: false, id: role === 'GM' ? '' : me, can });
     function state() {
       const prefs = prefsOf(opts.readPrefs()), gm = seesAll(prefs), v = view(ready ? items : [], gm, { bars: room.bars, who: whoIs(prefs) });
-      return { view: v, look: layout(v, prefs, across), prefs, gm, role, room, error };
+      const mine = {};
+      for (const a of waiting.values()) mine[a.token] = (mine[a.token] ? mine[a.token] + ', ' : '') + brief(a);
+      return { view: v, look: layout(v, prefs, across), prefs, gm, role, room, error, asks: asks.map(asking).filter(Boolean), waiting: mine };
     }
+    const itemOf = (id) => (ready ? items.find((i) => i.id === id) : null);
+    const asking = (a) => { const item = itemOf(a.token); return item ? { id: a.id, by: a.by, name: nameOf(item), text: wouldDo(item, a, items), error: a.error || '' } : null; };
     /* Tells the pages when something they show is different: not when a token was only moved. */
     function tell(force) {
       const s = state(), json = JSON.stringify(s);
       if (force || json !== shown) { shown = json; opts.send(s); }
       return s;
     }
-    /* The panel as it should be: open or not, how big and where. One change at a time, and the newest state last. */
+    /* One panel as it should be: open or not (want is null), how big and where. */
+    async function panel(id, url, want) {
+      const is = open[id];
+      if (!want) { if (is) { delete open[id]; await obr.popover.close(id); } return; }
+      if (is && ['top', 'left', 'width', 'height'].every((k) => is[k] === want[k])) return;
+      // Owlbear can't move a panel. Opened again with the same id and address it is put right where it stands; were
+      // only its width changed, it might not stay in the middle.
+      await obr.popover.open({ id, url, width: want.width, height: want.height, anchorReference: 'POSITION', anchorPosition: { left: want.left, top: want.top },
+        anchorOrigin: { horizontal: 'CENTER', vertical: 'TOP' }, transformOrigin: { horizontal: 'CENTER', vertical: 'TOP' }, disableClickAway: true, hidePaper: true, marginThreshold: 0 });
+      open[id] = want;
+    }
+    /* Both panels. What players ask for is under the strip, and there with the strip folded or off too: somebody waits for an
+     * answer. One change at a time, and the newest state last. */
     function place() {
       if (busy) { again = true; return busy; }
       busy = (async () => {
         await null;                              // so busy is set before the end of this clears it, even with nothing to do
         do {
           again = false;
-          const s = tell(false), want = !stopped && s.prefs.on && shows(s.view) ? { width: s.look.width, height: s.look.height, top: s.prefs.top, left: Math.round((across || 1280) / 2) } : null;
+          const s = tell(false), left = Math.round((across || 1280) / 2), top = s.prefs.top;
+          const strip = !stopped && s.prefs.on && shows(s.view) ? { width: s.look.width, height: s.look.height, top, left } : null;
+          const box = !stopped && s.asks.length ? Object.assign(asksLayout(s.asks.length, across), { top: top + (strip ? strip.height + GAP : 0), left }) : null;
           try {
-            if (!want) { if (open) { open = null; await obr.popover.close(POPOVER); } }
-            else if (!open || ['top', 'left', 'width', 'height'].some((k) => open[k] !== want[k])) {
-              // Owlbear can't move a panel. Opened again with the same id and address it is put right where it stands; were
-              // only its width changed, it might not stay in the middle.
-              await obr.popover.open({ id: POPOVER, url: opts.url, width: want.width, height: want.height, anchorReference: 'POSITION', anchorPosition: { left: want.left, top: want.top },
-                anchorOrigin: { horizontal: 'CENTER', vertical: 'TOP' }, transformOrigin: { horizontal: 'CENTER', vertical: 'TOP' }, disableClickAway: true, hidePaper: true, marginThreshold: 0 });
-              open = want;
-            }
+            await panel(POPOVER, opts.url, strip);
+            await panel(ASKS, opts.asksUrl, box);
             if (error) { error = ''; tell(false); }
           } catch (e) {
             error = String((e && e.message) || e || 'No reason given').slice(0, 200);
@@ -270,29 +325,117 @@
       return place();
     }
     /* ----- what the pages ask for ----- */
-    const say = (id, text) => { if (opts.say) opts.say({ id, ok: false, text }); return { ok: false, text }; };
+    const say = (id, text, ok) => { if (opts.say) opts.say({ id, ok: !!ok, text }); return { ok: !!ok, text }; };
+    const inOrder = (id, gm) => typeof id === 'string' && view(ready ? items : [], gm).tiles.some((t) => t.id === id);
+    const refused = (e) => 'Owlbear didn\'t take that: ' + String((e && e.message) || e || 'no reason given').slice(0, 120);
     async function act(m) {
       const id = m && m.id;
+      if (!inOrder(id, seesAll(prefsOf(opts.readPrefs())))) return say(id, 'That token isn\'t in the turn order any more.');
+      let r;
+      if (m.act === 'go') { try { r = await go(id); } catch (e) { r = { ok: false, text: refused(e) }; } }
+      else r = await (role === 'GM' ? change : ask)({ act: m.act, token: id, value: m.value }, whoIs(prefsOf(opts.readPrefs())));
+      return r.ok ? r : say(id, r.text);
+    }
+    /* A token as it is now, not as last heard, and what { act, value } does to it for this person: { item, updates } or { text: why not }. */
+    async function weigh(m, who) {
+      const item = (await obr.items.get([m.token]))[0];
+      if (!item) return { text: 'That token has gone.' };
+      if (!mayEdit(item, who)) return { text: 'Only the GM can change that one.' };
+      const r = changeOf(item, m, items);
+      return r.error ? { text: r.error } : { item, updates: r.updates || (r.update ? [r.update] : []) };
+    }
+    /* Writes a change: a GM's own, or one a player asked for. { ok: true }, or { ok: false, text, again: Owlbear refused, so it may work later }. */
+    async function change(m, who) {
       try {
-        if (typeof id !== 'string' || !view(ready ? items : [], seesAll(prefsOf(opts.readPrefs()))).tiles.some((t) => t.id === id)) return say(id, 'That token isn\'t in the turn order any more.');
-        if (m.act === 'go') return await go(id);
-        const item = (await obr.items.get([id]))[0], who = whoIs(prefsOf(opts.readPrefs()));       // as it is now, not as last heard
-        if (!item) return say(id, 'That token has gone.');
-        if (!mayEdit(item, who)) return say(id, 'Only the GM can change that one.');
-        const r = m.act === 'hp' ? changeHp(item, m.value) : m.act === 'name' ? changeName(item, m.value) : m.act === 'init' ? changeInit(item, m.value) : m.act === 'drop' ? dropInit(items, item, who) : {};
-        if (r.error) return say(id, r.error);
-        const updates = r.updates || (r.update ? [r.update] : []);
+        const { item, updates, text } = await weigh(m, who);
+        if (text) return { ok: false, text };
         if (updates.length) {
           const after = kept(Object.assign({}, item, updates[0])), was = kept(item);
-          watched = OB.linkOf(item) ? { id, was, keys: Object.keys(was).filter((k) => was[k] !== after[k]), seen: false, until: Date.now() + (opts.watchMs || WATCH_MS) } : null;
+          watched = OB.linkOf(item) ? { id: item.id, was, keys: Object.keys(was).filter((k) => was[k] !== after[k]), seen: false, until: Date.now() + (opts.watchMs || WATCH_MS) } : null;
           await obr.items.update(updates);
         }
         return { ok: true };
       } catch (e) {
         watched = null;
-        return say(id, 'Owlbear didn\'t take that: ' + String((e && e.message) || e || 'no reason given').slice(0, 120));
+        return { ok: false, again: true, text: refused(e) };
       }
     }
+
+    /* ----- a player asks, a GM answers -----
+     * Owlbear says whose connection a message came from, and its list of players who that is: a request or an answer is only
+     * ever taken from there, never from what the message says. */
+    const person = async (connection) => { try { return (await obr.party.getPlayers() || []).find((p) => p && p.connectionId === connection) || null; } catch (e) { return null; } };
+    const fromGm = async (ev) => ((await person(ev.connectionId)) || {}).role === 'GM';
+    const sendOut = (channel, data) => obr.broadcast.send(channel, data, 'REMOTE');
+    const forget = (a) => { clearTimeout(a.timer); waiting.delete(a.id); };
+    async function ask(m, who) {
+      const a = askOf(Object.assign({ v: 1, id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10) }, m));
+      if (!a) return { ok: false, text: 'That can\'t be asked for.' };
+      try {
+        const { item, updates, text } = await weigh(a, who);
+        if (text) return { ok: false, text };
+        if (!updates.length) return { ok: true };
+        // A second name or initiative for it takes the place of the first; damage and healing add up.
+        if (a.act !== 'hp') for (const w of Array.from(waiting.values())) if (w.act === a.act && w.token === a.token) forget(w);
+        if (waiting.size >= MAX_ASKS) return { ok: false, text: 'The GM has a lot to answer first.' };
+        const w = Object.assign({}, a, { name: nameOf(item), got: false });
+        waiting.set(a.id, w);
+        w.timer = setTimeout(() => { if (!w.got && waiting.has(w.id)) { forget(w); tell(false); say(w.token, 'No GM with the strip is here to ask, so nothing was changed.'); } }, opts.askMs || ASK_MS);
+        tell(false);
+        try { await sendOut(ASK, a); } catch (e) { forget(w); tell(false); throw e; }
+        return { ok: true };
+      } catch (e) { return { ok: false, text: refused(e) }; }
+    }
+    const answer = (a, more) => sendOut(ANSWER, Object.assign({ v: 1, id: a.id }, more)).catch(() => { /* the player's strip goes on waiting */ });
+    const settled = (a) => { asks = asks.filter((x) => x !== a); place(); };
+    /* A GM's: a request comes in. */
+    async function heardAsk(ev) {
+      const a = role === 'GM' ? askOf(ev && ev.data) : null, p = a && await person(ev.connectionId);
+      if (!p) return;
+      const had = asks.find((x) => x.id === a.id), who = { gm: p.role === 'GM', id: p.id, can }, item = itemOf(a.token);
+      if (had) { if (had.player === p.id) answer(a, { got: true }); return; }
+      if (!item || !inOrder(a.token, false) || !mayEdit(item, who)) return answer(a, { ok: false, text: 'Only the GM can change that one.' });
+      const r = changeOf(item, a, items);
+      if (r.error) return answer(a, { ok: false, text: r.error });
+      asks = asks.filter((x) => a.act === 'hp' || x.player !== p.id || x.act !== a.act || x.token !== a.token);
+      if (asks.length >= MAX_ASKS) return answer(a, { ok: false, text: 'The GM has a lot to answer first.' });
+      asks.push(Object.assign({}, a, { player: p.id, by: String(p.name || '').trim().slice(0, 40) || 'A player' }));
+      place();
+      return answer(a, { got: true });
+    }
+    /* The GM's answer to it. One Owlbear wouldn't take stays, to be tried again; one that can't be done any more is refused, with why. */
+    async function decide(m) {
+      const a = role === 'GM' && m ? asks.find((x) => x.id === m.id) : null;
+      if (!a || a.busy) return { ok: false };
+      a.busy = true;
+      const r = m.yes === true ? await change(a, { gm: true }) : { ok: false };
+      a.busy = false;
+      if (r.again) { a.error = r.text; tell(false); return r; }
+      answer(a, r.ok ? { ok: true } : { ok: false, text: r.text || '' });
+      settled(a);
+      return r;
+    }
+    /* An answer comes: to this player's request, or another GM's to one that is here too. */
+    async function heardAnswer(ev) {
+      const m = ev && ev.data;
+      if (!isObj(m) || m.v !== 1 || !(waiting.size || asks.length) || !(await fromGm(ev))) return;
+      if (m.hello === true) { for (const w of waiting.values()) sendOut(ASK, askOf(w)).catch(() => { /* it was asked before */ }); return; }
+      const w = waiting.get(m.id), here = asks.find((x) => x.id === m.id);
+      if (here && typeof m.ok === 'boolean' && !here.busy) settled(here);
+      if (!w) return;
+      if (m.got === true) { if (!w.got) { w.got = true; say(w.token, 'Asked the GM: ' + brief(w) + ' for ' + w.name + '.', true); } return; }
+      if (typeof m.ok !== 'boolean') return;
+      forget(w);
+      tell(false);
+      const why = typeof m.text === 'string' ? m.text.slice(0, 160) : '';
+      say(w.token, m.ok ? 'The GM applied it: ' + brief(w) + ' for ' + w.name + '.' : 'The GM said no: ' + brief(w) + ' for ' + w.name + '.' + (why ? ' ' + why : ''), m.ok);
+    }
+    /* A token asked about has gone, or left the order: there is nothing left to say yes to. (Leaving it may be what was asked for,
+     * and another GM's doing.) */
+    function sift() {
+      for (const a of asks.slice()) if (!a.busy && !inOrder(a.token, false)) { asks = asks.filter((x) => x !== a); answer(a, a.act === 'drop' ? { ok: true } : { ok: false, text: 'It isn\'t in the turn order any more.' }); }
+    }
+    const closed = () => { ready = false; items = []; asks = []; for (const w of Array.from(waiting.values())) forget(w); };       // the map: every strip in the room sees that itself
     /* The map moves so the token is in the middle, as near or far as it was. */
     async function go(id) {
       const [b, w, h, scale] = await Promise.all([obr.items.getBounds([id]), obr.viewport.getWidth(), obr.viewport.getHeight(), obr.viewport.getScale()]);
@@ -316,20 +459,23 @@
       return { ok: !error };
     }
 
-    obr.items.onChange((list) => { items = list; ready = true; lookBack(); place(); });
+    obr.items.onChange((list) => { items = list; ready = true; lookBack(); sift(); place(); });
+    obr.broadcast.on(ASK, heardAsk);
+    obr.broadcast.on(ANSWER, heardAnswer);
     obr.room.onMetadataChange((m) => { room = roomOf(m); place(); });
     obr.room.onPermissionsChange((p) => { can = p || []; place(); });
-    obr.scene.onReadyChange((r) => { if (r) load(); else { ready = false; items = []; place(); } });
-    const watch = setInterval(async () => { if (open && await measure()) place(); }, opts.resizeMs || RESIZE_MS);
-    const started = load();
+    obr.scene.onReadyChange((r) => { if (r) load(); else { closed(); place(); } });
+    const watch = setInterval(async () => { if (Object.keys(open).length && await measure()) place(); }, opts.resizeMs || RESIZE_MS);
+    // A GM who reloaded has lost what was asked: the players' strips ask again.
+    const started = load().then(() => { if (role === 'GM' && !stopped) sendOut(ANSWER, { v: 1, hello: true }).catch(() => { /* nobody to tell */ }); });
     return {
       started,
       settings: () => place(),
       again: () => { tell(true); },
-      act, table,
-      stop() { stopped = true; clearInterval(watch); clearTimeout(retry); return place(); }
+      act, table, decide,
+      stop() { stopped = true; clearInterval(watch); clearTimeout(retry); for (const w of Array.from(waiting.values())) forget(w); return place(); }
     };
   }
 
-  return { POPOVER, ROOM, SIZE, TOP, prefsOf, roomOf, mayEdit, parseHp, changeHp, changeName, changeInit, dropInit, view, layout, start };
+  return { POPOVER, ASKS, ASK, ANSWER, ROOM, SIZE, TOP, prefsOf, roomOf, mayEdit, parseHp, changeHp, changeName, changeInit, dropInit, askOf, brief, wouldDo, view, layout, asksLayout, start };
 });

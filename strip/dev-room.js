@@ -1,5 +1,6 @@
 /* The stand-in Owlbear room (dev-room.html): answers the strip's Owlbear messages the way Owlbear's SDK protocol does (see
  * player/owlbear/obr-client.js). ?role=GM or PLAYER. A panel is put where it is asked for when it is opened, and only then.
+ * Tabs of it in one browser are one room: the tokens, the room's settings and broadcasts go from one to the others.
  * Everyone in it is made up. */
 (function () {
   const B = 'com.owlbear-rodeo-bubbles-extension/metadata', L = 'com.pf2e-gm-aid/link', T = 'com.pf2e-gm-aid/target', TURN = 'com.pf2e-gm-aid/turn';
@@ -34,7 +35,21 @@
   const ready = (f) => f.addEventListener('load', () => f.contentWindow.postMessage({ id: 'OBR_READY', data: { ref } }, location.origin));
   for (const id of ['background', 'window']) { const f = document.getElementById(id); ready(f); f.src = src(id + '.html'); }
 
-  const subs = new Set(), panels = new Map(), seen = {};
+  const self = { id: role === 'GM' ? 'gm-1' : 'player-1', connectionId: role + '-' + Math.random().toString(36).slice(2, 8), role, name: role === 'GM' ? 'The GM' : 'Alex' };
+  const others = new Map(), ears = new Map(), wire = new BroadcastChannel('strip-dev-room');
+  const deliver = (channel, data, connectionId) => { for (const w of ears.get(channel) || []) w.postMessage({ id: 'OBR_BROADCAST_MESSAGE_' + channel, data: { data, connectionId } }, location.origin); };
+  const share = () => wire.postMessage({ type: 'items', items, round });
+  wire.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.type === 'here') { others.set(m.who.connectionId, m.who); if (m.ask) { wire.postMessage({ type: 'here', who: self }); share(); } }
+    if (m.type === 'gone') others.delete(m.id);
+    if (m.type === 'items') { items = m.items; round = m.round; changed(true); }
+    if (m.type === 'room') { room = m.room; for (const w of rooms) w.postMessage({ id: 'OBR_ROOM_METADATA_EVENT_CHANGE', data: { metadata: room } }, location.origin); }
+    if (m.type === 'say') deliver(m.channel, m.data, m.from);
+  };
+  window.addEventListener('pagehide', () => wire.postMessage({ type: 'gone', id: self.connectionId }));
+
+  const subs = new Set(), rooms = new Set(), panels = new Map(), seen = {};
   const log = (what) => { seen[what] = (seen[what] || 0) + 1; document.getElementById('log').textContent = 'You are ' + (role === 'GM' ? 'the GM' : 'a player') + '. Asked of Owlbear: ' + Object.entries(seen).map(([k, n]) => k + ' ' + n).join(', '); };
   function openPanel(p) {
     let f = panels.get(p.id);
@@ -59,11 +74,15 @@
       case 'OBR_VIEWPORT_GET_SCALE': return answer({ scale: 1 });
       case 'OBR_VIEWPORT_ANIMATE_TO': camera = m.data.transform.position; draw(); return answer({});
       case 'OBR_ACTION_SET_HEIGHT': document.getElementById('window').style.height = m.data.height + 'px'; return answer({});
-      case 'OBR_PLAYER_GET_ID': return answer({ id: 'player-1' });
+      case 'OBR_PLAYER_GET_ID': return answer({ id: self.id });
+      case 'OBR_PARTY_GET_PLAYERS': return answer({ players: [...others.values()] });
+      case 'OBR_BROADCAST_SUBSCRIBE': if (!ears.has(m.data.channel)) ears.set(m.data.channel, new Set()); ears.get(m.data.channel).add(win); return;
+      case 'OBR_BROADCAST_SEND_MESSAGE': wire.postMessage({ type: 'say', channel: m.data.channel, data: m.data.data, from: self.connectionId }); return answer({});
+      case 'OBR_ROOM_METADATA_SUBSCRIBE': rooms.add(win); return;
       case 'OBR_ROOM_GET_PERMISSIONS': return answer({ permissions: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'] });
       case 'OBR_ROOM_GET_METADATA': return answer({ metadata: room });
       // Kept in this browser, so a player's view (the role button) has what the GM set.
-      case 'OBR_ROOM_SET_METADATA': room = Object.assign({}, room, m.data.update); localStorage.setItem('strip-dev-room', JSON.stringify(room)); answer({}); win.postMessage({ id: 'OBR_ROOM_METADATA_EVENT_CHANGE', data: { metadata: room } }, location.origin); return;
+      case 'OBR_ROOM_SET_METADATA': room = Object.assign({}, room, m.data.update); localStorage.setItem('strip-dev-room', JSON.stringify(room)); wire.postMessage({ type: 'room', room }); answer({}); win.postMessage({ id: 'OBR_ROOM_METADATA_EVENT_CHANGE', data: { metadata: room } }, location.origin); return;
       case 'OBR_SCENE_ITEMS_GET_ITEMS': return answer({ items: items.filter((i) => m.data.ids.includes(i.id)) });
       case 'OBR_SCENE_ITEMS_GET_ITEM_BOUNDS': { const i = items.find((x) => m.data.ids.includes(x.id)); return answer({ bounds: { min: { x: i.position.x - 35, y: i.position.y - 35 }, max: { x: i.position.x + 35, y: i.position.y + 35 } } }); }
       case 'OBR_SCENE_ITEMS_UPDATE_ITEMS': {
@@ -94,7 +113,7 @@
       map.appendChild(e);
     }
   }
-  const changed = () => { draw(); for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin); };
+  const changed = (told) => { draw(); if (!told) share(); for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin); };
   const edit = (id, fn) => { items = items.map((i) => (i.id === id ? fn(JSON.parse(JSON.stringify(i))) : i)); changed(); };
   const active = () => items.find((i) => i.metadata[I] && i.metadata[I].active);
   const isDead = (i) => ((i.metadata[T] || {}).conditions || []).some((c) => c.key === 'dead');
@@ -122,6 +141,7 @@
   button('role', () => { location.search = '?role=' + (role === 'GM' ? 'PLAYER' : 'GM'); });
   button('runs', () => { runs = !runs; document.getElementById('runs').textContent = 'GM Aid runs the turns: ' + (runs ? 'yes' : 'no'); });
   draw();
+  wire.postMessage({ type: 'here', who: self, ask: true });
   let clicks = 0;
   document.getElementById('map').onclick = () => { document.getElementById('clicks').textContent = 'Click the map: ' + (++clicks); };
 })();

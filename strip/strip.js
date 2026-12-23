@@ -1,23 +1,39 @@
-/* The overhead strip's three Owlbear pages. background.html (loaded for the whole time the room is open) runs strip-core.js;
- * strip.html is the strip it opens over the map; window.html (the extension's button) has the settings. The two others only
- * show what the background page tells them and ask it for changes, over a BroadcastChannel: they share an origin inside the
- * Owlbear tab. */
-import { createOwlbear } from '../player/owlbear/obr-client.js?v=9861a5bb';
+/* The overhead strip's Owlbear pages. background.html (loaded for the whole time the room is open) runs strip-core.js;
+ * strip.html is the strip it opens over the map, asks.html what players ask the GM for; window.html (the extension's button) has
+ * the settings. The others only show what the background page tells them and ask it for changes, over a BroadcastChannel: they
+ * share an origin inside the Owlbear tab. */
+import { createOwlbear } from '../player/owlbear/obr-client.js?v=a0c40369';
 
 // On this computer the stand-in room (dev-room.html, same origin) may play Owlbear too.
 const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
 const obr = createOwlbear(local ? ['https://www.owlbear.rodeo', 'https://owlbear.rodeo', window.location.origin] : undefined);
 const mode = document.body.dataset.mode;
-const bc = new BroadcastChannel('overhead-strip:' + obr.roomId);
 const KEY = 'overhead-strip.prefs';
 const $ = (id) => document.getElementById(id);
+
+/* A channel for this tab alone. A BroadcastChannel reaches every tab of the browser, and with the room open in two, each would do
+ * what was typed in the other: damage twice. sessionStorage is the tab's own and its frames share it; the background page puts a
+ * new name there each time it starts, and the frames already there hear of it. Without that storage it is the room's, as before. */
+const TAB = 'overhead-strip.tab';
+let bc = null, heard = null;
+const post = (m) => bc.postMessage(m);
+function join() {
+  let tab = '';
+  try {
+    if (mode === 'background') sessionStorage.setItem(TAB, Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    tab = sessionStorage.getItem(TAB) || '';
+  } catch (e) { /* storage blocked */ }
+  if (bc) bc.close();
+  bc = new BroadcastChannel('overhead-strip:' + obr.roomId + ':' + tab);
+  bc.onmessage = (ev) => { if (heard) heard(ev.data || {}); };
+}
+join();
 
 if (mode === 'background') {
   const CORE = window.OverheadStrip;
   let prefs = {}, strip = null;
   try { prefs = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* none saved, or storage blocked: the usual ones */ }
-  bc.onmessage = (ev) => {
-    const m = ev.data || {};
+  heard = (m) => {
     if (!strip) return;
     if (m.type === 'state?') strip.again();
     if (m.type === 'settings') {
@@ -27,25 +43,28 @@ if (mode === 'background') {
     }
     if (m.type === 'act') strip.act(m);
     if (m.type === 'table') strip.table(m);
+    if (m.type === 'decide') strip.decide(m);
   };
   obr.onReady(() => {
-    strip = CORE.start({ obr, url: new URL('strip.html', window.location.href).href, readPrefs: () => prefs, send: (state) => bc.postMessage({ type: 'state', state }), say: (m) => bc.postMessage(Object.assign({ type: 'said' }, m)) });
+    strip = CORE.start({ obr, url: new URL('strip.html', window.location.href).href, asksUrl: new URL('asks.html', window.location.href).href, readPrefs: () => prefs, send: (state) => post({ type: 'state', state }), say: (m) => post(Object.assign({ type: 'said' }, m)) });
   });
 }
 
-/* The other two: shown is what the background page said last. */
+/* The others: shown is what the background page said last. */
 let shown = null;
 function follow(draw, said) {
-  bc.onmessage = (ev) => { const m = ev.data || {}; if (m.type === 'state') { shown = m.state; draw(shown); } if (m.type === 'said' && said && shown) said(m); };
-  bc.postMessage({ type: 'state?' });
+  heard = (m) => { if (m.type === 'state') { shown = m.state; draw(shown); } if (m.type === 'said' && said && shown) said(m); };
+  post({ type: 'state?' });
+  window.addEventListener('storage', (ev) => { if (ev.key === TAB) { join(); post({ type: 'state?' }); } });
 }
-const change = (part) => { if (shown) bc.postMessage({ type: 'settings', prefs: Object.assign({}, shown.prefs, part) }); };
+const change = (part) => { if (shown) post({ type: 'settings', prefs: Object.assign({}, shown.prefs, part) }); };
 
 if (mode === 'panel') {
   const row = $('row'), name = $('name'), tiles = new Map();
   let over = null;                               // the tile pointed at, till another one is or the pointer leaves the strip
   let editing = null;                            // { id, what: 'name' | 'hp' | 'init' } while something is typed
-  const act = (what, id, value) => bc.postMessage({ type: 'act', act: what, id, value });
+  const act = (what, id, value) => post({ type: 'act', act: what, id, value });
+  const asks = () => shown.role !== 'GM';        // a player's change is asked of the GM first
   const point = (id) => { if (over !== id) { over = id; label(); } };
   const make = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const hpText = (t) => (t.hp ? t.hp.now + '/' + t.hp.max + (t.hp.temp ? ' +' + t.hp.temp : '') : '');
@@ -73,7 +92,8 @@ if (mode === 'panel') {
       if (was) was.remove();
       if (url) { const img = make('img', ''); img.alt = ''; img.draggable = false; img.onerror = () => img.remove(); img.src = url; li.querySelector('.letter').after(img); }
     }
-    li.className = ['tile', 's-' + t.side, t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', t.hurt !== null && 'has-bar'].filter(Boolean).join(' ');
+    const asked = shown.waiting[t.id];
+    li.className = ['tile', 's-' + t.side, asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', t.hurt !== null && 'has-bar'].filter(Boolean).join(' ');
     li.querySelector('.letter').textContent = t.name.slice(0, 1).toUpperCase();
     li.querySelector('.hurt').style.height = (t.hurt || 0) + '%';
     const bar = li.querySelector('.bar');
@@ -83,7 +103,7 @@ if (mode === 'panel') {
     li.querySelector('.init').textContent = t.init === null ? '' : t.init;
     li.querySelector('.init').hidden = t.init === null;
     li.querySelector('.skull').hidden = !t.dead;
-    li.querySelector('.hit').setAttribute('aria-label', [t.name, t.init !== null && 'initiative ' + t.init, t.hp ? t.hp.now + ' of ' + t.hp.max + ' hit points' : t.hurt !== null && 'about ' + (100 - t.hurt) + '% health', t.dead ? 'dead' : t.down && 'down', t.hidden && 'hidden from players', t.acted && 'has acted'].filter(Boolean).join(', '));
+    li.querySelector('.hit').setAttribute('aria-label', [t.name, t.init !== null && 'initiative ' + t.init, t.hp ? t.hp.now + ' of ' + t.hp.max + ' hit points' : t.hurt !== null && 'about ' + (100 - t.hurt) + '% health', t.dead ? 'dead' : t.down && 'down', t.hidden && 'hidden from players', t.acted && 'has acted', asked && 'asked the GM: ' + asked].filter(Boolean).join(', '));
     if (t.active) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current');
     return li;
   }
@@ -107,7 +127,7 @@ if (mode === 'panel') {
   function label() {
     if (!shown || shown.prefs.folded) return;
     const v = shown.view, t = v.tiles.find((x) => x.id === over) || (over === 'defeated' && v.defeated.length ? null : v.tiles.find((x) => x.active));
-    const id = t ? t.id : over, says = JSON.stringify(t ? [t.id, t.name, t.hp, t.hidden, t.edit, t.active] : [id, v.defeated]);
+    const id = t ? t.id : over, asked = t && shown.waiting[t.id], says = JSON.stringify(t ? [t.id, t.name, t.hp, t.hidden, t.edit, t.active, asks(), asked] : [id, v.defeated]);
     if (says !== labelled) {
       labelled = says;
       name.textContent = '';
@@ -118,10 +138,11 @@ if (mode === 'panel') {
           if (t.edit) { e.type = 'button'; e.title = tip; e.onclick = () => edit(t.id, what); }
           name.append(e);
         };
-        part('name', '', t.name, 'Change the name');
-        if (t.hp) part('hp', 'more', hpText(t), 'Change the Hit Points');
-        else if (t.edit && t.hurt === null) part('hp', 'more', '+ HP', 'Give it Hit Points');
+        part('name', '', t.name, asks() ? 'Ask the GM for another name' : 'Change the name');
+        if (t.hp) part('hp', 'more', hpText(t), asks() ? 'Ask the GM to change the Hit Points' : 'Change the Hit Points');
+        else if (t.edit && t.hurt === null) part('hp', 'more', '+ HP', asks() ? 'Ask the GM to give it Hit Points' : 'Give it Hit Points');
         if (t.hidden) name.append(make('span', 'more', 'hidden'));
+        if (asked) name.append(make('span', 'more wait', 'asked: ' + asked));
       } else if (tiles.has(id)) name.append(make('span', '', 'Defeated: ' + v.defeated.join(', ')));
     }
     name.hidden = !!editing || !$('said').hidden || !tiles.has(id);
@@ -171,6 +192,8 @@ if (mode === 'panel') {
     if (!t || !t.edit) return closeMenu();
     done(true);
     menuFor = id;
+    $('menu-init').textContent = asks() ? 'Ask to set initiative' : 'Set initiative';
+    $('menu-drop').textContent = asks() ? 'Ask to leave initiative' : 'Remove from initiative';
     menu.hidden = false;
     const at = tiles.get(id).getBoundingClientRect(), x = ev.clientX || at.left, y = ev.clientY || at.top;        // (from the keyboard there is no place)
     menu.style.left = Math.max(4, Math.min(document.documentElement.clientWidth - menu.offsetWidth - 4, x)) + 'px';
@@ -188,12 +211,13 @@ if (mode === 'panel') {
   document.addEventListener('pointerdown', (ev) => { if (!$('menu').contains(ev.target)) closeMenu(); });
   window.addEventListener('blur', closeMenu);    // a click on the map
 
-  /* ----- how a change went, when it didn't ----- */
+  /* ----- how a change went, when it didn't, or was asked for ----- */
   let saidTimer = null;
   function hush() { clearTimeout(saidTimer); $('said').hidden = true; $('said').textContent = ''; }
   function told(m) {
     if (shown.prefs.folded) return;
     $('said').textContent = m.text;
+    $('said').classList.toggle('good', m.ok === true);
     $('said').hidden = false;
     clearTimeout(saidTimer);
     saidTimer = setTimeout(() => { hush(); label(); }, 6000);
@@ -238,6 +262,43 @@ if (mode === 'panel') {
   window.addEventListener('resize', label);
 }
 
+if (mode === 'asks') {
+  const rows = new Map();
+  /* One request. Kept from one drawing to the next, so a button is never swapped under a click. */
+  function rowFor(a) {
+    let li = rows.get(a.id);
+    if (!li) {
+      li = document.createElement('li');
+      const text = document.createElement('span');
+      li.append(text);
+      for (const [yes, label] of [[true, 'Apply'], [false, 'No']]) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = label;
+        b.className = yes ? 'yes' : '';
+        // The next request moves up under the pointer: a double click must not answer that one as well.
+        b.onclick = (ev) => { if (ev.detail < 2) post({ type: 'decide', id: a.id, yes }); };
+        li.append(b);
+      }
+      rows.set(a.id, li);
+    }
+    const says = a.name + ': ' + a.text, text = li.firstChild;
+    text.textContent = '';
+    const by = document.createElement('b');
+    by.textContent = a.by;
+    text.append(by, a.error ? ' ' + a.error : ' asks for ' + says);
+    text.classList.toggle('bad', !!a.error);
+    text.title = a.by + ' asks for ' + says + (a.error ? '\n' + a.error : '');
+    for (const b of li.querySelectorAll('button')) b.setAttribute('aria-label', b.textContent + ': ' + a.by + ', ' + says);
+    return li;
+  }
+  follow((s) => {
+    const now = s.asks.map(rowFor), keep = new Set(now);
+    for (const [id, li] of rows) if (!keep.has(li)) { li.remove(); rows.delete(id); }
+    now.forEach((li, i) => { if ($('asks').children[i] !== li) $('asks').insertBefore(li, $('asks').children[i] || null); });
+  });
+}
+
 if (mode === 'window') {
   /* The window is as high as what it shows, which is more for a GM. */
   let high = 0, open = false;
@@ -254,12 +315,14 @@ if (mode === 'window') {
     $('as-player').checked = p.asPlayer;
     $('table').hidden = s.role !== 'GM';
     $('bars').checked = s.room.bars;
+    $('asks-gm').hidden = s.role !== 'GM';
+    $('asks-player').hidden = s.role === 'GM';
     fit();
     $('says').textContent = !n ? 'Nobody is in the turn order. The strip comes up once somebody is in Owlbear\'s Initiative Tracker.'
       : !p.on ? 'Off. There are ' + n + ' in the turn order.' : n + ' in the turn order' + (p.folded ? ', folded away.' : '.');
     $('error').textContent = s.error ? 'Owlbear didn\'t take that (' + s.error + ').' : '';
   });
-  $('bars').onchange = (ev) => bc.postMessage({ type: 'table', bars: ev.target.checked });
+  $('bars').onchange = (ev) => post({ type: 'table', bars: ev.target.checked });
   $('on').onchange = (ev) => change({ on: ev.target.checked });
   $('as-player').onchange = (ev) => change({ asPlayer: ev.target.checked });
   for (const k of ['size', 'top']) $(k).oninput = (ev) => change({ [k]: Number(ev.target.value) });
