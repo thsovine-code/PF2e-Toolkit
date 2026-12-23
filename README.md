@@ -480,6 +480,13 @@ attack that belongs to a stance says which one to enter first.
 - Rage gives its temporary Hit Points with one click, and your instinct's damage while you rage. The temporary Hit Points stay when Rage
   ends: take them off in the Temp box.
 
+**Cleric, Druid, Oracle and Animist.** Domain, order, revelation and vessel spells and the feats around them work the same way.
+- A **penalty on an enemy** that is no condition (Parch's -1 to all its checks and DCs) goes on your target with one click, as a chip with its
+  timer. Your rolls against it count it. For the creature's own rolls, tell the GM. A penalty that only counts sometimes shows on the chip and isn't in the numbers.
+- Feats that go by the rank of the spell you use them with (Martyr, Healing Transformation, Explosive Metamorphosis) have a list of ranks.
+- A form's attacks (Untamed Claws, the Tentacle) are cards of their own, which remind you when the form isn't on you.
+- Extra weapon damage after a spell (Prayer-Touched Weapon, Bespell Strikes, Weapon Surge) is a switch on your Strikes.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.

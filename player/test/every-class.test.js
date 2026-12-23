@@ -47,7 +47,8 @@ for (const cls of getLibs().classes) {
           const h = O.hurtsOf(o, d, ch);
           if (h) assert.match(h.formula, ROLL, at);
         }
-        for (const g of O.givesOf(o, ch)) assert.ok(Number.isFinite(g.temp || g.n), at);
+        for (const g of O.givesOf(o, ch)) assert.ok((g.temp || g.n) > 0, at);
+        for (const g of o.gives || []) assert.ok(!/\dd\d|\)d\d/.test(g.temp || g.heal), at + ': dice in gives are not rolled');
         if (o.temp) assert.ok(Number.isFinite(O.tempOf(o, ch)), at);
         if (o.group === 'passive') continue;
         assert.ok(O.assess(o, ctx).status, at);

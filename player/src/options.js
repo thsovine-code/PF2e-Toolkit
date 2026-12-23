@@ -264,8 +264,8 @@
   const PUT_WHEN = { success: 'on a success', crit: 'on a critical success', failure: 'on a failure', critfail: 'on a critical failure' };
   /* ch: for a put a feat of theirs adds. Besides a condition a put can be a switch: state (panache) or extra (a strike extra). me: on you. */
   function putsOf(o, degree, ch) {
-    return ((o && o.put) || []).filter((p) => (!p.has || has1(ch, C.key(p.has))) && (!degree || !(p.on || p.when === 'hit') || (p.on ? PUT_ON[p.on] : HITS).includes(degree)))
-      .map((p) => Object.assign({ label: [p.label, !degree && PUT_WHEN[p.on]].filter(Boolean).join(', '), list: p.remove ? [{ remove: p.remove }] : p.add ? [Object.assign({ add: p.add, value: p.value || 1 }, p.until ? { until: p.until, from: o.name } : {})] : [] },
+    return ((o && o.put) || []).filter((p) => (!p.level || ch.level >= p.level) && (!p.below || ch.level < p.below) && (!p.has || has1(ch, C.key(p.has))) && (!degree || !(p.on || p.when === 'hit') || (p.on ? PUT_ON[p.on] : HITS).includes(degree)))
+      .map((p) => Object.assign({ label: [p.label, !degree && PUT_WHEN[p.on]].filter(Boolean).join(', '), list: p.penalty ? penaltyOf(o, p, amountVars(o, ch)) : p.remove ? [{ remove: p.remove }] : p.add ? [Object.assign({ add: p.add, value: p.value || 1 }, p.until ? { until: p.until, from: o.name } : {})] : [] },
         p.who === 'me' ? { me: true } : null, p.state ? { state: p.state, name: 'Panache' } : null, p.extra ? { extra: p.extra, name: p.text } : null, p.last ? { last: true } : null, p.on || p.when ? { result: true } : null));
   }
   /** Puts one of putsOf's on: a condition on you or your target, or a switch. { tracker, done: what to say }. */
@@ -331,8 +331,9 @@
     return Object.assign({}, tracker, { states, effects });
   }
   /** What is wrong with using this Strike in the stance you are in, or not: { reason } for a stance's own Strike outside it, { check } for another in a stance that has only its own. */
-  function stanceBlock(o, ch, states) {
+  function stanceBlock(o, ch, states, effects) {
     if (!o.strike || o.pet) return null;
+    if (o.strike.needs && effects && !effects.some((e) => (e.key || '').indexOf(o.strike.needs) === 0)) return { check: 'Only while ' + o.strike.from + ' is on you.' };
     if (o.strike.stance) return states[o.strike.stance] ? null : { reason: 'Enter ' + o.strike.from + ' first.' };
     const at = stanceOf(ch, { states });
     return at && at.onlyOwn && !o.strike.thrall ? { check: 'In ' + at.name + ' the only Strikes you can make are its own.' } : null;
@@ -372,7 +373,7 @@
   }
   /** What a card can give, one or the other (a sip or a drain of the chalice): [{ name, temp } | { name, n }]. */
   function givesOf(o, ch) {
-    return ((o && ch && o.gives) || []).filter((g) => !g.level || ch.level >= g.level).map((g) => { const n = worth(g.temp || g.heal, amountVars(o, ch)); return Object.assign({ name: g.label, text: n + (g.temp ? ' temporary HP.' : ' HP.') }, g.temp ? { temp: n } : { n }); });
+    return ((o && ch && o.gives) || []).filter((g) => !g.level || ch.level >= g.level).map((g) => { const n = worth(g.temp || g.heal, amountVars(o, ch)); return Object.assign({ name: g.label, text: n + (g.temp ? ' temporary HP.' : ' HP.') }, g.temp ? { temp: n } : { n }); }).filter((g) => g.temp || g.n);      // (half of level 1 is none)
   }
   /** The version of a card being used: by the number of actions, where that decides (a spell of 1 to 3 actions), else the one picked on it. */
   function variantOf(o, pick, actions) {
@@ -382,10 +383,11 @@
   /** A card with the damage type and the bigger dice picked on it (Fling Magic), or its variant's own damage. pick: { type, boost, variant }. */
   function pickedCard(o, pick, actions) {
     const v = o && o.variants ? variantOf(o, pick, actions) : null;
+    if (v && o.types && !o.spell) return pickedCard(Object.assign({}, pickedCard(Object.assign({}, o, { types: null }), pick, actions), { types: o.types, variants: null }), pick);      // both: the version, then its type
     if (v) {
       // a spell's own formulas stay with its rank (spellEntries reads cast); an ability's are worked out already
       const of = o.spell ? 'spell' : 'ability', save = v.save === undefined ? (o[of] || {}).save : v.save;
-      return Object.assign({}, o, { variant: v, cast: o.spell && v.damage ? v.damage : o.cast, [of]: Object.assign({}, o[of], { save }, o.spell ? null : { damage: v.damage || o.ability.damage }) }, v.results ? { results: v.results } : null);
+      return Object.assign({}, o, { variant: v, cast: o.spell && v.heal ? null : o.spell && v.damage ? v.damage : o.cast, [of]: Object.assign({}, o[of], { save }, o.spell ? null : v.heal ? { heal: v.heal, damage: [] } : { damage: v.damage || o.ability.damage }) }, v.results ? { results: v.results } : null);
     }
     if (!o || !o.types || !o.ability) return o;
     const p = pick || {}, type = o.types.includes(p.type) ? p.type : o.types[0];
@@ -526,6 +528,9 @@
         list = list.filter((x) => x.add !== key).concat(c);
       }
     }
+    // a penalty that result gives, by hand
+    const pen = o.penalties && o.penalties[RESULT_KEY[degree]];
+    if (pen) list = list.filter((x) => !x.penalty).concat(penaltyOf(o, pen, { rank: Number(castRank) || (o.spell && (Number(o.spell.castRank) || Number(o.spell.rank))) || 1 }));
     return list;
   }
   /** Conditions put on a target. Returns { tracker, applied: ['Prone', ...] }. */
@@ -677,6 +682,7 @@
     dying: 'Down and dying: unconscious, so -4 to AC, Perception and Reflex and off-guard (in its numbers already). Still a target.'
   };
   function conditionLabel(c) {
+    if (c.mods) return c.label + ': ' + c.mods.map(EF.modText).join('; ');      // a penalty on a target (penaltyOf)
     const def = R.CONDITIONS[c.key] || EXTRA_CONDITIONS[c.key] || TARGET_ONLY_CONDITIONS[c.key];
     return def ? def.label + (def.valued && c.value !== null && c.value !== undefined ? ' ' + c.value : '') : c.key;
   }
@@ -1003,10 +1009,22 @@
   }
   /** Conditions put on or taken off a list ({ add, value, until, from } / { remove }). A valued one already on is
    * raised to the new value, never lowered (frightened 1 on a frightened 2 creature leaves it at 2). */
+  /* A penalty (or a bonus) on a target that is no condition: { penalty: ["-1 status ac,saves | when"], until?, label? } in abilities.json. It is kept among the target's
+   * conditions, with their timers and chips, as { key: 'fx:<card>', label, mods, until? }: your rolls count it, and the GM reads the rest off the chip. */
+  function penaltyOf(o, p, vars) {
+    const mods = modsOf(p.penalty || p.mods, vars);
+    return mods.length ? [{ penalty: mods, key: 'fx:' + C.slug(o.name), label: o.name, until: p.until || '' }] : [];
+  }
   function applyConds(conds, list, inTurn) {
     let out = (conds || []).slice();
     const applied = [];
     for (const s of list || []) {
+      if (s.penalty) {
+        const until = s.until ? untilFor(s.until, inTurn, s.label) : null, c = Object.assign({ key: s.key, value: 1, label: s.label, mods: s.penalty }, until ? { until } : null);
+        out = out.filter((x) => x.key !== s.key).concat(c);
+        applied.push(s.penalty.map(EF.modText).join('; ') + (until ? ' ' + untilText(until) : ''));
+        continue;
+      }
       if (s.add && s.until) {
         const until = untilFor(s.until, inTurn, s.from);
         const had = out.find((c) => c.key === s.add);
@@ -1128,17 +1146,22 @@
     const gm = new Set((t.gmConditions || []).map((c) => c.key));
     return (t.conditions || []).filter((c) => !gm.has(c.key));
   }
+  /** What a target's conditions, and the penalties you put on it, do to a number. One that counts only sometimes is left to its chip. */
+  function targetMods(t, target) {
+    const mine = countedConditions(t);
+    return R.conditionModifiers(mine, target).concat(...mine.map((c) => (c.mods || []).filter((m) => !m.when && EF.applies(m, target)).map((m) => ({ label: c.label, type: m.type, value: m.value }))));
+  }
   function targetDc(t, vs) {
     if (!t || !vs) return null;
     const base = vs === 'ac' ? t.ac : Number.isFinite(t[vs]) ? 10 + t[vs] : null;
     if (!Number.isFinite(base)) return null;
-    const res = R.resolveModifiers(R.conditionModifiers(countedConditions(t), statTargetFor(vs)));
+    const res = R.resolveModifiers(targetMods(t, statTargetFor(vs)));
     return { dc: base + res.total, base, mods: res.modifiers.filter((m) => m.applied), label: vs === 'ac' ? 'AC' : (SA.vsLabel(vs) || vs) + ' DC' };
   }
   /** The target's modifier for its own save (a spell the player cast): { bonus, mods }, or null. */
   function targetSave(t, statistic) {
     if (!t || !Number.isFinite(t[statistic])) return null;
-    const res = R.resolveModifiers(R.conditionModifiers(countedConditions(t), R.saveTarget(statistic)));
+    const res = R.resolveModifiers(targetMods(t, R.saveTarget(statistic)));
     return { bonus: t[statistic] + res.total, mods: res.modifiers.filter((m) => m.applied) };
   }
   /** The d20 the player needs for a success and a critical success against a DC: { hit, crit } (21: only a natural
@@ -1290,7 +1313,7 @@
   }
   /** "(2+@rank)d6+4" at a rank: "5d6+4". */
   function plainDice(formula, rank) {
-    return SP.fillIn(formula, { rank }).replace(/[\s()]/g, '').replace(/\+-/g, '-');
+    return SP.fillIn(formula, { rank }).replace(/[\s()]/g, '').replace(/\+-/g, '-').replace(/[+-]0$/, '');
   }
   /** A spell's damage, cast at castRank (a higher slot heightens it). Its own by hand (o.cast) where the list has none. */
   function spellEntries(o, castRank) {
@@ -1375,7 +1398,7 @@
    *  castRank: the slot it was cast from, for the numbers its lines give. */
   function saveResults(o, castRank) {
     const s = o && (o.spell || o.ability);
-    if (s && !s.save && o.sure && (s.damage || o.cast)) {
+    if (s && !s.save && o.sure && (o.cast || s.damage || []).length) {
       // damage with no save and no attack roll: it lands, so there is one result, and it is that
       return { none: true, basic: false, statistic: '', dc: null, onSuccess: 'none', results: [{ degree: 'failure', label: 'Damage', share: 1, text: lineOf(o, 'failure', castRank) }] };
     }
@@ -2046,7 +2069,7 @@
       // What the activity itself changes on this Strike: its bonus, the list's, and an off-guard target (as +2, since its AC is only lower for this).
       const own = i >= (by.from || 0), og = own && by.og && !targetOffGuard(tracker), more = [];
       if (own && by.attack) more.push({ label: by.label || o.name, type: by.attack < 0 ? 'untyped' : 'circumstance', value: by.attack });
-      if (chosenOne && chosenOne.attack) more.push({ label: chosenOne.label, type: chosenOne.attack < 0 ? 'untyped' : 'circumstance', value: chosenOne.attack });
+      if (chosenOne && chosenOne.attack) more.push({ label: chosenOne.label, type: chosenOne.kind || (chosenOne.attack < 0 ? 'untyped' : 'circumstance'), value: chosenOne.attack });
       if (og) more.push({ label: 'Target off-guard', type: 'untyped', value: 2 });
       const r = rollFor(w.o, Object.assign({}, ctx, { more, effects, turn: Object.assign({}, tracker.turn, { attacks: a.samePenalty ? base : base + i }) }));
       const before = effects;
@@ -2060,7 +2083,7 @@
       let damage = view.damage.map((d) => Object.assign({}, d));
       if (by.plain) damage = damage.filter((d) => !['Precise Strike', 'Finisher'].includes(d.label));      // Lethal Finisher: the save's dice instead
       const grip = lo.held.find((h) => h.id === w.o.id), vars = Object.assign(amountVars(o, ch), { dice: Number((/^(\d+)d/.exec((damage[0] || {}).formula || '') || [])[1]) || 1, twohands: grip && grip.hands === 2 ? 1 : 0 });
-      if (chosenOne && chosenOne.type) damage = damage.map((d) => (PHYSICAL.includes(damageType(d.type)) ? Object.assign({}, d, { type: chosenOne.type }) : d));
+      if (chosenOne && chosenOne.type && !chosenOne.extra) damage = damage.map((d) => (PHYSICAL.includes(damageType(d.type)) ? Object.assign({}, d, { type: chosenOne.type }) : d));
       for (const x of [own && by.damage ? { damage: by.damage, type: by.type, persistent: by.persistent } : null, chosenOne]) {
         const f = x && x.damage && damage[0] ? filled(x.damage, vars) : '0';
         if (f !== '0') damage.push(Object.assign({ formula: f, type: x.type || damage[0].type, label: x.label || o.name }, x.persistent ? { persistent: true } : null));
@@ -2214,7 +2237,7 @@
     if (t.includes('finisher')) { if (!states.panache) reasons.push('Finisher: you need panache.'); else unlockedBy = unlockedBy || 'You have panache.'; }
     if (t.includes('stance') && states[stanceKey(o)]) reasons.push('You are in this stance already.');
     else if (t.includes('stance')) checks.push('Stance: one at a time, in an encounter.');
-    const sb = stanceBlock(o, ctx.character, states);
+    const sb = stanceBlock(o, ctx.character, states, ctx.effects || []);
     if (sb && sb.reason) reasons.push(sb.reason); else if (sb) checks.push(sb.check);
     if (o.trainedOnly && o.skill && ![o.skill].concat(o.choice || []).some((s) => C.isTrained(ctx.character, s))) reasons.push('Needs training in ' + (o.choice || [o.skill]).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(' or ') + '.');
 

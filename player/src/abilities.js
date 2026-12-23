@@ -63,12 +63,13 @@
     if (kind === 'damage' && th.drain) return true;
     if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap || o.regain || o.fast)) return true;
     // what an entry by hand gives (abilities.json): effects, Strike switches, attacks of its own, a check's damage
-    if (kind === 'bonus' && o.buff) return true;
+    if (kind === 'bonus' && (o.buff || o.penalties || (o.put || []).some((p) => p.penalty))) return true;
+    if (o.perRank && o.perRank[kind === 'healing' ? 'heal' : kind]) return true;
     if (kind === 'damage' && o.buff && o.buff.some((b) => (b.mods || []).some((m) => /damage\b/.test(m)))) return true;
     if (kind === 'damage' && (o.extras || (o.hurts && !o.attacks))) return true;
     if (kind === 'damage' && o.attacks) return !ch || !ch.maths || (ch.options || []).some((x) => x.strike && x.strike.from === o.name);
     if (kind === 'healing' && (o.variants || []).some((v) => v.heal)) return true;
-    if (kind === 'condition' && (o.put || o.strikeBy || o.gives)) return true;
+    if (kind === 'condition' && ((o.put || []).some((p) => !p.penalty) || o.strikeBy || o.gives)) return true;
     if (o.by) return true;                                   // another card does it
     if (kind === 'healing' && o.gives) return true;
     if (kind === 'damage' && (o.extra || o.on || (o.choose && o.choose.some((x) => x.damage)))) return true;
@@ -120,7 +121,7 @@
     const parts = C.splitText(sp.text), time = String(sp.time || ''), range = /^([123]) (?:to|or) ([123])$/.exec(time), base = { rank: sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null };
     return Object.assign({ id: 'rec:' + sp.name, name: sp.name, cost: Number(time[0]) || time || null, costs: range ? [Number(range[1]), Number(range[2])] : null, traits: (sp.traits || []).map(C.key),
       trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text, level: sp.rank, source: '', group: 'spell',
-      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } }, C.handFor(sp.name, libs));
+      spell: { rank: sp.rank, castRank: sp.rank, save: sp.save, damage: SP.damageAt(base, sp.rank), target: sp.target, area: sp.area, duration: sp.duration, time, base } }, C.handFor(sp.name, libs), (((libs || {}).abilities || {})[sp.name] || {}).cast ? { cast: libs.abilities[sp.name].cast.damage } : null);
   }
   /** Every class's abilities (feats, features, actions such as Spellstrike, and its own spells): [{ name, total, does, done, gaps: [{ name, level, type: feat|feature|action|spell,
    * gaps }] }]. total: all of them; does: those whose text does something; done: those with nothing left by hand. */

@@ -1322,7 +1322,7 @@
       signed(n) { return (n >= 0 ? '+' : '') + n; },
       cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; },
       conditionLabel(c) { return O.conditionLabel(c); },
-      conditionTip(key) { const c = O.CONDITION_LIST.find((x) => x.key === key); return O.TARGET_CONDITION_TIPS[key] || (c ? c.tip : ''); },
+      conditionTip(key) { if (/^fx:/.test(key)) return 'Yours: your rolls count it. For the target\'s own rolls, tell the GM.'; const c = O.CONDITION_LIST.find((x) => x.key === key); return O.TARGET_CONDITION_TIPS[key] || (c ? c.tip : ''); },
       traitTip(t) { return (this.character && this.character.traitInfo && this.character.traitInfo[t]) || ''; },
       /** Rules text in paragraphs, with "Critical Success", "Heightened (+1)" and the like picked out. */
       paragraphs(text) {
@@ -2281,7 +2281,7 @@
         this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
       },
       /** A card as it works when used: what comes at a later moment (a stance's, an aura's) waits for its own button. */
-      nowOf(o) { return o.later ? Object.assign({}, o, { ability: null, variants: null, cast: null, put: null, gives: null, temp: null, regain: null }) : o; },
+      nowOf(o) { return o.later ? Object.assign({}, o, { ability: null, variants: null, cast: null, sure: null, put: null, gives: null, temp: null, regain: null }) : o; },
       useNow(card, view, actions, opts, pre) {
         const timed = this.timeOf(card.o), who = this.healNow(card.o) ? this.patientRows(card.o).filter((p) => p.on).map((p) => ({ key: p.key, name: p.name })) : [];
         const o = this.nowOf(card.o), useId = o.item || o.strike ? Date.now() + Math.random() : null;
@@ -2969,13 +2969,13 @@
       /** A passive ability whose moment has come: what it does, in the rolls, for no action. */
       happen(o) {
         const picked = O.pickedCard(o, this.activityPick[o.id]), e = this.addLog({ title: o.name, sub: picked.variant ? picked.variant.label : undefined }), temp = O.tempOf(o, this.character), regain = O.regainOf(o, this.character, this.tracker);
-        const mends = O.abilityHeal(picked);
+        const mends = O.healSpell(picked, this.character, { castRank: this.castRank[o.id] }) || O.abilityHeal(picked);
         e.riders = (temp ? [{ rider: true, title: 'Temporary HP', text: temp + ', for you.', n: 0, temp }] : []).concat(regain ? [{ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false }] : [], o.gives ? this.giveRows(o) : []);
         if (mends) Object.assign(e, { canHealMe: mends.self, healMany: mends.many, healMine: mends.only, outcome: { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } } });
         const rank = this.castRank[o.id], save = O.saveResults(this.withDcNow(picked), rank);
         if (save) this.putSave(e, picked, rank, save);
         this.addPuts(e, o, null);
-        this.addBuffs(e, picked, null, null);
+        if (!o.later) this.addBuffs(e, picked, null, null);      // (a card with a later moment gave them when it was used)
         this.doForMe(e);
         this.flash(o.name + ' is in the rolls.');
       },
@@ -3033,7 +3033,7 @@
         const o = e.targetRoll && !e.condsOn && this.optionOf(e.spellId);
         return o && this.targets.some((t) => t.id === e.targetRoll.id && !t.dead) ? O.saveConditions(e.lines ? Object.assign({}, o, { results: e.lines }) : o, e.targetRoll.degree, e.castRank) : [];
       },
-      condsText(list) { return list.map((c) => this.conditionLabel({ key: c.add, value: c.value })).join(', '); },
+      condsText(list) { return list.map((c) => this.conditionLabel(c.penalty ? { mods: c.penalty, label: c.label } : { key: c.add, value: c.value })).join(', '); },
       putSaveConds(e) {
         const list = this.saveCondsOf(e);
         if (!list.length) return;
@@ -4084,7 +4084,7 @@
       /** A condition a roll put on a target (Trip, Demoralize), taken off by its chip's right-click or long press. */
       /** The conditions you put on a live creature that the GM hasn't got yet (not off-guard to you, nor ones another
        * brings). None for a dead one: the GM Aid refuses conditions on the dead. */
-      unsentConds(t) { return t.live && t.condSend && !t.dead ? (t.conditions || []).filter((c) => c.key !== 'off-guard' && !c.auto && !c.sent) : []; },
+      unsentConds(t) { return t.live && t.condSend && !t.dead ? (t.conditions || []).filter((c) => c.key !== 'off-guard' && !c.auto && !c.sent && !c.mods) : []; },
       /** Sends them to the GM Aid through Owlbear (the GM applies them, or is asked first). The GM's own then replace
        * yours on the target (OB.mergeLive). */
       sendTargetConds(t) {

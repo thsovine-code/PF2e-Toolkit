@@ -1527,6 +1527,7 @@
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
     <p class="why blocked" v-for="r in c.view.reasons" :key="r">{{ r }}</p>
+    <div class="actions" v-if="c.o.happens"><button class="btn small" @click="happen(c.o)" title="Its moment has come: what it does goes in the rolls, for no action">It happens</button></div>
     <div class="row-rems" v-if="prefs.reminders && cardReminders(c).length">
       <button type="button" v-for="r in cardReminders(c)" :key="r.kind + r.from" class="rem-chip" :class="[r.kind, { on: open['rem:' + c.o.id + ':' + r.from] }]" :aria-expanded="!!open['rem:' + c.o.id + ':' + r.from]" @click.stop="toggle('rem:' + c.o.id + ':' + r.from)" :title="r.text">{{ r.from }}</button>
       <p class="rem-text" v-for="r in cardReminders(c).filter((x) => open['rem:' + c.o.id + ':' + x.from])" :key="'t' + r.kind + r.from" :class="r.kind"><b>{{ r.from }}:</b> {{ r.text }}</p>
@@ -1778,10 +1779,10 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/gear.js?v=a20a303e"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
-<script src="src/character.js?v=72637f81"></script>
+<script src="src/character.js?v=efe923b4"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=a317f9a1"></script>
-<script src="src/abilities.js?v=db942a81"></script>
+<script src="src/options.js?v=6d9449e6"></script>
+<script src="src/abilities.js?v=11e6fb9f"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1790,6 +1791,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=9ab7c555"></script>
+<script src="src/app.js?v=a6c196b6"></script>
 </body>
 </html>

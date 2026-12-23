@@ -905,7 +905,7 @@
   function abilityEntry(name, L, source) {
     const own = L.raw.abilities && L.raw.abilities[name];
     if (own === false) return null;
-    if (own && (own.rider || own.save || own.sure || own.variants)) return own;      // whole by hand, with nothing of Foundry's under it
+    if (own && (own.rider || own.save || own.sure || own.variants || own.perRank)) return own;      // whole by hand, with nothing of Foundry's under it
     const list = L.raw.rolls && L.raw.rolls[name];
     if (!list) return null;
     const books = source ? [source] : [L.feats, L.actions, L.features].map((l) => findIn(l, name)).filter(Boolean).map((r) => r.source || '');
@@ -915,7 +915,7 @@
   /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap, put... }. */
   function handFor(name, raw) {
     const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
-    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'note', 'later', 'leaves', 'mentions', 'misses']) if (e[k]) out[k] = e[k];
+    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'perRank', 'penalties', 'note', 'later', 'leaves', 'mentions', 'misses']) if (e[k]) out[k] = e[k];
     return out;
   }
   /** What an entry by hand says of a spell: its damage and save where the spell list has none (cast), and its versions. The rank stays in the formulas (options.js spellEntries). */
@@ -959,7 +959,7 @@
         }
         out.push({ id: 'strike:' + id, name: a.name, cost: 1, traits, trigger: '', requirements: '', frequency: '', text: a.crit ? 'Critical hit: ' + a.crit : '', source: g.name, group: 'strike', skill: null, trainedOnly: false, level: g.level || 1,
           strike: Object.assign({ id, bonus, damage, attackType: ranged ? 'ranged' : 'melee', agile: traits.includes('agile'), hands: { hold: 0, strike: 0, twoHand: null }, weaponGroup: a.group || 'brawling', potency, grievous: false, unarmed: true, from: g.name },
-            stance ? { stance } : null, runes ? { runes } : null, ranged ? { range: a.range } : null, a.crit ? { onCrit: a.crit } : null) });
+            stance ? { stance } : null, g.spell && g.buff ? { needs: ('card-' + slug(g.name).replace(/[^a-z-]/g, '')).slice(0, 40) } : null, runes ? { runes } : null, ranged ? { range: a.range } : null, a.crit ? { onCrit: a.crit } : null) });
       }
     }
     return out;
@@ -984,10 +984,12 @@
     if (o.cost === null && !(L.raw.abilities || {})[o.name]) return null;      // a passive only by hand: Foundry's say nothing of when
     if (e.heal) { const heal = plainFormula(e.heal, vars); return heal ? { ability: Object.assign({ heal }, e.to ? { to: e.to } : null) } : null; }
     const plain = (list) => (list || []).map((d) => Object.assign({}, d, { formula: plainFormula(d.formula, vars) })).filter((d) => d.formula);
-    if (e.sure || e.variants) {
+    if (e.sure || e.variants || e.perRank) {
       // damage with no save (it just happens), or a choice of amounts: the first is the card's own until another is picked
-      const variants = (e.variants || []).filter((v) => !v.level || vars.level >= v.level).map((v) => Object.assign({}, v, v.damage ? { damage: plain(v.damage) } : null, v.heal ? { heal: plainFormula(v.heal, vars) } : null)), save = e.save || null;
-      return Object.assign({ ability: { damage: e.damage ? plain(e.damage) : (variants[0] && variants[0].damage) || [], save, against: (save && save.dc) || '' } }, variants.length ? { variants } : null);
+      // perRank: one that goes by the rank of the spell it is used with, highest first
+      const ranks = e.perRank ? Array.from({ length: Math.min(10, Math.ceil(vars.level / 2)) }, (x, i, all) => i).reverse().map((i) => JSON.parse(JSON.stringify(Object.assign({ label: 'With a spell of rank ' + (i + 1) }, e.perRank)).replace(/@rank/g, String(i + 1)))) : null;
+      const variants = (ranks || e.variants || []).filter((v) => !v.level || vars.level >= v.level).map((v) => Object.assign({}, v, v.damage ? { damage: plain(v.damage) } : null, v.heal ? { heal: plainFormula(v.heal, vars) } : null)), save = e.save || null;
+      return Object.assign({ ability: variants[0] && variants[0].heal && !e.damage ? { heal: variants[0].heal, damage: [], to: e.to || 'any' } : { damage: e.damage ? plain(e.damage) : (variants[0] && variants[0].damage) || [], save, against: (save && save.dc) || '' } }, variants.length ? { variants } : null);
     }
     const damage = e.damage.map((d) => Object.assign({}, d, { formula: plainFormula(d.formula, vars) }));
     return damage.every((d) => d.formula) ? { ability: { damage, save: { statistic: e.save.statistic, basic: !!e.save.basic }, against: e.save.dc || '' } } : null;
@@ -995,7 +997,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 31;
+  const BUILD = 32;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
