@@ -336,7 +336,10 @@ The Rolls column stays where it is beside it.
   what it would do as the next step. The panel's title says "after your plan".
 - Drag the steps to reorder them, or use ← and →. × takes a step off, and Clear empties the bar.
 - Using a step from the bar works as it does on the grid, against the turn as it really stands, and marks it Done.
-  Your next turn starting takes the done steps off and keeps the rest, so you can plan it while the others act.
+- **End turn clears the bar** and turns it into **Next turn**: every action is back (fewer while you are slowed or stunned), with no
+  attack penalty, so you can plan while the others act. The cards show that turn too, while your reactions, and a shield you raised,
+  stay as they are now. Steps you hadn't done go as well (Undo brings them back). What you plan is there when your turn starts. Settings, Automation turns this off:
+  then the steps stay until your next turn starts, which takes the done ones off and keeps the rest.
 - The summary line says how many actions are planned, plus free actions and attacks: "3 of 3 actions left planned ·
   1 free · 2 attacks planned, 2 this turn in all (next −10)".
 - Reactions are used straight away, since they happen on someone else's turn.
@@ -647,7 +650,7 @@ with the bar off, your reactions are back among the other cards.
 **Automation** (Settings, Automation). What the app does for you, each with a switch. Off, it tells you what to do instead.
 
 - On by default: counting items as you use them, letting ordinary ammunition never run out, drawing an item as you use it, spending spell slots and Focus Points,
-  putting a skill action's result on, dying and wounded following your Hit Points, and recovery checks when your turn starts.
+  putting a skill action's result on, dying and wounded following your Hit Points, End turn clearing This turn for the next one, and recovery checks when your turn starts.
 - Off by default: rolling healing straight away, giving the healing rolled to whoever it is for, and putting a listed effect
   on you when you use its card.
 

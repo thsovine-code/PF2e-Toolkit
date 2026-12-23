@@ -156,7 +156,7 @@
     turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
     cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
-    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true,
+    waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoActivityTime: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
     favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
   /* Where the side panels go (Settings → Layout). */
   const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
@@ -266,6 +266,7 @@
       { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
       { key: 'autoResults', label: 'Put a skill action\'s result on', hint: 'Prone from a Trip, frightened from Demoralize, on your target or on you, once the result is known. Off: a button.' },
       { key: 'autoLife', label: 'Dying and wounded follow my Hit Points', hint: 'Going down, being hit while down, and getting up again. The GM Aid keeps them itself while you are linked to it.' },
+      { key: 'autoNextPlan', label: 'End turn clears This turn', hint: 'And shows your next turn, with every action back, to plan while the others act. Off: the steps stay on the bar until your next turn starts.', needs: 'planTurn' },
       { key: 'autoRecovery', label: 'Recovery checks at the start of my turn', hint: 'Rolled for you while you are dying. Off: a button by your Hit Points.' }
     ] },
     { key: 'gear', icon: '⚖', label: 'Gear', options: [
@@ -456,11 +457,12 @@
       },
       tracker() { return this.character ? this.trackers[this.activeId] || null : null; },   // none while its character is unbuilt
       pool() { return O.actionPool(this.tracker ? this.tracker.conditions : []); },
-      actionsLeft() { return this.tracker ? Math.max(0, this.pool.total - this.tracker.turn.actionsUsed) : 0; },
+      actionsLeft() { return this.tracker ? Math.max(0, this.pool.total - this.planFrom.turn.actionsUsed) : 0; },
       pips() {
         const out = [];
         if (!this.tracker) return out;
-        for (let i = 0; i < Math.max(this.pool.total, this.tracker.turn.actionsUsed); i++) out.push({ used: i < this.tracker.turn.actionsUsed, extra: i >= this.pool.total - this.pool.extra && i < this.pool.total && this.pool.extra > 0, over: i >= this.pool.total });
+        const used = this.planFrom.turn.actionsUsed;
+        for (let i = 0; i < Math.max(this.pool.total, used); i++) out.push({ used: i < used, extra: i >= this.pool.total - this.pool.extra && i < this.pool.total && this.pool.extra > 0, over: i >= this.pool.total });
         for (let i = 0; i < this.pool.lost && out.length < 3 + this.pool.extra; i++) out.push({ lost: true });
         return out;
       },
@@ -508,10 +510,15 @@
       /** An encounter left without ending it: what ending it clears, or null when there is nothing to ask. */
       endAsk() { return this.tracker && this.tracker.endAsk ? O.encounterEnds(this.tracker, this.character) : null; },
       planPending() { return !!(this.planOn && this.tracker && this.plan.some((p) => !p.done)); },
+      /** Your turn has ended, so what is planned is the next one (Settings, Automation). */
+      nextUp() { return !!(this.planOn && this.prefs.autoNextPlan && this.tracker && this.tracker.turn.ended); },
+      /** The turn the plan starts from: the turn as it stands, or once it has ended the next one as it will start. Only
+       * for showing and planning: the tracker itself stays between turns until the next one really starts. */
+      planFrom() { return this.nextUp ? O.nextTurn(this.tracker, this.character, { gmCounts: this.gmCounts }) : this.tracker; },
       /** The plan played out: { steps, end } (O.planTurn). */
       planResult() {
         if (!this.character || !this.tracker || !this.planOn) return { steps: [], end: this.tracker };
-        return O.planTurn(this.tracker, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo });
+        return O.planTurn(this.planFrom, this.character, this.plan, { castRank: this.castRank, skillPick: this.skillPick, freeHands: this.prefs.freeHands, picks: this.activityPick, keepSlots: !this.prefs.autoSlots, keepItems: !this.prefs.autoItemCount, countAmmo: !this.prefs.waveAmmo });
       },
       unbuiltNames() { return Object.values(this.unbuilt).map((ch) => ch.name); },
       /** Saved characters an older version built, with no file kept to build them again from. */
@@ -736,7 +743,7 @@
         return c.o.name + ' ' + this.signed(b) + (n ? ' · needs ' + (n >= 21 ? 'a 20' : n + '+') : '');
       },
       /** Several attacks made: the Third action tab stands out. */
-      thirdHot() { return !!(this.tracker && this.tracker.turn.attacks >= 2); },
+      thirdHot() { return !!(this.tracker && this.planFrom.turn.attacks >= 2); },
       /** The Hands panel's list, less what was hidden from it (right-click), which still shows while it is in hand. */
       /* ---------- The Gear tab (gear.js) ---------- */
       /** { on, by, file, text } for the Gear tab; null for a character built before this with no file to build it again from. */
@@ -851,7 +858,7 @@
         return out;
       },
       /** The tracker the cards and the Hands panel show: after the plan, or as it stands. */
-      shown() { return this.planPending ? this.planResult.end : this.tracker; },
+      shown() { return this.planPending ? this.planResult.end : this.planFrom; },
       /** What is in hand; a tracker saved before hands were tracked starts with the default loadout. */
       held() { return this.shown ? this.shown.held || O.defaultLoadout(this.character) : []; },
       loadout() { return this.character ? O.loadout(this.character, this.held) : null; },
@@ -885,7 +892,7 @@
           .concat(this.staffNow && this.staffNow.pool ? [{ name: this.staffNow.list.find((x) => x.prepared).name, pools: [Object.assign({ use: this.staffNow.pool }, this.staffNow.pool)] }] : []);
       },
       ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
-      ctx() { return this.planPending ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo }) : this.ctxNow; },
+      ctx() { return this.planPending || this.nextUp ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
         const out = [];
@@ -899,7 +906,8 @@
       /** Every option as the screen shows it: with a plan, as the next step after it. */
       allCards() {
         if (!this.character || !this.ctx) return [];
-        return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctx) }));
+        // between turns a reaction is for now, and everything else for the next turn
+        return this.character.options.map((o) => ({ o, view: O.assess(o, this.nextUp && !this.planPending && o.cost === 'reaction' ? this.ctxNow : this.ctx) }));
       },
       /** The ones to show: a used-up item's card goes (its line in Gear stays, to add more). */
       cards() {
@@ -909,7 +917,7 @@
       },
       /** Every option as the turn really stands. */
       cardsNow() {
-        if (!this.planPending) return this.allCards;
+        if (!this.planPending && !this.nextUp) return this.allCards;
         return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctxNow) }));
       },
       counts() {
@@ -943,7 +951,7 @@
           const cost = typeof s.entry.actions === 'number' ? s.entry.actions : s.o.cost;
           if (typeof cost === 'number') n += cost; else if (cost === 'free' && !s.o.swap) free++;   // a Swap's second half is no free action of its own
         }
-        const end = this.planResult.end, attacks = end && this.tracker ? end.turn.attacks - this.tracker.turn.attacks : 0;
+        const end = this.planResult.end, attacks = end && this.tracker ? end.turn.attacks - this.planFrom.turn.attacks : 0;
         const done = this.plan.filter((p) => p.done).length;
         const bits = [n + ' of ' + left + ' action' + (left === 1 ? '' : 's') + ' left planned'];
         if (free) bits.push(free + ' free');
@@ -1199,8 +1207,8 @@
       storeSize() { return ST.sizeText(this.storeInfo.usage); },
       mapLine() {
         if (!this.tracker) return '';
-        const n = this.tracker.turn.attacks;
-        return n === 0 ? 'No attacks yet' : n + ' attack' + (n === 1 ? '' : 's') + ' made · next ' + O.mapPenalty(this.tracker.turn, false) + ' (agile ' + O.mapPenalty(this.tracker.turn, true) + ')';
+        const turn = this.planFrom.turn, n = turn.attacks;
+        return n === 0 ? 'No attacks yet' : n + ' attack' + (n === 1 ? '' : 's') + ' made · next ' + O.mapPenalty(turn, false) + ' (agile ' + O.mapPenalty(turn, true) + ')';
       }
     },
     watch: {
@@ -1874,7 +1882,7 @@
           if (pet) for (let i = p.length - 1; i >= 0; i--) if (mine(p[i])) { at = i; break; }
           return at < 0 || at === p.length - 1 ? p.concat(s) : p.slice(0, at + 1).concat(s, p.slice(at + 1));
         });
-        this.flash(name + ' added to This ' + (this.exploring ? 'exploration' : 'turn') + '.');
+        this.flash(name + ' added to ' + (this.exploring ? 'This exploration' : this.nextUp ? 'Next turn' : 'This turn') + '.');
       },
       /** The chip's Strike: the one weapon in hand straight away, else the list of them to pick from. */
       quickStrike() {
@@ -2616,6 +2624,7 @@
         if (!this.tracker.turn.ended) {
           const end = O.endTurn(this.tracker, { gmCounts: this.gmCounts });
           this.notes = end.notes;
+          if (this.planOn && this.prefs.autoNextPlan) end.tracker.plan = [];      // the bar is for the next turn now
           this.setTracker(end.tracker);
           entry = this.addLog({ title: 'Turn ended', sub: end.notes.join(' ') || 'Waiting for your next turn', divider: true });
         } else entry = this.addLog({ title: 'Passing the turn', divider: true });   // ended here already, but it's still yours in Owlbear

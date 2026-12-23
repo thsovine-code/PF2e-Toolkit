@@ -154,6 +154,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `planResult.end` while `planPending`, so the grid and Hands panel are "the next step". `cardsNow`, `heldNow`,
     `loadoutNow`, `strikeViewsNow` and `gearRowsNow` are the real state. Doing anything (`use`, `afterStrike`,
     `afterHit`, shield checks, defenses, real hand changes) must use the Now ones.
+  - After End turn (prefs.autoNextPlan, app `nextUp`): the plan is emptied and `planFrom` is the next turn as it will start (`O.nextTurn`), which the plan, the pips and `shown` start from. The tracker stays
+    between turns (`turn.ended`) till the turn really starts, so the Now ones, the reactions, AC and the sync are as they were. Tests in next-turn.test.js.
   - `act()` always does the real card. `changeHands(what, row, hands, { now, planKey })` plans unless `now` is set.
   - `O.movePlanned`; `O.contextOf` builds assess's ctx from a tracker. `newTurn` in app.js drops done steps.
 - Rebuilds:

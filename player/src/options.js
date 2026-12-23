@@ -2563,6 +2563,9 @@
     return { tracker: tr, notes };
   }
 
+  /** The next turn as it will start, to plan it while the others act: the tracker itself while the turn hasn't ended. */
+  function nextTurn(tracker, character, opts) { return tracker.turn && tracker.turn.ended ? newTurn(tracker, character, opts).tracker : tracker; }
+
   /** Timers on the targets' conditions count the player's turns too (a Feint's off-guard, a Grapple's grabbed). */
   function tickTargets(tr, at, notes) {
     if (!tr.targets) return;
@@ -3287,7 +3290,7 @@
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,
     isActivity, toldTime, minutesOf, isDowntime, activityChips, timeNote, planExplore, togetherBy, toggleOngoing, scoutBonus, initiativeBonuses, initiative,
     exploring, turnOf, setMode, startEncounter, encounterEnds, modeStep, exploreSection,
-    freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, endTurn, endEncounter, newDay, rank, costNumber,
+    freshTurn, freshTracker, statesFor, mapPenalty, rollFor, assess, use, resetUses, newTurn, nextTurn, endTurn, endEncounter, newDay, rank, costNumber,
     itemsOf, OBJECT_ID, setGearCount, drawFirst, shotsOf, spendShots, loadedFor, thirdAction, loadout, defaultLoadout, draw, stow, drop, regrip, swapHands, strikeDamage, KINDS, kindOf, toggleDim, parseHp, applyHp, afterHp, recover, heroicRecovery, heroPoints, SORTS, modifierOf, levelOf, sortCards, hiddenLast, spellRankOf, reactionStrikes, offTurnStrikes,
     spellUse, spellLeft, adjustSpell, resizePool, refocus,
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,

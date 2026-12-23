@@ -387,14 +387,14 @@
       <template v-if="!exploring">
       <div class="round" :title="roomRound !== null ? 'The GM Aid\'s round' : 'Your turns this encounter'">Round {{ roomRound !== null ? roomRound : tracker.round || 1 }}</div>
       <div class="round" v-if="tracker.init && tracker.init.total !== undefined" title="Your initiative: tell the GM">Initiative {{ tracker.init.total }}</div>
-      <div class="pips" title="Actions this turn. Click a spent one to give it back.">
+      <div class="pips" :title="nextUp ? 'Actions for your next turn' : 'Actions this turn. Click a spent one to give it back.'">
         <span v-for="(p, i) in pips" :key="i" class="pip" :class="{ used: p.used, lost: p.lost, extra: p.extra, over: p.over }" @click="p.used && giveBackAction()">{{ p.lost ? '×' : '◆' }}</span>
         <span class="pip reaction" :class="{ used: tracker.turn.reactionUsed, lost: !pool.reactions }" title="Reaction. Click to mark it used or give it back." @click="toggleReaction">&#x27f2;</span>
       </div>
-      <div class="map" :class="{ hot: tracker.turn.attacks > 0 }">
+      <div class="map" :class="{ hot: planFrom.turn.attacks > 0 }">
         <span>{{ mapLine }}</span>
-        <button class="mini" v-if="tracker.turn.attacks > 0" @click="adjustAttacks(-1)" title="One attack fewer (taken back, or not made)">&minus;</button>
-        <button class="mini" @click="adjustAttacks(1)" title="One attack more (made outside the app)">+</button>
+        <button class="mini" v-if="planFrom.turn.attacks > 0" @click="adjustAttacks(-1)" title="One attack fewer (taken back, or not made)">&minus;</button>
+        <button class="mini" v-if="!nextUp" @click="adjustAttacks(1)" title="One attack more (made outside the app)">+</button>
       </div>
       <div class="map thralls" v-if="hasThralls" :class="{ hot: thrallCount > 0 }" title="Your thralls. Cards that make or destroy them change it; the buttons put it right by hand (one destroyed by an enemy, or gone after its minute).">
         <span>{{ thrallCount }} {{ thrallCount === 1 ? 'thrall' : 'thralls' }}</span>
@@ -975,14 +975,14 @@
             <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
             <section class="planbar" v-if="stepsOn" :class="{ quick: planOn && prefs.quickMoves && quickMoves, favs: favStripOn || actStripOn }">
               <div class="plan-head">
-                <h4>{{ exploring ? 'This exploration' : 'This turn' }}</h4>
+                <h4>{{ exploring ? 'This exploration' : nextUp ? 'Next turn' : 'This turn' }}</h4>
                 <span class="plan-sum" :class="{ over: planSummary.over }">{{ planSummary.text }}</span>
                 <button class="btn small ghost" v-if="plan.some(p => p.done)" @click="clearPlan(true)" title="Take the steps already done off the bar">Clear done</button>
                 <button class="btn small ghost" v-if="plan.length" @click="clearPlan(false)">Clear</button>
               </div>
               <pet-lanes v-if="planOn && petLanes.length"></pet-lanes>
               <p class="quiet plan-empty" v-if="exploring && !plan.length">Activities you pick below go here first, with the time they will take. Do each one from here when you are ready.</p>
-              <p class="quiet plan-empty" v-else-if="!plan.length">Plan your turn here. The action buttons on the cards below, and the Hands panel's buttons, add a step to this bar instead of doing it. While a plan is up, the cards below show what you could do next, after it. Drag the steps into order, then do each one from here. Reactions are still used straight away.</p>
+              <p class="quiet plan-empty" v-else-if="!plan.length">{{ nextUp ? 'Plan your next turn here while the others act.' : 'Plan your turn here.' }} The action buttons on the cards below, and the Hands panel's buttons, add a step to this bar instead of doing it. While a plan is up, the cards below show what you could do next, after it. Drag the steps into order, then do each one from here. Reactions are still used straight away.</p>
               <div class="plan-row" v-else @dragover.prevent>
                 <div v-for="(s, i) in planned" :key="s.entry.key" class="plan-step" :class="{ done: s.entry.done, dragging: dragKey === s.entry.key, target: dropAt === i }"
                   :draggable="!s.entry.done" @dragstart="dragStart(s.entry, $event)" @dragend="dragKey = null; dropAt = null" @dragover.prevent="dropAt = i" @drop.prevent="dropOn(i)">
@@ -1772,7 +1772,7 @@
 <script src="src/staves.js?v=eaf2a497"></script>
 <script src="src/character.js?v=f7596ccc"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=c3c34dc3"></script>
+<script src="src/options.js?v=e4a307d1"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1782,6 +1782,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=53ef9290"></script>
+<script src="src/app.js?v=f4c515e9"></script>
 </body>
 </html>
