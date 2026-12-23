@@ -9,7 +9,7 @@
  *     { key: 'dying', value: n } and, once the creature is dead, { key: 'dead', value: null }: a dead one is listed but
  *     can't be picked); saves and Perception only when the GM shares them; damage
  *     'ask' or 'auto' when the GM takes damage from Bone Ledgers.
- *   - com.pf2e-gm-aid/turn (PCs only, bridge 18): { v, round }: the live encounter's round, so the Bone Ledger counts
+ *   - com.pf2e-gm-aid/turn (PCs only, bridge 18): { v, round, next }: the live encounter's round, so the Bone Ledger counts
  *     rounds as the GM Aid does. Gone outside a live encounter. Just { v, hidden: true } for a creature the GM hides,
  *     and { v, off: true } for one not in a live encounter (the fight is over, or not begun).
  *   - com.pf2e-gm-aid/pc (PCs only, bridge 19): their conditions, effects and raised shield, and whether healing and
@@ -23,7 +23,7 @@
   const LINK = 'com.pf2e-gm-aid/link';
   const TARGET = 'com.pf2e-gm-aid/target';
   const INIT = 'rodeo.owlbear.initiative-tracker/metadata';   // Owlbear's Initiative Tracker: { count, active }
-  const TURN = 'com.pf2e-gm-aid/turn';                          // the GM Aid's, on PC tokens: { v, round }
+  const TURN = 'com.pf2e-gm-aid/turn';                          // the GM Aid's, on PC tokens: { v, round, next }
   const KEY_RE = /^(c|pc):[\w-]{1,64}$/;
   const COND_KEY_RE = /^[a-z][a-z-]{0,39}$/;
   const STANCE_ORDER = { enemy: 0, neutral: 1, ally: 2 };
@@ -219,8 +219,9 @@
   }
 
   /**
-   * The turn order as Owlbear's Initiative Tracker shows it to players: visible tokens in it, highest count first (the
-   * tracker sorts by the number alone; equal ones by name here). [{ id, name, count, active }].
+   * The turn order: the visible tokens in Owlbear's Initiative Tracker, highest count first. The tracker sorts by the number
+   * alone, so equal ones go as the GM Aid runs them: enemies, then PCs, then everyone else (allies, neutrals and the GM's
+   * unlinked tokens), each by name with "Goblin 2" before "Goblin 10". [{ id, name, count, active, enemy }].
    */
   function turnOrder(tokens) {
     const list = [];
@@ -231,9 +232,11 @@
       // enemy: a creature of the GM Aid's encounter that it marks as an enemy (unlinked tokens are nobody's guess)
       const key = linkOf(t) || '', tg = metaOf(t)[TARGET];
       const enemy = key.startsWith('c:') && !!tg && typeof tg === 'object' && tg.off !== true && (tg.stance || 'enemy') === 'enemy';
-      list.push({ id: t.id, name: String(t.name || ''), count: Number.isFinite(n) ? n : -Infinity, active: i.active, enemy });
+      list.push({ id: t.id, name: String(t.name || ''), count: Number.isFinite(n) ? n : -Infinity, active: i.active, enemy, side: enemy ? 0 : key.startsWith('pc:') ? 1 : 2 });
     }
-    return list.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    // (Two with no number are both -Infinity, and those can't be taken from each other.)
+    list.sort((a, b) => (a.count === b.count ? 0 : b.count - a.count) || a.side - b.side || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    return list.map(({ side, ...e }) => e);
   }
 
   /**
@@ -241,6 +244,8 @@
    * token is the active one), 'next' (it comes straight after the active one, round the end of the order too), 'other'
    * (someone else's turn), or null (no turn running, or the token isn't in the order). current: the active entry.
    * enemy: the active one is a GM Aid creature marked as an enemy.
+   * The GM Aid says on a PC's token whether its turn comes next (bridge 22): that is taken over the order worked out here,
+   * which can't know who goes first of two PCs on the same number, or that the dead are skipped.
    */
   function turnInfo(tokens, myId) {
     const order = turnOrder(tokens);
@@ -248,7 +253,8 @@
     const mine = myId ? order.findIndex((e) => e.id === myId) : -1;
     if (at < 0 || mine < 0) return { state: null, current: at < 0 ? null : order[at], next: null, order, enemy: false };
     const next = order[(at + 1) % order.length];
-    const state = at === mine ? 'mine' : next.id === myId ? 'next' : 'other';
+    const told = metaOf(tokens.find((t) => t.id === myId))[TURN], known = !!told && typeof told === 'object' && typeof told.next === 'boolean';
+    const state = at === mine ? 'mine' : (known ? told.next : next.id === myId) ? 'next' : 'other';
     return { state, current: order[at], next, order, enemy: !!order[at].enemy };
   }
 

@@ -627,7 +627,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - app.js: room changes go through `writeTracker` (saved, not on the undo list). `linkSynced` holds the HP each
     token and the page last agreed on; the `hpSignature` watcher sends local changes, `syncFromRoom` takes the
     token's when it changed there. Live targets have no HP controls (the GM's HP).
-  - Turn order: `OB.turnInfo(tokens, myTokenId)` from Owlbear's Initiative Tracker metadata
+  - Turn order: ties go enemies, PCs, others, as in the GM Aid; `next` on your token's `com.pf2e-gm-aid/turn` (bridge
+    22) wins over the order worked out here. `OB.turnInfo(tokens, myTokenId)` from Owlbear's Initiative Tracker metadata
     (`rodeo.owlbear.initiative-tracker/metadata`, which `roomTokens` also sends for unlinked tokens). app.js `turn`,
     `reactionTime` (reactions section first, `react-now`), `.turn-frame` (prefs.turnBorder), the tab title.
 - Favorites strip (prefs.favStrip, needs planTurn: `favStripOn`): `O.favoriteChips(cards, ids)` (pinned order, no

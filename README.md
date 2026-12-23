@@ -1018,6 +1018,8 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   a heads-up: **You're up next** (and who is going), **Your turn** (with **Start my turn** if your turn here is still
   ended), or whose turn it is and whether your reaction is ready. The tab's title says "Up next" or "Your turn" too.
   While it isn't your turn, Reactions & free actions move to the top of the cards and are picked out.
+  On tied initiative, enemies go before PCs, and PCs before allies and neutrals. With the GM Aid's bridge version 22
+  it tells you itself when you're next, so two PCs on the same number and skipped dead creatures come out right too.
 - **Turn border** (Settings, on by default): a yellow border round the whole page when you're up next, white on your
   turn, and none otherwise. Turn it off to keep just the heads-up. **Enemy turn border** (Settings, on by default): a
   thin red border while an enemy creature of the GM Aid's live encounter takes its turn.

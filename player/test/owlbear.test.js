@@ -86,7 +86,7 @@ test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the 
     inInit('x1', 'Nobody', 'abc', false),
     token('n1', 'Not in it', { [L]: { key: 'c:z' } })
   ];
-  assert.deepStrictEqual(OB.turnOrder(tokens).map((e) => e.name), ['Ogre', 'Bufor Rutius', 'Wolf', 'Valeros', 'Nobody'], 'highest first, ties by name, hidden left out');
+  assert.deepStrictEqual(OB.turnOrder(tokens).map((e) => e.name), ['Ogre', 'Bufor Rutius', 'Wolf', 'Valeros', 'Nobody'], 'highest first, on a tie the PC before the unlinked token, hidden left out');
   const at = (activeId) => tokens.map((t) => (OB.initOf(t) ? token(t.id, t.name, Object.assign({}, t.metadata, { [I]: { count: t.metadata[I].count, active: t.id === activeId } }), { visible: t.visible }) : t));
   assert.strictEqual(OB.turnInfo(at('o1'), 'p1').state, 'next', 'right after the Ogre');
   assert.strictEqual(OB.turnInfo(at('p1'), 'p1').state, 'mine');
@@ -105,6 +105,32 @@ test('owlbear: the turn order from Owlbear\'s Initiative Tracker, and where the 
   const sent = OB.roomTokens(tokens.concat(token('plain', 'Tree', { other: 1 })));
   assert.deepStrictEqual(sent.map((t) => t.id), ['p1', 'o1', 'v1', 'w1', 'x1', 'n1']);
   assert.deepStrictEqual(sent.find((t) => t.id === 'w1').metadata, { [I]: { count: '14', active: false } });
+});
+
+test('owlbear: tied initiative goes as the GM Aid runs it: enemies, PCs, then allies, neutrals and unlinked tokens', () => {
+  const I = OB.INIT;
+  const at = (id, name, key, stance, active) => token(id, name, Object.assign({ [I]: { count: '15', active: !!active } }, key ? { [L]: { key } } : {}, stance ? { [T]: { v: 1, stance } } : {}));
+  const room = (activeId) => [
+    at('al', 'Abe the ally', 'c:al', 'ally'), at('un', 'A lamp', null, null), at('ne', 'Aldo', 'c:ne', 'neutral'),
+    at('p2', 'Zora', 'pc:z'), at('p1', 'Mira', 'pc:b'),
+    at('g10', 'Goblin 10', 'c:g10', 'enemy'), at('g2', 'Goblin 2', 'c:g2', 'enemy')
+  ].map((t) => (t.id === activeId ? token(t.id, t.name, Object.assign({}, t.metadata, { [I]: { count: '15', active: true } })) : t));
+  assert.deepStrictEqual(OB.turnOrder(room()).map((e) => e.name), ['Goblin 2', 'Goblin 10', 'Mira', 'Zora', 'A lamp', 'Abe the ally', 'Aldo']);
+  assert.strictEqual(OB.turnInfo(room('g10'), 'p1').state, 'next', 'after the last enemy on the same number');
+  assert.strictEqual(OB.turnInfo(room('g2'), 'p1').state, 'other', 'not after the first of them');
+  assert.strictEqual(OB.turnInfo(room('al'), 'p1').state, 'other', 'an ally on the same number comes later');
+  assert.strictEqual(OB.turnInfo(room('ne'), 'p1').state, 'other');
+  // The GM Aid's own word on who is next (bridge 22) wins over the order worked out here; anything but true or false is no word.
+  const told = (next, activeId) => room(activeId).map((t) => (t.id === 'p2' ? token('p2', 'Zora', Object.assign({}, t.metadata, { [OB.TURN]: { v: 1, round: 2, next } })) : t));
+  assert.strictEqual(OB.turnInfo(told(true, 'g10'), 'p2').state, 'next', 'Zora goes before Mira in the GM Aid');
+  assert.strictEqual(OB.turnInfo(told(false, 'p1'), 'p2').state, 'other');
+  assert.strictEqual(OB.turnInfo(told(true, 'p2'), 'p2').state, 'mine');
+  assert.strictEqual(OB.turnInfo(told('yes', 'p1'), 'p2').state, 'next', 'worked out here');
+  assert.strictEqual(OB.turnInfo(OB.roomTokens(told(true, 'g10')), 'p2').state, 'next', 'the companion passes it on');
+  // A higher number still goes first, whoever it is, and tokens with no number stay last, enemies first among them.
+  const none = (id, name, key, stance) => { const t = at(id, name, key, stance); return token(id, name, Object.assign({}, t.metadata, { [I]: { count: '', active: false } })); };
+  const pcAhead = token('p1', 'Mira', { [L]: { key: 'pc:b' }, [I]: { count: '16', active: false } });
+  assert.deepStrictEqual(OB.turnOrder([none('n1', 'Ann', 'pc:n'), none('n2', 'Zed', 'c:n', 'enemy'), at('g2', 'Goblin 2', 'c:g2', 'enemy'), pcAhead]).map((e) => e.name), ['Mira', 'Goblin 2', 'Zed', 'Ann']);
 });
 
 test('owlbear: the companion manifest\'s paths are whole paths from the site root, to files that exist', () => {
