@@ -650,7 +650,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   manifest description of more than 128 characters (a test checks both). It keeps nothing of its own on the tokens (it changes Stat Bubbles'
   and Initiative Tracker's metadata, and names) and never contacts the relay.
   - `strip-core.js` (`OverheadStrip`, on `BLOwlbear`): `view(items, gm, { bars, who })` (the tiles; what a player may not see never leaves it), `mayEdit(item, who)`, the changes `changeHp`, `changeName`, `changeInit`, `dropInit`
-    (each gives { update(s) } or { error }), `layout` (the panel's size: it takes the map's clicks, so no bigger than its tiles) and `start` (the background page: `act` does what the panel asks, reading the token afresh
+    (each gives { update(s) } or { error }), `layout` (the panel's size: it takes the map's clicks and has no ground of its own to show it, so no bigger than its tiles) and `start` (the background page: `act` does what the panel asks, reading the token afresh
     and checking `mayEdit` again; `table` is the GM's setting, in the room's metadata under `ROOM`).
   - **Only a GM's strip writes to tokens** (`change`). A player's `act` is an `ask`: a broadcast `ASK` { v, id, act, token, value }, kept in `waiting` (the `?` on the tile) till the GM's `ANSWER` ({ got }, then { ok, text }; { hello } from a GM's
     strip just started makes players ask again). The GM's `heardAsk` checks it (`mayEdit` for the asker) into `asks`; `decide` applies or refuses. Who sent either is `party.getPlayers` by the broadcast's connectionId, never the message.
@@ -659,6 +659,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     and a maximum always: `lookBack` notices within WATCH_MS and says so.
   - `strip.js` wires its four pages (background, the panel over the map, the requests, the settings window) over a BroadcastChannel of the tab's own (its name is in sessionStorage: two tabs of one room would each do what was typed in either); it uses the companion's `obr-client.js`, which has `popover`, `viewport`, `action` and `room` for it. Owlbear
     can't move a panel, so any change of size or place opens it again with the same id. No `color-scheme` in strip.css, or the panel may not be see-through.
+    `prefs.health` ('fill' | 'bar') is how health shows, never both. The folded strip's side symbols (strip.html `side-...`) are copies of the GM Aid's `icon-side-...`: change both.
   - `strip/dev-room.html` is its stand-in room (?role=PLAYER; two tabs of it are one room; "GM Aid runs the turns" plays the putting back). Later steps, only when the user asks: health bars on the tokens and adding to the
     order (in place of Stat Bubbles and Initiative Tracker), taking in the companion.
 - The GM Aid's front door (`gm-bridge/`, tests in gm-bridge/test/door.test.js; GM Aid bridge 30): the extension the room has in place of the GM Aid's own on localhost, which made every player's browser ask about their local network. Hosted with the rest, so

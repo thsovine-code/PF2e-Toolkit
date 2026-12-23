@@ -61,10 +61,19 @@ test('strip: with no GM Aid it still has the order; before the first turn nobody
 });
 
 test('strip: settings are put right, whatever was saved', () => {
-  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, folded: false, asPlayer: false });
-  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, folded: false, asPlayer: true });
+  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', folded: false, asPlayer: false });
+  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', folded: false, asPlayer: true });
+  assert.strictEqual(ST.prefsOf({ health: 'bar' }).health, 'bar');
   // The first version saved where it began (56) along with anything else that was set: that is no choice.
   assert.deepStrictEqual([ST.prefsOf({ size: 80, top: 56 }).top, ST.prefsOf({ top: 100 }).top, ST.prefsOf({ v: 2, top: 56 }).top], [0, 100, 56]);
+});
+
+test('strip: every side the GM Aid tells has its symbol and colour, for the folded strip', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), html = read('strip.html'), css = read('strip.css'), js = read('strip.js');
+  const named = Object.keys(new Function('return ' + /const SIDES = (\{[^}]*\})/.exec(js)[1])());
+  const sides = ['enemy', 'ally', 'neutral'].map((stance) => token('a', 'A', { [L]: { key: 'c:a' }, [T]: foe({ stance }), [I]: init(1) })).concat(token('a', 'A', { [L]: { key: 'pc:a' }, [I]: init(1) })).map((i) => ST.view([i], true).tiles[0].side);
+  assert.deepStrictEqual(sides.slice().sort(), named.sort());
+  for (const s of sides) assert.ok(html.includes('<symbol id="side-' + s + '"') && css.includes('.s-' + s + ' {'), s);
 });
 
 test('strip: the panel is as wide as its portraits, which shrink before the row scrolls', () => {
@@ -74,6 +83,9 @@ test('strip: the panel is as wide as its portraits, which shrink before the row 
   assert.ok(few.width < 500 && few.height < 150, JSON.stringify(few));
   assert.ok(lots.tile < 64 && lots.tile > 34 && lots.width <= 1280);
   assert.deepStrictEqual([crowd.tile, crowd.width], [34, 1280], 'small as they go, and the row scrolls');
+  // With no round to say there is no empty patch that takes the map's clicks; one portrait still has room for its name.
+  assert.strictEqual(few.width - ST.layout(Object.assign(many(4), { round: null }), p, 1600).width, 52);
+  assert.strictEqual(ST.layout(Object.assign(many(1), { round: null }), p, 1600).width, 200);
   const folded = ST.layout(many(18), ST.prefsOf({ folded: true }), 1600);
   assert.ok(folded.width <= 240 && folded.height <= 32);
   assert.ok(ST.layout(many(4), p, 0).width > 0, 'a width Owlbear never told');

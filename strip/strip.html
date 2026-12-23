@@ -5,14 +5,21 @@
   <!-- The portraits are the tokens' own pictures, wherever the GM keeps them: any secure address. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self'">
   <title>Overhead strip</title>
-  <link rel="stylesheet" href="strip.css?v=21675ecf">
+  <link rel="stylesheet" href="strip.css?v=ed63db82">
 </head>
 <!-- The strip itself, over the top of the map. -->
 <body data-mode="panel">
+  <!-- Whose turn it is, on the folded strip: the GM Aid's own symbols (its index.html, icon-side-...). Change both. -->
+  <svg hidden aria-hidden="true" focusable="false">
+    <symbol id="side-enemy" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M3 3l9 9M13 3l-9 9"/><path d="M9.6 12.6l3-3M3.4 9.6l3 3M12 12l2 2M4 12l-2 2"/></g></symbol>
+    <symbol id="side-ally" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.3l5.6 2.1v4.1c0 3.5-2.4 6-5.6 7.2-3.2-1.2-5.6-3.7-5.6-7.2V3.4z"/></symbol>
+    <symbol id="side-neutral" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="5.6"/><path d="M5.2 8h5.6"/></g></symbol>
+    <symbol id="side-pc" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1l2.1 4.4 4.8.6-3.5 3.3.9 4.8L8 11.8l-4.3 2.3.9-4.8L1.1 6l4.8-.6z"/></symbol>
+  </svg>
   <div id="open" class="strip" hidden>
     <div id="round" class="round"></div>
     <ol id="row" class="row" aria-label="Turn order"></ol>
-    <div class="ends"><button id="fold" type="button" class="fold" title="Fold the strip away" aria-label="Fold the strip away">&#9652;</button></div>
+    <button id="fold" type="button" class="fold" title="Fold the strip away" aria-label="Fold the strip away">&#9652;</button>
     <!-- The name and Hit Points under a portrait, each a button where they may be changed; and what is typed for them. -->
     <div id="name" class="name"></div>
     <form id="edit" class="name edit" hidden><label id="edit-what" for="typed"></label><input id="typed" type="text" autocomplete="off" spellcheck="false" maxlength="60"></form>
@@ -22,7 +29,7 @@
     </div>
     <div id="said" class="name said" role="status"></div>
   </div>
-  <button id="folded" type="button" class="folded" title="Show the strip" hidden></button>
-  <script type="module" src="strip.js?v=4067e58c"></script>
+  <button id="folded" type="button" class="folded" title="Show the strip" hidden><span id="folded-round"></span><svg id="folded-side" class="side" role="img"><use></use></svg><span id="folded-name"></span><span aria-hidden="true">&#9662;</span></button>
+  <script type="module" src="strip.js?v=91167b11"></script>
 </body>
 </html>

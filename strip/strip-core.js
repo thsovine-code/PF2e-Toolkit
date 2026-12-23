@@ -33,14 +33,15 @@
 
   /* ----- what each person set for their own screen ----- */
   const SIZE = { min: 40, max: 110, usual: 64 }, TOP = { min: 0, max: 400, usual: 0 }, OLD_TOP = 56, PREFS_V = 2;
-  /** The settings, whatever was saved: { v, on, size (a portrait's width), top (from the top of the map), folded, asPlayer }.
+  /** The settings, whatever was saved: { v, on, size (a portrait's width), top (from the top of the map), health ('fill': wounds rise over the
+   * portrait, 'bar': a bar along its foot), folded, asPlayer }.
    * The first version began 56 px down and saved that with any other setting, so there it counts as never set. */
   function prefsOf(raw) {
     const p = isObj(raw) ? raw : {}, top = p.v === undefined && p.top === OLD_TOP ? undefined : p.top;
-    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), folded: p.folded === true, asPlayer: p.asPlayer === true };
+    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', folded: p.folded === true, asPlayer: p.asPlayer === true };
   }
-  /** What the GM set for the whole table, from the room's metadata: { bars: players get a health bar, without numbers, for the
-   * tokens whose Hit Points the GM hides }. */
+  /** What the GM set for the whole table, from the room's metadata: { bars: players see how hurt a token is whose Hit Points
+   * the GM hides, without the numbers }. */
   function roomOf(metadata) {
     const r = isObj(metadata) && isObj(metadata[ROOM]) ? metadata[ROOM] : {};
     return { bars: r.bars === true };
@@ -216,17 +217,18 @@
 
   /* ----- how big the panel is -----
    * The panel takes the clicks meant for the map under it, so it is no bigger than what it shows. */
-  const GAP = 6, PAD = 8, SIDE = 52, NAME_H = 34, TALL = 1.56, WIDE = 1.2, LEAST = 34, SHARE = 0.8;
+  const GAP = 6, PAD = 8, ROUND = 52, FOLD = 32, NAME_H = 34, TALL = 1.56, WIDE = 1.2, LEAST = 34, SHARE = 0.8;
+  const NAME_W = 200;                            // room for a name and what is typed, under a portrait or two
   const FOLDED = { width: 240, height: 32 };
   /** { tile (a portrait's width), width, height } for a view, on a map `across` pixels wide. Portraits shrink to fit before the
    * row has to scroll. */
   function layout(v, prefs, across) {
     const room = Math.max(260, Math.floor((across > 0 ? across : 1280) * SHARE));
     if (prefs.folded) return { tile: prefs.size, width: Math.min(FOLDED.width, room), height: FOLDED.height };
-    const n = v.tiles.length + (v.defeated.length ? 1 : 0), slack = PAD * 2 + SIDE * 2 + (n - 1) * GAP;
+    const n = v.tiles.length + (v.defeated.length ? 1 : 0), slack = PAD * 2 + (v.round ? ROUND : 0) + FOLD + (n - 1) * GAP;
     const wide = v.tiles.some((t) => t.active) ? WIDE - 1 : 0;
     const tile = Math.max(LEAST, Math.min(prefs.size, Math.floor((room - slack) / (n + wide))));
-    return { tile, width: Math.min(room, Math.ceil(tile * (n + wide) + slack)), height: Math.ceil(tile * TALL) + NAME_H + PAD };
+    return { tile, width: Math.min(room, Math.max(NAME_W, Math.ceil(tile * (n + wide) + slack))), height: Math.ceil(tile * TALL) + NAME_H + PAD };
   }
 
   /** The panel of what players ask for: a row each, and past ASK_ROWS it scrolls. */

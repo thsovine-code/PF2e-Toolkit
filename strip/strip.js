@@ -67,6 +67,7 @@ if (mode === 'panel') {
   const asks = () => shown.role !== 'GM';        // a player's change is asked of the GM first
   const point = (id) => { if (over !== id) { over = id; label(); } };
   const make = (tag, cls, text) => { const e = document.createElement(tag); e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+  const SIDES = { pc: 'Hero', enemy: 'Enemy', ally: 'Ally', neutral: 'Neutral' };       // those with a symbol in strip.html, in the GM Aid's words
   const hpText = (t) => (t.hp ? t.hp.now + '/' + t.hp.max + (t.hp.temp ? ' +' + t.hp.temp : '') : '');
 
   /* One portrait. Kept from one drawing to the next, so its picture doesn't blink and it can grow into its turn. */
@@ -93,11 +94,12 @@ if (mode === 'panel') {
       if (url) { const img = make('img', ''); img.alt = ''; img.draggable = false; img.onerror = () => img.remove(); img.src = url; li.querySelector('.letter').after(img); }
     }
     const asked = shown.waiting[t.id];
-    li.className = ['tile', 's-' + t.side, asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', t.hurt !== null && 'has-bar'].filter(Boolean).join(' ');
+    const barred = shown.prefs.health === 'bar' && t.hurt !== null;       // else its wounds rise over the portrait: one or the other
+    li.className = ['tile', 's-' + t.side, asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', barred && 'has-bar'].filter(Boolean).join(' ');
     li.querySelector('.letter').textContent = t.name.slice(0, 1).toUpperCase();
-    li.querySelector('.hurt').style.height = (t.hurt || 0) + '%';
+    li.querySelector('.hurt').style.height = (barred ? 0 : t.hurt || 0) + '%';
     const bar = li.querySelector('.bar');
-    bar.hidden = t.hurt === null;
+    bar.hidden = !barred;
     bar.className = 'bar' + (t.hurt > 75 ? ' low' : t.hurt > 50 ? ' half' : '');
     bar.firstChild.style.width = (100 - (t.hurt || 0)) + '%';
     li.querySelector('.init').textContent = t.init === null ? '' : t.init;
@@ -241,7 +243,15 @@ if (mode === 'panel') {
     const v = s.view, folded = s.prefs.folded, active = v.tiles.find((t) => t.active);
     $('open').hidden = folded;
     $('folded').hidden = !folded;
-    $('folded').textContent = [v.round && 'Round ' + v.round, active ? active.name : 'Turn order'].filter(Boolean).join(' \u00b7 ') + ' \u25be';
+    $('folded-round').textContent = v.round ? 'Round ' + v.round + ' \u00b7' : '';
+    $('folded-round').hidden = !v.round;
+    $('folded-name').textContent = active ? active.name : 'Turn order';
+    // Whose turn it is at a glance. Nothing says so for a token the GM Aid doesn't know: no symbol then.
+    const side = active && SIDES[active.side], mark = $('folded-side');
+    mark.toggleAttribute('hidden', !side);
+    mark.setAttribute('class', 'side s-' + (side ? active.side : 'other'));
+    mark.setAttribute('aria-label', side || '');
+    mark.firstElementChild.setAttribute('href', side ? '#side-' + active.side : '');
     document.documentElement.style.setProperty('--tile', s.look.tile + 'px');
     $('round').textContent = '';
     if (v.round) $('round').append('Round', make('b', '', v.round));
@@ -311,6 +321,7 @@ if (mode === 'window') {
     const p = s.prefs, n = s.view.tiles.length + s.view.defeated.length;
     $('on').checked = p.on;
     for (const k of ['size', 'top']) { if (document.activeElement !== $(k)) $(k).value = p[k]; $(k + '-says').textContent = p[k] + ' px'; }
+    $('health-' + p.health).checked = true;
     $('as-player-row').hidden = s.role !== 'GM';
     $('as-player').checked = p.asPlayer;
     $('table').hidden = s.role !== 'GM';
@@ -324,6 +335,7 @@ if (mode === 'window') {
   });
   $('bars').onchange = (ev) => post({ type: 'table', bars: ev.target.checked });
   $('on').onchange = (ev) => change({ on: ev.target.checked });
+  for (const k of ['fill', 'bar']) $('health-' + k).onchange = () => change({ health: k });
   $('as-player').onchange = (ev) => change({ asPlayer: ev.target.checked });
   for (const k of ['size', 'top']) $(k).oninput = (ev) => change({ [k]: Number(ev.target.value) });
 }

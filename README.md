@@ -1086,8 +1086,8 @@ Aid's strip. It keeps nothing of its own on the tokens: it reads and changes wha
 Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are, and with neither.
 
 - Each portrait has its initiative and a frame in its side's colour (green for PCs, red for enemies, yellow for allies, grey
-  for the rest). Red rises over it with its wounds, and a health bar runs along its foot. The one whose turn it is stands
-  bigger, those who have acted are dimmed, the ones at 0 HP are grey, and the dead are counted at the end. Without the GM
+  for the rest). Its health shows one way or the other, as you choose: red rises over the portrait with its wounds (at
+  first), or a health bar runs along its foot. The one whose turn it is stands bigger, those who have acted are dimmed, the ones at 0 HP are grey, and the dead are counted at the end. Without the GM
   Aid there are no sides, rounds or deaths.
 - Its name, and its Hit Points if you may see them, show under the one whose turn it is, or the one you point at.
 - Players don't get tokens they can't see, or the health of a token whose numbers the GM hides. The GM sees both, a hidden
@@ -1110,10 +1110,12 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
   in Owlbear"): a new number moves the creature or PC in its order, with its group, and one taken out goes last there, with no
   initiative. An older one, or one with that off, puts a change back during a live encounter; the strip then says so. Names
   aren't passed on to it.
-- **A health bar without numbers** (the GM's setting, for the whole table): players see about how hurt a token is whose Hit
+- **Health without numbers** (the GM's setting, for the whole table): players see about how hurt a token is whose Hit
   Points the GM hides, never the numbers.
-- The extension's button turns it on and off and sets the portraits' size and how far down it sits (the very top at
-  first), for your own screen. The ▴ on the strip folds it away. It covers the map under it, so clicks there go to the strip.
+- The extension's button turns it on and off and sets the portraits' size, how their health shows and how far down the strip
+  sits (the very top at first), for your own screen. The ▴ beside the last portrait folds it away to one line: the round, whose
+  turn it is and the GM Aid's symbol for their side (star for a hero, crossed swords for an enemy, shield for an ally). The strip
+  has no background but behind the round, and still covers the map between its portraits: clicks there go to the strip.
 
 To use it, the GM adds `https://thsovine-code.github.io/PF2e-Toolkit/strip/manifest.json` in Owlbear (the profile page,
 **Extensions**, **Add Extension**) and turns it on in the room; then everybody in the room has it. It never contacts the relay.

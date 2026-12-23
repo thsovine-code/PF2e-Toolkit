@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'">
   <title>Overhead strip</title>
-  <link rel="stylesheet" href="window.css?v=478322f7">
+  <link rel="stylesheet" href="window.css?v=b3e0e7a8">
 </head>
 <!-- The extension's button in Owlbear: settings for your own screen, and what the strip is doing. -->
 <body data-mode="window">
@@ -16,11 +16,16 @@
   <input id="size" type="range" min="40" max="110" step="2">
   <label class="slide" for="top">Distance from the top <output id="top-says" for="top"></output></label>
   <input id="top" type="range" min="0" max="400" step="4">
+  <fieldset>
+    <legend>Health on the portraits</legend>
+    <label><input id="health-fill" name="health" type="radio"> Red rises over the portrait with the wounds</label>
+    <label><input id="health-bar" name="health" type="radio"> A health bar along the bottom</label>
+  </fieldset>
   <label class="check" id="as-player-row" hidden><input id="as-player" type="checkbox"> Show me what players see</label>
   <p class="muted small">These are for your screen only.</p>
   <div id="table" hidden>
     <h2>For everyone at the table</h2>
-    <label class="check"><input id="bars" type="checkbox"> <span>Players see a health bar where I hide the Hit Points, without the numbers</span></label>
+    <label class="check"><input id="bars" type="checkbox"> <span>Players see how hurt a token is where I hide its Hit Points, without the numbers</span></label>
   </div>
   <h2>On the strip</h2>
   <ul class="small muted">
@@ -30,6 +35,6 @@
     <li id="asks-gm" hidden>What a player changes here comes to you first, under the strip: Apply or No. Your own changes count at once.</li>
     <li id="asks-player" hidden>What you change goes to the GM, who applies it or says no.</li>
   </ul>
-  <script type="module" src="strip.js?v=4067e58c"></script>
+  <script type="module" src="strip.js?v=91167b11"></script>
 </body>
 </html>
