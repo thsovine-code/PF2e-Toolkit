@@ -3,6 +3,7 @@
  * in character.js / options.js; this file only wires them to the page and saves to the browser's storage. */
 (function () {
   const G = window.BLGear;
+  const AR = window.BLArchives;
   const RC = window.BLRecalc;
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
   const RD = window.PF2ERemoteDice;
@@ -407,7 +408,9 @@
       },
       shelves() { return G.SHELVES; },
       /** The catalogue window's list: what fits its search, and as many of it as are shown. */
-      catalogFound() { return this.catalog && this.catalog.ready ? G.browse(CATALOG.list, this.catalog) : []; },
+      catalogFound() { return this.catalog && this.catalog.ready && !this.catalogLink ? G.browse(CATALOG.list, this.catalog) : []; },
+      /** What the search is when a link was pasted in it: { page, id } or { error }; null for words. */
+      catalogLink() { return this.catalog ? AR.read(this.catalog.search) : null; },
       catalogRows() {
         const cat = this.catalog, coins = this.gearView && this.gearView.coins;
         if (!cat || !coins) return [];
@@ -3034,6 +3037,10 @@
       },
       setCatalogCount(row, ev) { const n = Math.max(1, Math.min(999, Math.trunc(Number(ev.target.value)) || row.per)); this.catalog.n[row.r.name] = n; ev.target.value = n; },
       moneyText(cp) { return G.moneyText(cp); },
+      /** After a link that led nowhere: an empty search, ready to type in. */
+      searchInstead() { Object.assign(this.catalog, { search: '', shown: 40 }); this.$nextTick(() => { const el = document.querySelector('.cat-box .fx-search'); if (el) el.focus(); }); },
+      /** The Archives of Nethys' search for an item, without the runes in its name. */
+      archivesUrl(i) { return AR.searchUrl(i.plain || i.name); },
       /** Takes an added item off the list, out of your hands first. */
       removeGear(i) {
         this.gearChange(G.remove(O.setGearCount(this.tracker, this.character, i.key, 0), this.character, i.key));
