@@ -110,7 +110,7 @@
 
   const CATALOG = { list: [] };      // the gear list, kept out of Vue: thousands of items it needn't watch
   let pagesPromise = null;
-  /** Which items are on which page of the Archives of Nethys, fetched once and only when a link is pasted. */
+  /** Which items are on which page of the Archives of Nethys, fetched once and only when a link is pasted or an item opened. */
   function loadPages() {
     if (!pagesPromise) pagesPromise = fetch(DATA + 'reference/archives.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((list) => { CATALOG.pages = list; }).catch((e) => { pagesPromise = null; throw e; });
     return pagesPromise;
@@ -321,6 +321,7 @@
         // The roll highlight: { key, checks: [slot], damage: slot | null }. A check slot is { key, label, lo, hi, entryId
         // (its log entry; null while the dice are out), n (raised to land it again), landed }; the damage slot has total.
         hl: null,
+        pagesIn: false,                       // the list of Archives pages is here (CATALOG.pages)
         catalog: null,                        // the catalogue window: { search, kind, level, common, shown, n: { name: count }, open: name, ready, error }
         gearDiff: null,                       // after importing a file again: { id, name, rows (G.differences), picks, before: the tracker, full: the character }
         gearBook: saved.gearBook || {},       // what is kept of each item added from the catalogue (C.bookEntry), by name
@@ -3037,7 +3038,7 @@
         const cat = this.catalog;
         if (!cat || cat.pages === 'loading' || cat.pages === 'ready') return;
         cat.pages = 'loading';
-        try { await loadPages(); cat.pages = 'ready'; } catch (e) { cat.pages = 'failed'; }
+        try { await loadPages(); this.pagesIn = true; cat.pages = 'ready'; } catch (e) { cat.pages = 'failed'; }
       },
       /** Adds the row's item to your gear, paid for from your coins or not. */
       async addGear(row, paid) {
@@ -3055,8 +3056,10 @@
       moneyText(cp) { return G.moneyText(cp); },
       /** After a link that led nowhere: an empty search, ready to type in. */
       searchInstead() { Object.assign(this.catalog, { search: '', shown: 40 }); this.$nextTick(() => { const el = document.querySelector('.cat-box .fx-search'); if (el) el.focus(); }); },
-      /** The Archives of Nethys' search for an item, without the runes in its name. */
-      archivesUrl(i) { return AR.searchUrl(i.plain || i.name); },
+      /** An item's page on the Archives of Nethys (AR.urlFor), looked up without the runes in its name. Until the list is here, and where it can't be had, a search. */
+      archivesUrl(i) { return AR.urlFor(this.pagesIn ? CATALOG.pages : null, [i.plain || i.name, i.of, i.name]); },
+      /** An item was opened: its link wants the list. */
+      wantPages() { if (!this.pagesIn) loadPages().then(() => { this.pagesIn = true; }).catch(() => {}); },
       /** Takes an added item off the list, out of your hands first. */
       removeGear(i) {
         this.gearChange(G.remove(O.setGearCount(this.tracker, this.character, i.key, 0), this.character, i.key));

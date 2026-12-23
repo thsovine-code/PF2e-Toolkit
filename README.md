@@ -154,6 +154,12 @@ import says, with your changes over it:
 - **Add items** opens the whole item list: search by name, kind or trait, and narrow it by kind, level or common only. A name
   opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a
   bigger coin. Arrows and the like are sold by the ten. More of something you have joins it.
+- **Paste an Archives of Nethys link** in that same search box (2e.aonprd.com, an item's own page) and the window shows the item, with
+  every version that page covers, to add or buy like any other. Where the Archives have an old and a remastered page, it says which
+  one the link is for and which one the items here are. About 5,200 of the 6,006 items can be found this way. For a link it can't
+  match (treasure, services, some of the newest books) it says so, adds nothing, and offers a search by name.
+- **View on Archives**, in an open item here or in your gear, opens its page there in a new tab, or a search for its name when the
+  app doesn't know the page. The app itself never contacts the site.
 - **An added item** is marked "Added" and works like the rest: a potion or a bomb gets its card, a bag holds things. Open it to
   take it off the list. Importing your file again keeps it.
 - **The armor you wear sets your AC.** Put on another suit, or take yours off, and AC, Speed and the check penalty follow; **Your
@@ -962,7 +968,7 @@ its own copies; it has not been switched over to this folder yet. Two of its tes
 check that app's own page and installer, not the rules (a note in `combat.test.js` and `reference.test.js` says so).
 
 To rebuild the data from Foundry's pf2e files, the scripts are here (`npm run import-spells`, `import-reference`,
-`import-spell-slots`, `import-classes`, `import-abilities`). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
+`import-spell-slots`, `import-classes`, `import-abilities`; `import-archives`, the list of Archives of Nethys pages, reads a copy of PFSRD2-Data's item folders instead). With no folder named they read Foundry's packs from `shared/assets/packs`, which is not copied
 (about 290 MB; the GM Aid holds them), so name the folder, for example
 `npm run import-spells -- "..\pf2e-master Data\pf2e-14-dev\pf2e-14-dev\packs\pf2e"`. (`pf2e-master` beside it is an older version,
 without the Necromancer and other newer classes.)

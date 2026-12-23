@@ -49,5 +49,21 @@
     return { rows, side, says };
   }
 
-  return { PAGES, read, find, searchUrl };
+  /**
+   * Where an item is on the Archives: its own page when the list has it under one of the names, else a search for the first. An old page sends
+   * you on to the remastered one unless its link says not to, which it does when our item is the old version. No list yet: the search.
+   */
+  function urlFor(list, names) {
+    const is = names.filter(Boolean);
+    if (list) {
+      if (!list.byName) Object.defineProperty(list, 'byName', { value: new Map(list.items.map((x) => [x[0].toLowerCase(), x])) });
+      for (const n of is) {
+        const x = list.byName.get(n.toLowerCase()), m = x && /^([A-Za-z]+) (\d+)$/.exec(x[1]);
+        if (m && PAGES.includes(m[1])) return SITE + m[1] + '.aspx?ID=' + m[2] + (x[2] ? '&NoRedirect=1' : '');
+      }
+    }
+    return searchUrl(is[0]);
+  }
+
+  return { PAGES, read, find, searchUrl, urlFor };
 });

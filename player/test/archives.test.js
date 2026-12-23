@@ -65,3 +65,16 @@ test('archives: a page the list doesn\'t know gives nothing', () => {
   for (const u of ['Equipment.aspx?ID=5139', 'Equipment.aspx?ID=2797', 'Shields.aspx?ID=2943']) assert.equal(find('https://2e.aonprd.com/' + u), null, u);
   assert.equal(A.find({ items: [['Gone', 'Equipment 1']], pages: { 'Equipment 1': [0] } }, GEAR, { page: 'Equipment', id: 1 }), null);
 });
+
+test('archives: View on Archives opens the item\'s own page, the old one when ours is, and searches for what the list doesn\'t have', () => {
+  const at = (...names) => A.urlFor(PAGES, names).replace('https://2e.aonprd.com/', '');
+  assert.equal(at('Healing Potion (Minor)'), 'Equipment.aspx?ID=2943');
+  assert.equal(at('longsword', undefined), 'Weapons.aspx?ID=' + PAGES.items.find((x) => x[0] === 'Longsword')[1].split(' ')[1]);
+  assert.equal(at('Red Dragon\'s Breath Potion (Young)'), 'Equipment.aspx?ID=185&NoRedirect=1');
+  assert.equal(at('Dwarven War Axe'), 'Weapons.aspx?ID=62');                     // ours is remastered: the Archives send you on
+  assert.equal(at('Goggles of Night', 'Obsidian Goggles'), at('Obsidian Goggles'));
+  assert.equal(at('Copper Pieces'), 'Search.aspx?q=Copper%20Pieces');
+  assert.equal(A.urlFor(null, ['Longsword']), A.searchUrl('Longsword'));
+  // what opens reads back as the same page
+  for (const [n, p] of PAGES.items.filter((x, i) => i % 97 === 0)) { const r = A.read(A.urlFor(PAGES, [n])); assert.equal(r.page + ' ' + r.id, p); }
+});

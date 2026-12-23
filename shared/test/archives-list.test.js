@@ -29,6 +29,8 @@ test('archives list: an old page leads to the remastered item when it was rename
   assert.deepEqual([on(r, 'Equipment 1'), on(r, 'Equipment 1', 'linked'), on(r, 'Equipment 2')], [[], ['Spacious Pouch'], ['Spacious Pouch']]);
   assert.deepEqual([r.list.old, r.list.new], [['Equipment 1', 'Equipment 3'], ['Equipment 2', 'Equipment 4']]);
   assert.deepEqual(r.list.items, [['Rope', 'Equipment 4'], ['Spacious Pouch', 'Equipment 2']]);
+  // ours is the old one: its page is, and is marked so
+  assert.deepEqual(match([item('Horn', 1)], [rec(1, 'Horn', { level: 1, alt: ['remastered', 2] }), rec(2, 'Trumpet', { level: 1, alt: ['legacy', 1] })]).list.items, [['Horn', 'Equipment 1', 1]]);
 });
 
 test('archives list: one kind of a page\'s item needs its book and level; a pair by hand is checked as well', () => {
@@ -43,6 +45,7 @@ test('archives list: the shipped one fits our items, and holds only pages, numbe
   assert.deepEqual(Object.keys(LIST).sort(), ['items', 'linked', 'new', 'old', 'pages']);
   assert.ok(LIST.items.length > 5000);
   assert.equal(new Set(LIST.items.map((x) => x[0])).size, LIST.items.length);
+  for (const x of LIST.items) assert.ok(x.length === 2 || (x.length === 3 && x[2] === 1 && LIST.old.includes(x[1])), x[0]);
   for (const [n, p] of LIST.items) assert.ok(names.has(n) && page.test(p) && LIST.pages[p].some((i) => LIST.items[i][0] === n), n);
   for (const t of [LIST.pages, LIST.linked]) for (const [p, is] of Object.entries(t)) assert.ok(page.test(p) && is.length && is.every((i) => Number.isInteger(i) && LIST.items[i]), p);
   for (const p of LIST.old.concat(LIST.new)) assert.ok(page.test(p) && (LIST.pages[p] || LIST.linked[p]), p);

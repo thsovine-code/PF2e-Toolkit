@@ -300,6 +300,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     **Save or rebuild from `baseCharacter`** (or `characters`), never from `character`, or added items end up in the import.
   - `gearBook` ({ name: C.bookEntry }, saved with the store, outside Undo) holds their records, so the page opens without loading gear.json. `fillBook` gets the missing ones and an older BUILD's.
   - gear.js: `add`, `buy`, `remove`, `sameAs`, `priceOf`, `costOf`, `pay`, `browse`. App: `catalog` (the window), `catalogRows`, `addGear(row, paid)`, `removeGear`.
+- Archives of Nethys links (tests in archives.test.js and shared/test/archives-list.test.js). `player/src/archives.js` (`BLArchives`, `AR`, pure): `read(text)` = null (words) | { page, id } | { error }; `find(list, gear, link)` =
+  { rows, side, says } | null; `urlFor(list, names)` (an old item on an old page gets `&NoRedirect=1`). Page types number separately, so a page is always 'Equipment 2943'. The page contacts nothing.
+  - `shared/data/reference/archives.json` = { items: [[our name, page, 1 when both are the old version]], pages: { page: [item numbers] }, linked (the other version's items, for a renamed one), old, new }. App: `loadPages` fetches it only when a
+    link is pasted or an item opened (`catalog.pages`, `pagesIn`, `CATALOG.pages`); `catalogLink`, `linkFound`. **Ship only page types, numbers, old/new and our names**: no text from the Archives.
+  - Made by `npm run import-archives -- <folder> [--report <file>]` from the weapons, armor, shields and equipment folders of github.com/devonjones/PFSRD2-Data (as of 22 December 2026; no licence stated for the dataset). Run it again after
+    gear.json changes or the dataset grows. On Windows its checkout fails (a file name with a line break): clone with `--filter=blob:none --no-checkout`, then `git archive HEAD:<folder>` for each. It matches the same name and (level or book), never by likeness;
+    names that differ go in `shared/scripts/archives-by-hand.json`, whose book and level are checked too.
+  - The user's choice: nothing is collected from the Archives themselves (they publish no terms on it). Known gap: the newest books, and reprints with new page numbers (Impossible Magic, Season of Ghosts) whose new links don't match.
 - Gear, part 6: importing again (tests in gear-reimport.test.js). `G.differences(ch with its added items, tracker, the character before)` = rows of kind 'item', 'both' (added here, in the file now), 'gone'
   or 'coins'; `G.settle(tracker, ch, rows, picks)` applies 'mine' (the default), 'file' or 'sum' and measures what is kept against the new file (`was`). addCharacter settles with yours at once and
   opens `gearDiff`; `settleGear` puts in the picks as one Undo step. A rebuild (`rebuildOld`, a class pick) asks nothing.

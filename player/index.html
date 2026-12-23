@@ -253,7 +253,7 @@
       <ul class="cat-list" v-if="catalogRows.length">
         <li v-for="x in catalogRows" :key="x.r.name">
           <div class="cat-what">
-            <button type="button" class="gi-name" @click="catalog.open = catalog.open === x.r.name ? '' : x.r.name" :aria-expanded="catalog.open === x.r.name">{{ x.r.name }}</button>
+            <button type="button" class="gi-name" @click="catalog.open = catalog.open === x.r.name ? '' : x.r.name; wantPages()" :aria-expanded="catalog.open === x.r.name">{{ x.r.name }}</button>
             <span class="gi-tag plain" v-if="x.have">You have {{ x.have }}</span>
             <span class="gi-tag plain" v-if="linkFound && linkFound.side">{{ x.r.remaster ? 'Remastered' : 'Old version' }}</span>
             <div class="quiet">{{ [x.r.level ? 'level ' + x.r.level : '', x.r.rarity, x.r.price || 'no price'].filter(Boolean).join(' \u00b7 ') }}</div>
@@ -598,7 +598,7 @@
               <li v-for="i in g.items" :key="i.key" :class="{ none: !i.n, dragging: gearDrag && gearDrag.key === i.key, over: gearDrag && gearDrag.over === 'in:' + i.key }" draggable="true"
                 @dragstart="gearDragStart(i, $event)" @dragend="gearDrag = null" @dragover="gearOver('in:' + i.key, $event)" @drop="gearDrop('in:' + i.key, $event)">
                 <div class="gi-main"><span class="gi-grip" aria-hidden="true">&#10303;</span>
-                  <button type="button" class="gi-name" @click="toggle('gear:' + i.key)" :aria-expanded="!!open['gear:' + i.key]">{{ i.name }}</button>
+                  <button type="button" class="gi-name" @click="toggle('gear:' + i.key); wantPages()" :aria-expanded="!!open['gear:' + i.key]">{{ i.name }}</button>
                   <span class="gi-tag plain" v-if="i.out && i.n > 1">1 {{ i.held ? 'in hand' : 'on the ground' }} of {{ i.n }}</span>
                   <span class="gi-tag" v-if="i.invested">Invested</span>
                   <span class="gi-tag plain" v-if="i.added" title="You added it here: your Pathbuilder file doesn't have it">Added</span>
@@ -1651,7 +1651,7 @@
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/character.js?v=cb236f92"></script>
-<script src="src/archives.js?v=f9427bcb"></script>
+<script src="src/archives.js?v=4193e5cf"></script>
 <script src="src/gear.js?v=83b8031e"></script>
 <script src="src/options.js?v=15ca0147"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
@@ -1662,6 +1662,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=862ac39b"></script>
+<script src="src/app.js?v=674c99ae"></script>
 </body>
 </html>

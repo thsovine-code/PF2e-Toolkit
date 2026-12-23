@@ -33,7 +33,7 @@ function pageOf(j) {
 }
 
 /**
- * gear: our items; pages: pageOf's. Gives { list, left }: list is what is written ({ items: [[name, page]], pages: { page: [item numbers] }, linked, old, new }),
+ * gear: our items; pages: pageOf's. Gives { list, left }: list is what is written ({ items: [[name, page, 1 when both are the old version]], pages: { page: [item numbers] }, linked, old, new }),
  * left what isn't matched: { refused: [pairs by hand that don't hold], items: [record], levels: [{ name, ours, theirs, page }], twice: [names], pages: [page] }.
  */
 function match(gear, pages, byHand) {
@@ -88,7 +88,7 @@ function match(gear, pages, byHand) {
     const was = best.get(n), d = was ? score.map((x, i) => x - was.score[i]).find((x) => x) : 1;
     if (d > 0) best.set(n, { page: a, score });
   }
-  const items = [...best].map(([n, b]) => [n, b.page]).sort((a, b) => (a[0] < b[0] ? -1 : 1)), num = new Map(items.map(([n], i) => [n, i]));
+  const items = [...best].map(([n, b]) => (at.get(b.page).side === 'old' && !byName.get(n).remaster ? [n, b.page, 1] : [n, b.page])).sort((a, b) => (a[0] < b[0] ? -1 : 1)), num = new Map(items.map(([n], i) => [n, i]));
   const order = (a, b) => a.split(' ')[0].localeCompare(b.split(' ')[0]) || a.split(' ')[1] - b.split(' ')[1];
   const table = (m) => Object.fromEntries([...m.keys()].sort(order).map((a) => [a, m.get(a).map((n) => num.get(n)).sort((x, y) => x - y)]));
   const known = (side) => [...at.values()].filter((p) => p.side === side && (own.has(p.at) || linked.has(p.at))).map((p) => p.at).sort(order);
