@@ -651,10 +651,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `strip-core.js` (`OverheadStrip`, on `BLOwlbear`): `view(items, gm, { bars, who })` (the tiles; what a player may not see never leaves it), `mayEdit(item, who)`, the changes `changeHp`, `changeName`, `changeInit`, `dropInit`
     (each gives { update(s) } or { error }), `layout` (the panel's size: it takes the map's clicks, so no bigger than its tiles) and `start` (the background page: `act` does what the panel asks, reading the token afresh
     and checking `mayEdit` again; `table` is the GM's setting, in the room's metadata under `ROOM`).
-  - The GM Aid puts back the initiative of its linked tokens while it runs a live encounter (its sync.js `initFor`), and a maximum always: `lookBack` notices within WATCH_MS and says so. Taking those changes would be a GM Aid change.
+  - The GM Aid takes initiative changed here from its bridge 29 (its app.js `applyOwlbearInit`; it holds back its own writes meanwhile, so `dropInit` may pass the turn on). An older bridge, or its setting off, puts it back during a live encounter,
+    and a maximum always: `lookBack` notices within WATCH_MS and says so.
   - `strip.js` wires its three pages (background, the panel over the map, the settings window) over a BroadcastChannel; it uses the companion's `obr-client.js`, which has `popover`, `viewport`, `action` and `room` for it. Owlbear
     can't move a panel, so any change of size or place opens it again with the same id. No `color-scheme` in strip.css, or the panel may not be see-through.
-  - `strip/dev-room.html` is its stand-in room (?role=PLAYER; "GM Aid runs the turns" plays the putting back). Later steps, only when the user asks: the GM Aid taking initiative from it, health bars on the tokens and adding to the
+  - `strip/dev-room.html` is its stand-in room (?role=PLAYER; "GM Aid runs the turns" plays the putting back). Later steps, only when the user asks: health bars on the tokens and adding to the
     order (in place of Stat Bubbles and Initiative Tracker), taking in the companion.
 - Favorites strip (prefs.favStrip, needs planTurn: `favStripOn`): `O.favoriteChips(cards, ids)` (pinned order, no
   reactions or costless cards) in `.fav-strip` at This turn's bottom left; `favAct(c, n, ev)` (a `costs` spell opens

@@ -72,7 +72,7 @@
         items = items.map((i) => Object.assign({}, i, m.data.updates.find((u) => u.id === i.id)));
         answer({});
         changed();
-        // The GM Aid runs the turns: a moment later it puts the initiative of its own tokens back as it has it.
+        // The GM Aid runs the turns and doesn't take initiative from Owlbear: a moment later it puts its own back.
         if (runs) setTimeout(() => { items = items.map((i) => { const was = before.find((b) => b.id === i.id); return i.metadata[L] && was ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: was.metadata[I] }) }) : i; }); changed(); }, 700);
         return;
       }

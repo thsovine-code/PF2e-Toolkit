@@ -1101,8 +1101,10 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
 - The GM can change any of them; players their own tokens, and others Owlbear lets them change, but no GM Aid creature that
   isn't theirs and none whose Hit Points are hidden.
 - **With the GM Aid**, Hit Points changed here reach it (its setting "Take HP changes made in Owlbear"), but not a maximum or
-  a creature's temporary ones. While it runs a live encounter it keeps the initiative of its own tokens and puts a change
-  back; the strip then says so. Names aren't passed on to it.
+  a creature's temporary ones. From its bridge version 29 it takes initiative too (its setting "Take initiative changes made
+  in Owlbear"): a new number moves the creature or PC in its order, with its group, and one taken out goes last there, with no
+  initiative. An older one, or one with that off, puts a change back during a live encounter; the strip then says so. Names
+  aren't passed on to it.
 - **A health bar without numbers** (the GM's setting, for the whole table): players see about how hurt a token is whose Hit
   Points the GM hides, never the numbers.
 - The extension's button turns it on and off and sets the portraits' size and how far down it sits (the very top at

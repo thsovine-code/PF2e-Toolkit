@@ -116,7 +116,7 @@
     return { updates };
   }
 
-  /* The GM Aid keeps its own tokens as it has them: with it running the turns, an initiative changed here is put back a moment
+  /* The GM Aid keeps its own tokens as it has them: one from before its bridge 29 (or with its setting off) puts an initiative changed here back a moment
    * later. What a token holds of what can be changed, to notice that and say so rather than let the change just vanish. */
   const KEPT = { hp: 'Hit Points', max: 'maximum Hit Points', temp: 'temporary Hit Points', init: 'initiative' };
   function kept(item) {
