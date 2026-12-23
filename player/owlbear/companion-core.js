@@ -62,6 +62,7 @@
       const tokens = OB.roomTokens(items);
       const json = JSON.stringify(tokens);
       tell({ tokens: tokens.length });
+      if (!ledgers) return;                        // nobody to read it: the relay's free allowance isn't spent on it
       if (!force && json === lastSent) return;     // moving a token changes nothing the Bone Ledger reads
       if (link.send({ type: 'room', player, tokens })) lastSent = json;
     }
@@ -176,8 +177,12 @@
       try { remember(msg.id); await obr.broadcast.send(PS.BUY, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
     }
     function onMessage(msg) {
-      if (msg.type === 'hello') sendRoom(true);
-      else if (msg.type === 'hp') putHp(msg);
+      // Whoever speaks is there, though the relay may have left out a page that slept for a while.
+      const back = msg.type !== 'peers' && !ledgers;
+      if (back) ledgers = 1;
+      if (back || msg.type === 'hello') sendRoom(true);
+      if (msg.type === 'hello') return;
+      if (msg.type === 'hp') putHp(msg);
       else if (msg.type === 'roll') { if (roller) roller.roll(msg); else link && link.send({ type: 'rolled', id: String(msg.id || '').slice(0, 64), error: 'This Owlbear page cannot roll with Dice+.' }); }
       else if (msg.type === 'damage') sendDamage(msg);
       else if (msg.type === 'condition') sendConditions(msg);
@@ -219,7 +224,10 @@
       if (obr.local && TP && opts.pulse !== false && !(player && player.role === 'GM')) pulse = TP.createPulse({ obr, playerId: player ? player.id : '' });
       if (opts.relay) {
         link = opts.connect({ relay: opts.relay, code: opts.code, role: 'owlbear', onMessage,
-          onStatus: (s) => tell({ relay: s.state, ledgers: s.peers.ledger }) });
+          onStatus: (s) => {
+            if (s.state !== 'open') ledgers = 0;   // the relay says who is there once it is back, and they get the room as it is then
+            tell({ relay: s.state, ledgers: s.peers.ledger });
+          } });
       }
       obr.items.onChange((list) => { items = list; soon(); if (pulse) pulse.see(list); });
       obr.scene.onReadyChange(() => { if (pulse) pulse.newScene(); loadItems(); });

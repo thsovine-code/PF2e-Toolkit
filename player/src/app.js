@@ -1354,7 +1354,11 @@
       SAVER.late().then((rec) => { if (rec) this.offerLate(rec); });
       // A save waiting (save()) is written before the tab goes: hidden first on a phone, closed or reloaded on a desktop.
       window.addEventListener('pagehide', () => this.flushSave());
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.flushSave(); });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') this.flushSave();
+        // While this page slept the relay may have told the companion nobody was here, and it sends the room only to somebody.
+        else if (this.linker && this.linkState.state === 'open') this.linker.send({ type: 'hello' });
+      });
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {

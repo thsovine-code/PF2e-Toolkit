@@ -45,4 +45,5 @@ Needs a free Cloudflare account. These are your steps: they create things on you
    publish the site again.
 
 Opening the Worker's address in a browser shows "Bone Ledger relay" when it is up. A table of players stays well within
-the free plan: messages are only sent when something a Bone Ledger reads changes.
+the free plan: the companion sends the room only when something a Bone Ledger reads changes, and only while a Bone
+Ledger is connected.

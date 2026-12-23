@@ -91,6 +91,41 @@ test('companion dice: rolls one at a time, takes answers from its own tab only, 
   r2.stop();
 });
 
+test('companion: the room goes to the relay only while a Bone Ledger is there, and whoever comes or comes back gets it as it is now', async () => {
+  let list = [ogre('ask')], changed = null, link = null;
+  const obr = fakeObr(list), out = [];
+  obr.items.getAll = async () => list;
+  obr.items.onChange = (fn) => { changed = fn; };
+  const c = CC.start({ obr, relay: 'ws://x', code: 'abc', debounceMs: 0, connect: (o) => { link = o; return { send: (m) => { out.push(m); return true; }, close: () => {} }; } });
+  const ac = async (n) => { list = [Object.assign({}, list[0], { metadata: Object.assign({}, list[0].metadata, { [T]: { v: 1, stance: 'enemy', ac: n } }) })]; changed(list); await settle(); };
+  const peers = (ledger) => link.onMessage({ type: 'peers', owlbear: 1, ledger });
+  const rooms = () => out.filter((m) => m.type === 'room').map((m) => m.tokens[0].metadata[T].ac);
+  await settle();
+  peers(0);
+  await ac(16);
+  assert.deepStrictEqual(rooms(), [], 'no Bone Ledger: nothing is sent');
+  assert.strictEqual(c.status().tokens, 1, 'the popover still counts the tokens');
+  peers(1);
+  assert.deepStrictEqual(rooms(), [16], 'one comes in: the room as it is now');
+  await ac(17);
+  assert.deepStrictEqual(rooms(), [16, 17]);
+  peers(0);
+  await ac(18);
+  assert.deepStrictEqual(rooms(), [16, 17], 'it left');
+  // A page that slept was left out of the count, and speaks again on the same connection.
+  link.onMessage({ type: 'hello' });
+  assert.deepStrictEqual(rooms(), [16, 17, 18], 'sent once');
+  await ac(19);
+  assert.deepStrictEqual(rooms(), [16, 17, 18, 19]);
+  // The relay drops and comes back with the same Bone Ledger there.
+  link.onStatus({ state: 'closed', peers: { owlbear: 0, ledger: 0 } });
+  await ac(20);
+  link.onStatus({ state: 'open', peers: { owlbear: 0, ledger: 0 } });
+  peers(1);
+  assert.deepStrictEqual(rooms(), [16, 17, 18, 19, 20], 'what changed meanwhile comes too');
+  c.stop();
+});
+
 test('companion: damage goes to the GM Aid only for a creature whose token says the GM takes it, and the answer comes back', async () => {
   for (const [damage, sent, note] of [[null, false, /not taking damage/], ['ask', true, /waiting for the GM/], ['auto', true, /applies it/]]) {
     const obr = fakeObr([ogre(damage)]);
