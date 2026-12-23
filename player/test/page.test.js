@@ -90,10 +90,12 @@ test('page: critical hits double the dice with Dice+ (a switch); the header link
   assert.match(css, /\.foot-bar\.top \{ backdrop-filter: none;/);
 });
 
-test('page: the header (and the Settings panel in it) stays above the bar in layout Top', () => {
+test('page: the header (and the Settings panel in it) and the sticky turn bar stay above the bar in layout Top', () => {
   const z = (sel) => { const m = new RegExp('(^|\\n)' + sel.replace(/\./g, '\\.') + ' \\{[^}]*z-index: (\\d+)').exec(css); return m ? Number(m[2]) : null; };
   const bar = [...css.matchAll(/\n\.foot-bar\.top \{[^}]*z-index: (\d+)/g)].map((m) => Number(m[1]));
   assert.ok(z('header.top') > Math.max(...bar), 'header.top z-index ' + z('header.top') + ' vs the Top bar\'s ' + bar.join(', '));
+  assert.ok(z('.turnbar') > Math.max(...bar), 'the turn bar\'s z-index ' + z('.turnbar') + ' vs the Top bar\'s ' + bar.join(', '));
+  assert.ok(z('header.top') > z('.turnbar'), 'the header is above the turn bar');
 });
 
 test('page: effects have their section, their switches on every card style, the add window and the log\'s button', () => {
