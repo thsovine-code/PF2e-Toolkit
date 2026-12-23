@@ -1,4 +1,6 @@
-# Cloudflare Pages: Owlbear Rodeo reads the companion extension's manifest and icon from its own site.
+# Cloudflare Pages: Owlbear Rodeo reads the extensions' manifests and icons (the companion's, the strip's) from its own site.
 # (GitHub Pages already allows that for every file, and ignores this file.)
 /player/owlbear/*
+  Access-Control-Allow-Origin: *
+/strip/*
   Access-Control-Allow-Origin: *

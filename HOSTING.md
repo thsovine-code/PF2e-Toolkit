@@ -85,6 +85,10 @@ keep files for 10 minutes, and Owlbear keeps its own). After changing `manifest.
 again with something new on the end of the address, such as `manifest.json?v=3`: it changes nothing on the site, but
 makes both read it fresh. Then reload the room.
 
+**The overhead strip** (the turn order as portraits; README, "Overhead strip") is an extension of its own in the same
+repository, added the same way: `https://USERNAME.github.io/REPO/strip/manifest.json`. It needs no relay. Its manifest names
+its four files as whole paths too (`/PF2e-Toolkit/strip/...`), to be changed if the repository is renamed or the site moves.
+
 ## Later updates
 
 When files change, upload the changed ones to GitHub the same way (*Add file*, *Upload files*, into the right

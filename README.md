@@ -1110,10 +1110,13 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
 - The extension's button turns it on and off and sets the portraits' size and how far down it sits (the very top at
   first), for your own screen. The ▴ on the strip folds it away. It covers the map under it, so clicks there go to the strip.
 
-To try it: `node player/serve.js 8772`, then add `http://localhost:8772/strip/manifest.json` in Owlbear as a custom
-extension. From this computer only you see it. `http://localhost:8772/strip/dev-room.html` plays an Owlbear room without one.
-Tried in a real Owlbear room by the GM on 23 December 2026, from this computer, when it
-only read; not yet with the changes above, nor by players, who need it hosted.
+To use it, the GM adds `https://thsovine-code.github.io/PF2e-Toolkit/strip/manifest.json` in Owlbear (the profile page,
+**Extensions**, **Add Extension**) and turns it on in the room; then everybody in the room has it. It never contacts the relay.
+
+To try a change before it is published: `node player/serve.js 8772`, then add `http://localhost:8772/strip/manifest.json`
+instead (with both on there are two strips). From this computer only you see it. `http://localhost:8772/strip/dev-room.html`
+plays an Owlbear room without one. Tried in a real Owlbear room by the GM on 23 December 2026, when it only read; not yet with
+the changes above, nor by players.
 
 ## Shared core
 

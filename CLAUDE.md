@@ -646,7 +646,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     22) wins over the order worked out here. `OB.turnInfo(tokens, myTokenId)` from Owlbear's Initiative Tracker metadata
     (`rodeo.owlbear.initiative-tracker/metadata`, which `roomTokens` also sends for unlinked tokens). app.js `turn`,
     `reactionTime` (reactions section first, `react-now`), `.turn-frame` (prefs.turnBorder), the tab title.
-- The overhead strip (`strip/`, tests in strip/test/strip.test.js): an Owlbear extension of its own after the GM Aid's portrait strip, a test version. It keeps nothing of its own on the tokens (it changes Stat Bubbles'
+- The overhead strip (`strip/`, tests in strip/test/strip.test.js): an Owlbear extension of its own after the GM Aid's portrait strip, a test version. Pages serves it at `.../PF2e-Toolkit/strip/manifest.json`, so a push to `main` publishes it to everybody in the room. Owlbear refuses a
+  manifest description of more than 128 characters (a test checks both). It keeps nothing of its own on the tokens (it changes Stat Bubbles'
   and Initiative Tracker's metadata, and names) and never contacts the relay.
   - `strip-core.js` (`OverheadStrip`, on `BLOwlbear`): `view(items, gm, { bars, who })` (the tiles; what a player may not see never leaves it), `mayEdit(item, who)`, the changes `changeHp`, `changeName`, `changeInit`, `dropInit`
     (each gives { update(s) } or { error }), `layout` (the panel's size: it takes the map's clicks, so no bigger than its tiles) and `start` (the background page: `act` does what the panel asks, reading the token afresh
