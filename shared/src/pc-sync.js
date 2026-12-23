@@ -23,6 +23,12 @@
  * DOING (broadcast): { id, tokenId, key, kind: 'doing', ongoing: [text], did: [{ what, min }], plan: [{ what, min }], open, ahead, from }
  *   what a player's PC does: while travelling, with the time given, and still to do; open: minutes not used yet, ahead: minutes
  *   used before the GM gave them. Or { ..., kind: 'init', total, skill }: the initiative they rolled.
+ * SHOP (metadata on one linked PC's token, whichever comes first: every player's page reads it off that; bridge 26 and later):
+ *   { v, id, name, items: [{ id, name, level, cp, left, group, for, page }] } while the GM has a shop open. cp: the price in
+ *   copper, the shop's own percentage counted (null: no price); left: how many there are (null: as many as anybody wants);
+ *   for: a class it suits; page: its page on the Archives of Nethys as 'Equipment 2309', never a link.
+ * BUY (broadcast): { id, tokenId, key, shop, item, n, cp, from }: a player buys n of an item at cp each. The GM Aid keeps
+ *   the stock, so it says yes or no before the player's page takes the coins.
  * All are answered on the GM Aid's damage-result channel. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -30,6 +36,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   const PC = 'com.pf2e-gm-aid/pc', CHANGE = 'com.pf2e-gm-aid/pc-change', ALLY = 'com.pf2e-gm-aid/ally';
   const EXPLORE = 'com.pf2e-gm-aid/explore', DOING = 'com.pf2e-gm-aid/doing', MAX_MINUTES = 1e7;
+  const SHOP = 'com.pf2e-gm-aid/shop', BUY = 'com.pf2e-gm-aid/buy', MAX_ITEMS = 100, MAX_COPPER = 1e9, PAGE_RE = /^[A-Z][A-Za-z]{2,24} [1-9]\d{0,6}$/;
   const V = 1, MAX_RECORDS = 60, MAX_CONDITIONS = 30, MAX_TARGETS = 12, MAX_ROUNDS = 24 * 600;
   const ID_RE = /^[\w-]{1,64}$/, REC_RE = /^[\w:.-]{1,80}$/, KEY_RE = /^(c|pc):[\w-]{1,64}$/, TOKEN_RE = /^[\w-]{1,80}$/;
   const COND_RE = /^[a-z][a-z-]{0,39}$/, TARGET_RE = /^(skill:)?[a-z][a-z0-9' -]{0,50}$/;
@@ -128,5 +135,25 @@
     return Object.assign(out, { ongoing: listOf(d.ongoing, 4, (x) => (typeof x === 'string' ? text(x, 40) : '')), did: listOf(d.did, 12, line), plan: listOf(d.plan, 12, line), open: n(d.open), ahead: n(d.ahead) });
   }
 
-  return { EXPLORE, DOING, exploreState, doingRequest, PC, CHANGE, ALLY, V, record, records, groupOf, conditions, gear, pcState, changeRequest, allyRequest };
+  /** The open shop, as on a token, checked; null when there is none (or nothing in it). */
+  function shopState(d) {
+    if (!isObj(d) || (d.v !== undefined && d.v !== V) || !ID_RE.test(String(d.id))) return null;
+    const items = listOf(d.items, MAX_ITEMS, (x) => {
+      if (!isObj(x) || !ID_RE.test(String(x.id)) || !text(x.name, 80)) return null;
+      const out = { id: String(x.id), name: text(x.name, 80), level: whole(x.level, 0, 30) ? x.level : null, cp: whole(x.cp, 0, MAX_COPPER) ? x.cp : null, left: whole(x.left, 0, 999) ? x.left : null };
+      for (const k of ['group', 'for']) { const s = text(x[k], 40); if (s) out[k] = s; }
+      if (PAGE_RE.test(String(x.page))) out.page = String(x.page);
+      return out;
+    });
+    return items.length ? { v: V, id: String(d.id), name: text(d.name, 60) || 'Shop', items } : null;
+  }
+
+  /** What a player wants to buy, checked, or null. */
+  function buyRequest(d) {
+    if (!isObj(d) || !ID_RE.test(String(d.id)) || !TOKEN_RE.test(String(d.tokenId)) || !KEY_RE.test(String(d.key)) || !String(d.key).startsWith('pc:')) return null;
+    if (typeof d.shop !== 'string' || !ID_RE.test(d.shop) || typeof d.item !== 'string' || !ID_RE.test(d.item) || !whole(d.n, 1, 999) || !whole(d.cp, 0, MAX_COPPER)) return null;
+    return { id: String(d.id), tokenId: String(d.tokenId), key: String(d.key), shop: d.shop, item: d.item, n: d.n, cp: d.cp, from: text(d.from, 60), player: text(d.player, 60) };
+  }
+
+  return { SHOP, BUY, shopState, buyRequest, EXPLORE, DOING, exploreState, doingRequest, PC, CHANGE, ALLY, V, record, records, groupOf, conditions, gear, pcState, changeRequest, allyRequest };
 });

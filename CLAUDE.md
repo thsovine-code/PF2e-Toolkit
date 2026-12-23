@@ -135,6 +135,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - The GM's clock (GM Aid bridge 20, its `src/party-clock.js`): pc-sync.js `EXPLORE` (on the PC's token: { clock: { id, at, total, ran }, init }) and `DOING` (what the player does, or initiative). `O.partyTime` takes it in against
     `tracker.gmClock` ({ id, at, total, ran, ahead }), `partyDue` says what it would do, `doingNow` is what is sent. `ran`: the GM Aid ran the effects down too, so `skip` leaves those to the sync. In syncFromRoom the clock goes before
     `syncGm`; taken later (`followParty`: an Undo, an answer), it needs `late`. App: `gmRuns`, `gmAhead`, `sendDoing`, `sendInit`.
+- Shops (tests in shop.test.js; GM Aid bridge 26, its `src/shop.js` reads the pasted list): pc-sync.js `SHOP` (`shopState`: { id, name, items: [{ id, name, level, cp (the shop's percentage in it already), left (null: any
+  number), group, for, page }] }) is on **one** PC's token for everybody (`OB.shopOf`), and `BUY` (`buyRequest`) is a purchase, passed on by the companion and answered on damage-result.
+  - `player/src/shop.js` (`BLShop`, `SHP`, pure; the page loads it after archives.js): `resolve(items, libs, pages)` = what each is in our lists: the exact name, a scroll or wand by its spell (`C.itemFinder`), the page it links to at that
+    level, the name without its brackets, else only a name. `C.bookEntry` finds the same record from the name alone, since that is all `gearBook` has.
+  - App: `shopWin` (the window), `shopBuys` / `shopWait`, `buyFromShop`, `shopAnswer`: coins and item change only on 'applied', a late one too. The dev room has a shop button.
 - Conditions from a save: `saveConditions(o, degree, castRank)` reads them from the result's line (`putOnTarget`; app `saveCondsOf`,
   `putSaveConds`), for every save spell and ability. Persistent damage can't go to the GM Aid: its damage message has none.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps

@@ -222,7 +222,7 @@
   /** The item you carry already that more of this would join, or null. A rune-bearing "+1 Dagger" isn't another Dagger. */
   function sameAs(ch, tracker, rec) {
     const name = rec.name.toLowerCase();
-    return itemsOf(ch, tracker).find((i) => i.name.toLowerCase() === name || (i.of === rec.name && ['consumable', 'ammo'].includes(i.kind))) || null;
+    return itemsOf(ch, tracker).find((i) => i.name.toLowerCase() === name || (i.of === rec.name && ['consumable', 'ammo'].includes(i.kind) && !/^(?:scroll|wand) of /i.test(i.name))) || null;     // (a Scroll of Fear isn't one of any 1st-rank spell)
   }
   /** A key for an added item: "a:longsword", or "a:longsword:2" while there is one with runes of its own. */
   function freeKey(ch, tracker, name) {

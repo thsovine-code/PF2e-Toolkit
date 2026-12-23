@@ -2,6 +2,7 @@
  * does (see obr-client.js), from a few tokens shaped like the PF2e GM Aid bridge's. */
 (function () {
   const B = 'com.owlbear-rodeo-bubbles-extension/metadata', L = 'com.pf2e-gm-aid/link', T = 'com.pf2e-gm-aid/target';
+  const SHOP = 'com.pf2e-gm-aid/shop', BUY = 'com.pf2e-gm-aid/buy', RESULT = 'com.pf2e-gm-aid/damage-result';
   const I = 'rodeo.owlbear.initiative-tracker/metadata';
   const tok = (id, name, meta, extra) => Object.assign({ id, type: 'IMAGE', layer: 'CHARACTER', name, visible: true, createdUserId: 'gm', metadata: meta }, extra || {});
   let items = [
@@ -41,7 +42,7 @@
       case 'OBR_PLAYER_GET_CONNECTION_ID': return answer(win, m, { connectionId: 'conn-1' });
       // Broadcasts: taken and shown in the console. No Dice+ here, so the companion's rolls fall back to the page's
       // own after its 3-second ready check; damage for the GM Aid is logged, as there is no bridge to take it.
-      case 'OBR_BROADCAST_SEND_MESSAGE': console.info('Broadcast on', m.data.channel, m.data.data); return answer(win, m, {});
+      case 'OBR_BROADCAST_SEND_MESSAGE': console.info('Broadcast on', m.data.channel, m.data.data); answer(win, m, {}); if (m.data.channel === BUY) sell(win, m.data.data); return;
       case 'OBR_BROADCAST_SUBSCRIBE': case 'OBR_BROADCAST_UNSUBSCRIBE': return;
       case 'OBR_SCENE_IS_READY': return answer(win, m, { ready: true });
       case 'OBR_SCENE_ITEMS_GET_ALL_ITEMS': return answer(win, m, { items });
@@ -81,6 +82,22 @@
     changed();
   };
   document.getElementById('hurt-pc').onclick = () => edit('t-bufor', (i) => { i.metadata[B].health = Math.max(0, i.metadata[B].health - 5); return i; });
+  // A shop as the GM Aid opens it, on a PC's token; what is bought is sold here, as the GM Aid would.
+  const WARES = [
+    { id: 'i0', name: 'Charm of Resistance (Cold)', level: 6, cp: 24500, left: 1, group: 'Permanent Items', page: 'Equipment 3065' },
+    { id: 'i1', name: 'Spellstriker Staff', level: 7, cp: 36000, left: 1, group: 'Permanent Items', page: 'Equipment 2258', for: 'Magus' },
+    { id: 'i2', name: 'Wand of Fear', level: 3, cp: 6000, left: 1, group: 'Permanent Items' },
+    { id: 'i3', name: 'Scroll of Ice Storm', level: 7, cp: 7000, left: null, group: 'Consumables', page: 'Spells 2001' },
+    { id: 'i4', name: 'Healing Potion (Minor)', level: 1, cp: 400, left: 3, group: 'Consumables' },
+    { id: 'i5', name: 'Arrows', level: 0, cp: 10, left: null, group: 'Consumables' },
+    { id: 'i6', name: "The Baker's Best Pie", level: null, cp: 50, left: null, group: 'Consumables' }
+  ];
+  document.getElementById('shop').onclick = () => edit('t-bufor', (i) => { if (i.metadata[SHOP]) delete i.metadata[SHOP]; else i.metadata[SHOP] = { v: 1, id: 'dev-shop', name: 'The Gilded Hound', items: JSON.parse(JSON.stringify(WARES)) }; return i; });
+  function sell(win, d) {
+    const s = (items.find((i) => i.metadata[SHOP]) || { metadata: {} }).metadata[SHOP], x = s && s.items.find((y) => y.id === d.item), ok = !!x && (x.left === null || x.left >= d.n);
+    if (ok && x.left !== null) edit('t-bufor', (i) => { i.metadata[SHOP].items.find((y) => y.id === d.item).left -= d.n; return i; });
+    setTimeout(() => win.postMessage({ id: 'OBR_BROADCAST_MESSAGE_' + RESULT, data: { data: { id: d.id, ok, status: ok ? 'applied' : 'refused', message: ok ? '' : 'Sold out.' }, connectionId: 'gm' } }, location.origin), 400);
+  }
   // Owlbear's own bubble editing: click a token's HP to type a new value, as a player or the GM would.
   function render() {
     document.getElementById('tokens').innerHTML = '';

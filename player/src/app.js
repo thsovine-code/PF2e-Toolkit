@@ -5,6 +5,7 @@
   const G = window.BLGear;
   const AR = window.BLArchives;
   const PG = window.BLPages;
+  const SHP = window.BLShop;
   const SV = window.BLStaves;
   const F = window.BLForms;
   const RC = window.BLRecalc;
@@ -120,7 +121,7 @@
     return libsPromise;
   }
 
-  const CATALOG = { list: [] };      // the gear list, kept out of Vue: thousands of items it needn't watch
+  const CATALOG = { list: [], libs: null };      // the gear list and the lists it came with, kept out of Vue: thousands of items it needn't watch
   let pagesPromise = null;
   /** Which items are on which page of the Archives of Nethys, fetched once and only when a link is pasted or an item opened. */
   function loadPages() {
@@ -340,6 +341,9 @@
         hl: null,
         pagesIn: false,                       // the list of Archives pages is here (CATALOG.pages)
         catalog: null,                        // the catalogue window: { search, kind, level, common, shown, n: { name: count }, open: name, ready, error }
+        shopWin: null,                        // the GM's shop, open: { n: { item id: count }, open: item id, search, ready, error, note }
+        shopBuys: {},                         // what the GM Aid was asked to sell: { request id: { who (character id), x (the shop's item), is (SHP.resolve's), n, cp, shop } }
+        shopWait: '',                         // the request still waiting for its answer
         gearDiff: null,                       // after importing a file again: { id, name, rows (G.differences), picks, before: the tracker, full: the character }
         gearBook: saved.gearBook || {},       // what is kept of each item added from the catalogue (C.bookEntry), by name
         gearDrag: null,                       // an item being dragged in the Gear tab: { key, over }
@@ -466,6 +470,33 @@
           const p = G.priceOf(r), n = cat.n[r.name] || (p ? p.per : 1), list = G.costOf(r, n), typed = cat.price[r.name], set = typed !== undefined && typed !== '', cost = set ? G.readMoney(typed) : G.costAt(r, n, cat.percent), own = G.sameAs(this.character, this.tracker, r);
           return { r, n, per: p ? p.per : 1, cost, list, set, bad: set && cost === null, priceText: set ? typed : cost === null ? '' : G.moneyText(cost), have: own ? own.n : 0, short: cost === null ? (set ? 'Type a price such as 3 gp 5 sp' : 'No price in the list: type what you pay') : have === null ? 'Type your coins in first' : cost > have ? 'You have ' + G.moneyText(have) : '' };
         });
+      },
+      /* ----- the shop the GM opened (pc-sync.js SHOP, shop.js) ----- */
+      shop() { return this.linkStatus.level !== 'off' && this.room ? OB.shopOf(this.room.tokens) : null; },
+      shopId() { return this.shop && this.character ? this.shop.id : ''; },
+      /** What each thing in it is, once the lists are here. Worked out again only when the shop's items change, not with every move on the map. */
+      shopItems() {
+        if (!this.shop || !this.shopWin || !this.shopWin.ready) return {};
+        const sig = JSON.stringify([this.pagesIn, this.shop.items.map((x) => [x.id, x.name, x.level, x.cp, x.page])]);
+        if (!this._shopItems || this._shopItems.sig !== sig) this._shopItems = { sig, is: SHP.resolve(this.shop.items, CATALOG.libs, this.pagesIn ? CATALOG.pages : null) };
+        return this._shopItems.is;
+      },
+      /** Why nothing can be bought now, or ''. */
+      shopStop() { return this.linkStatus.level !== 'ok' ? this.linkStatus.text : !this.myToken ? 'No token of yours is linked in this room: the GM links it, or pick it in Settings, Owlbear Rodeo.' : ''; },
+      shopGroups() {
+        const s = this.shop, v = this.gearView, w = this.shopWin;
+        if (!s || !w || !v) return [];
+        const have = v.coinsKnown ? G.worth(v.coins) : null, words = w.search.trim().toLowerCase().split(/\s+/).filter(Boolean), out = [], cls = String(this.character.className || '').toLowerCase();
+        for (const x of s.items) {
+          if (!words.every((q) => (x.name + ' ' + (x.for || '') + ' ' + (x.group || '')).toLowerCase().includes(q))) continue;
+          const is = this.shopItems[x.id] || null, most = x.left === null ? 999 : x.left, n = Math.max(1, Math.min(most, w.n[x.id] || 1)), cost = x.cp === null ? null : x.cp * n, own = is && G.sameAs(this.character, this.tracker, { name: is.name });
+          const short = this.shopStop || (!is ? 'Loading the item list' : x.left === 0 ? 'Sold out' : cost === null ? 'No price: ask the GM' : have === null ? 'Type your coins in first (Gear tab)' : cost > have ? 'You have ' + G.moneyText(have) : this.shopWait ? 'Waiting for the GM Aid' : '');
+          const label = x.group || '';
+          let g = out.find((y) => y.label === label);
+          if (!g) out.push(g = { label, rows: [] });
+          g.rows.push({ x, is, n, most, cost, short, have: own ? own.n : 0, mine: !!x.for && !!cls && x.for.toLowerCase() === cls, url: SHP.urlOf(x), text: w.open === x.id && is && is.spell ? SHP.spellText(is) : '', poor: have !== null && cost !== null && cost > have });
+        }
+        return out;
       },
       tracker() { return this.character ? this.trackers[this.activeId] || null : null; },   // none while its character is unbuilt
       /** The actions of the turn shown (the next one, once yours has ended). */
@@ -1292,6 +1323,10 @@
       },
       gmSignature() { this.sendToGm(); },
       partyKey(v) { if (v) this.followParty(); },
+      shopId(v, was) {
+        if (!v && this.shopWin) { this.shopWin = null; this.flash('The shop has closed.'); }
+        else if (v && v !== was && this.exploring) this.flash('The GM opened a shop: ' + this.shop.name + '.');
+      },
       doingKey: { immediate: true, handler(v) { clearTimeout(this._doing); if (v) this._doing = setTimeout(() => this.sendDoing({ kind: 'doing' }, O.doingNow(this.tracker, this.character)), 600); } },
       hpSignature(sig) {
         if (!sig || !this.linker) return;
@@ -1323,7 +1358,7 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.gearDiff = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
+        if (e.key === 'Escape') { this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.shopWin = null; this.gearDiff = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
       });
@@ -3275,6 +3310,53 @@
         const i = this.gearView.items.find((x) => x.key === res.key), at = this.gearView.places.find((p) => p.key === i.place);
         this.flash((paid ? 'Bought ' : 'Added ') + (row.n > 1 ? row.n + ' ' : '') + row.r.name + (paid ? ' for ' + G.moneyText(res.cost) : '') + ': ' + (before ? 'you have ' + i.n + ' now.' : at.label.toLowerCase() + '.'));
       },
+      /* ---------- The GM's shop ---------- */
+      async openShopWin() {
+        this.shopWin = { n: {}, open: '', search: '', ready: false, error: '', note: '' };
+        this.$nextTick(() => { const el = document.querySelector('.shop-box .fx-search'); if (el) el.focus(); });
+        try {
+          CATALOG.libs = await loadLibs();
+          // the Archives' pages only help to tell items apart: without them the names do
+          try { await loadPages(); this.pagesIn = true; } catch (e) { /* by name */ }
+          if (this.shopWin) this.shopWin.ready = true;
+        } catch (e) { if (this.shopWin) this.shopWin.error = 'Could not load the item list (' + e.message + '). Close this and try again.'; }
+      },
+      setShopCount(r, ev) { const n = Math.max(1, Math.min(r.most, Math.trunc(Number(ev.target.value)) || 1)); this.shopWin.n[r.x.id] = n; ev.target.value = n; },
+      /** Asks the GM Aid, which keeps the stock. The coins go, and the item comes, once it says yes (shopAnswer). */
+      buyFromShop(r) {
+        if (r.short) return;
+        const id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        if (!this.linker.send({ type: 'buy', id, tokenId: this.myToken.id, shop: this.shop.id, item: r.x.id, n: r.n, cp: r.x.cp, from: this.character.name })) { this.shopWin.note = 'Not linked just now: nothing was bought.'; return; }
+        this.shopBuys[id] = { who: this.activeId, x: r.x, is: r.is, n: r.n, cp: r.x.cp, shop: this.shop.name };
+        this.shopWait = id;
+        this.shopWin.note = '';
+        setTimeout(() => {
+          if (this.shopWait !== id) return;
+          this.shopWait = '';
+          if (this.shopWin) this.shopWin.note = 'No answer from the GM Aid about ' + r.x.name + ', so nothing was bought. If it says yes later, you get it then: ask the GM before trying again.';
+        }, GM_WAIT);
+      },
+      async shopAnswer(m, said) {
+        if (m.ok !== false && m.status !== 'applied') return;              // on its way
+        const b = this.shopBuys[m.id], what = (b.n > 1 ? b.n + ' ' : '') + b.is.name;
+        delete this.shopBuys[m.id];
+        const done = () => { if (this.shopWait === m.id) this.shopWait = ''; };
+        if (m.ok === false) { done(); if (this.shopWin) this.shopWin.note = 'Not bought: ' + (said || 'the GM Aid said no.'); else this.flash('Not bought: ' + (said || 'the GM Aid said no.')); return; }
+        let book, wand = null;
+        try { const libs = await loadLibs(); book = C.bookEntry(b.is.name, libs); if (b.is.spell && /^Wand /.test(b.is.name)) wand = C.bookEntry('spell:' + b.is.spell.name, libs); } catch (e) { book = null; }      // (fillBook gets it later)
+        done();
+        const res = b.who !== this.activeId || !this.tracker ? { error: 'another character was shown.' } : SHP.buy(this.tracker, this.character, b.is, b.n, b.cp);
+        if (res.error) {
+          // sold there and not taken in here: the player has to know, as the GM's list says they have it
+          this.addLog({ title: 'The shop sold you ' + what, sub: 'It isn\'t in your gear yet: ' + res.error + ' Add it in the Gear tab, and take ' + G.moneyText(b.cp * b.n) + ' off your coins.' });
+          this.flash('The shop sold you ' + what + ', but it isn\'t in your gear: see the rolls.');
+          return;
+        }
+        if (book) this.gearBook = Object.assign({}, this.gearBook, { [b.is.name]: book }, wand ? { ['spell:' + b.is.spell.name]: wand } : null);
+        this.setTracker(wand ? SV.setWand(res.tracker, res.key, b.is.spell.name, b.is.rank) : res.tracker);
+        this.addLog({ title: 'Bought ' + what, sub: G.moneyText(b.cp * b.n) + ' at ' + b.shop + '. It is in your gear. To return it, press Undo and tell the GM, who puts it back in the shop.' });
+        if (this.shopWin) { delete this.shopWin.n[b.x.id]; this.shopWin.note = 'Bought ' + what + ' for ' + G.moneyText(b.cp * b.n) + '.'; } else this.flash('Bought ' + what + ' for ' + G.moneyText(b.cp * b.n) + '.');
+      },
       setCatalogCount(row, ev) { const n = Math.max(1, Math.min(999, Math.trunc(Number(ev.target.value)) || row.per)); this.catalog.n[row.r.name] = n; delete this.catalog.price[row.r.name]; ev.target.value = n; },
       /** What the player pays for a row, typed over the list's price: for the whole count. Emptied, it is the list's again. */
       setCatalogPrice(row, ev) { this.catalog.price[row.r.name] = ev.target.value.trim(); this.$nextTick(() => { const x = this.catalogRows.find((y) => y.r === row.r); if (x) ev.target.value = x.priceText; }); },
@@ -3736,6 +3818,7 @@
             if (m.status === 'applied' || m.status === 'refused') this.turnSendId = null;
             return;
           }
+          if (this.shopBuys[m.id]) { this.shopAnswer(m, said); return; }
           const e = this.log.find((x) => x.sendId === m.id);
           if (e) e.sendNote = m.ok === false ? 'Not sent: ' + (said || 'refused') : said || 'Sent to the GM.';
           const t = this.targets.find((x) => (x.conditions || []).some((c) => c.sent === m.id));

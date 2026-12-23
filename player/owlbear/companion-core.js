@@ -164,6 +164,17 @@
       if (!at || !msg || !(msg.kind === 'init' ? at.init : at.clock)) return reply(false, 'refused', 'The GM Aid isn\'t taking that.');
       try { remember(msg.id); await obr.broadcast.send(PS.DOING, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
     }
+    /* Something bought from the shop the GM has open: passed on for the player's own PC while there is a shop. */
+    async function sendBuy(raw) {
+      const reply = (ok, status, message) => link && link.send({ type: 'damage-result', id: raw && String(raw.id || '').slice(0, 64), ok, status, message });
+      if (!obr.broadcast || typeof raw.tokenId !== 'string') return reply(false, 'refused', 'This Owlbear page cannot pass that on.');
+      let all;
+      try { all = await obr.items.getAll(); } catch (e) { return reply(false, 'refused', 'The map is not open.'); }
+      const item = all.find((i) => i.id === raw.tokenId), msg = PS.buyRequest(Object.assign({}, raw, { key: item && OB.linkOf(item), player: (player && player.name) || '' }));
+      if (!msg) return reply(false, 'refused', 'Your token isn\'t linked to your character in the GM Aid.');
+      if (!OB.shopOf(all)) return reply(false, 'refused', 'That shop has closed.');
+      try { remember(msg.id); await obr.broadcast.send(PS.BUY, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
+    }
     function onMessage(msg) {
       if (msg.type === 'hello') sendRoom(true);
       else if (msg.type === 'hp') putHp(msg);
@@ -174,6 +185,7 @@
       else if (msg.type === 'pc-change') sendShared(msg, false);
       else if (msg.type === 'ally') sendShared(msg, true);
       else if (msg.type === 'doing') sendDoing(msg);
+      else if (msg.type === 'buy') sendBuy(msg);
       else if (msg.type === 'peers') {
         const had = ledgers;
         ledgers = msg.ledger | 0;

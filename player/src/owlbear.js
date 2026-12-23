@@ -178,6 +178,7 @@
       if (key && m[TURN]) metadata[TURN] = m[TURN];
       if (key && m[PS.PC]) metadata[PS.PC] = m[PS.PC];
       if (key && m[PS.EXPLORE]) metadata[PS.EXPLORE] = m[PS.EXPLORE];
+      if (key && m[PS.SHOP]) metadata[PS.SHOP] = m[PS.SHOP];
       if (init) metadata[INIT] = init;
       out.push({ id: item.id, type: item.type, layer: item.layer, name: String(item.name || '').slice(0, 60), visible: item.visible !== false, createdUserId: item.createdUserId || null, metadata });
       if (out.length >= 100) break;
@@ -189,6 +190,11 @@
   function pcOf(item) { return isToken(item) && (linkOf(item) || '').startsWith('pc:') ? PS.pcState(metaOf(item)[PS.PC]) : null; }
   /** The GM's party clock, off a PC's token (PS.exploreState), or null: none, or a GM Aid from before. */
   function exploreOf(item) { return isToken(item) && (linkOf(item) || '').startsWith('pc:') ? PS.exploreState(metaOf(item)[PS.EXPLORE]) : null; }
+  /** The shop the GM has open (PS.shopState), or null. It is on one PC's token, whoever's that is. */
+  function shopOf(items) {
+    for (const i of items || []) { const s = isToken(i) && (linkOf(i) || '').startsWith('pc:') ? PS.shopState(metaOf(i)[PS.SHOP]) : null; if (s) return s; }
+    return null;
+  }
   /** Those who can be healed or given an effect through the GM Aid: the PCs but yours, then the living creatures on your side in a
    * live encounter. [{ id (token), key, name, pc, hp, maxHp, mode: 'ask' | 'auto', conditions, effects (records) }]. */
   function allies(items, myId) {
@@ -266,5 +272,5 @@
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, TURN, PC: PS.PC, pcOf, exploreOf, allies, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
+  return { BUBBLES, LINK, TARGET, INIT, TURN, PC: PS.PC, pcOf, exploreOf, shopOf, allies, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
 });

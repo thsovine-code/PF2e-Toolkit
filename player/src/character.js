@@ -587,9 +587,30 @@
    * They are the player's, in the tracker (gear.js, added), and the lists are too big to load each time the page opens. So the page keeps what
    * it needs of each: its record, what was written by hand for it, and its traits' texts. */
   /** { build, rec, hand, traits, runes, plain } for an item by its name; rec is null when the list has none by it. */
+  /* Names a shop gives (shop.js), by the gear list's: exact is the item itself; near is it without a choice in brackets ("Charm of Resistance
+   * (Cold)"), never without a grade ("(Greater)"), which would be another item; spellItem is a scroll or wand named for its spell. */
+  const GRADE = /\b(?:minor|lesser|moderate|greater|major|true|supreme|standard|type|rank|level|[ivx]+)\b|\d/i;
+  const ordinal = (n) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
+  function finderOf(L) {
+    const gear = L.gear;
+    return {
+      exact: (name) => (gear ? gear.get(key(name)) || itemRecord(gear, name) : null),
+      near(name) { const m = /^(.+?) \(([^()]+)\)$/.exec(String(name).trim()); return gear && m && !GRADE.test(m[2]) ? Ref.find(gear, m[1]) : null; },
+      /** { name, rec, spell, rank } or null. level: the item's, which tells the rank (null: from the name, else the spell's own). */
+      spellItem(name, level) {
+        const m = /^(?:Magic )?(Scroll|Wand) of (.+?)(?: \(Rank (\d+)\))?$/i.exec(String(name).trim()), scroll = m && /scroll/i.test(m[1]);
+        const sp = m && gear && L.lookupSpell ? L.lookupSpell(m[2]) : null, told = Number.isInteger(level) ? (scroll ? level + 1 : level - 1) / 2 : NaN;
+        if (!sp || !(sp.rank >= 1)) return null;
+        const rank = Number(m[3]) || (Number.isInteger(told) && told >= sp.rank && told <= 10 ? told : sp.rank);
+        const rec = Ref.find(gear, scroll ? 'Scroll of ' + ordinal(rank) + '-rank Spell' : 'Magic Wand (' + ordinal(rank) + '-Rank Spell)');
+        return rec ? { name: (scroll ? 'Scroll of ' : 'Wand of ') + sp.name + (rank > sp.rank ? ' (Rank ' + rank + ')' : ''), rec, spell: sp, rank } : null;
+      }
+    };
+  }
+  const itemFinder = (libs) => finderOf(libsOf(libs));
   function bookEntry(name, libs) {
     if (/^spell:/.test(name)) return { build: BUILD, spell: SP.find(libsOf(libs).spells, name.slice(6)) || null };      // the spell in a wand (withWands)
-    const L = libsOf(libs), rec = L.gear ? L.gear.get(key(name)) || itemRecord(L.gear, name) : null, traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
+    const L = libsOf(libs), it = finderOf(L), rec = it.exact(name) || (it.spellItem(name, null) || {}).rec || it.near(name), traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
     for (const t of rec && tl ? (rec.traits || []).map(key) : []) { const r = traitText(tl, t); if (r) traits[t] = r; }
     const hand = rec && libs.abilities && libs.abilities[rec.name], staff = staffSpells(rec, L.lookupSpell);
     return Object.assign({ build: BUILD, rec }, runesFor(name, rec, L.gear), hand ? { hand } : null, staff.length ? { staff } : null, { traits });
@@ -1358,5 +1379,5 @@
     return best;
   }
 
-  return { BUILD, isIkon, ikonAction, isEidolon, eidolonActions, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, isIkon, ikonAction, isEidolon, eidolonActions, itemFinder, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

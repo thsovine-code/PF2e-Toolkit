@@ -908,6 +908,9 @@ of 10 minutes). Linked to Owlbear, the page switches by itself when an encounter
 - **Roll initiative** uses what you were doing: Avoid Notice rolls Stealth, Scout gives its bonus (you too), and Defend raises the
   shield in your hand until your first turn. You can pick another skill, and switch on an ally's Scout or a feat that only counts
   sometimes. It starts the encounter, with your first turn still to come.
+- **A shop the GM opens** shows as a bar in Exploration, with **Look around**. It has the GM's prices and what is left of each item, and
+  each item's rules text when you click its name. **Buy** asks the GM Aid first; once it says yes, the coins go and the item is in your
+  gear, as one Undo step. Type your coins in on the Gear tab first if your file doesn't have them. Needs the Owlbear link.
 - Each thing the app does by itself here has a switch in Settings, Automation.
 
 **Turn buttons.**
@@ -1033,6 +1036,11 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   travelling, what filled the time and what you plan, and gets the initiative you roll. Settings, Automation has a switch
   for each. Without the link, your own clock works as before.
 
+- **Shops.** The GM pastes a shop into the GM Aid's Exploration view (the Markdown a shop generator such as Shopfinder2e gives) and
+  presses **Show to players**. The GM Aid keeps the stock, so two players can't both buy the last one, and tells the GM who bought
+  what. To return something, press Undo, and the GM puts it back in the shop. A staff, wand or scroll works as one you added yourself;
+  an item the app doesn't know goes in your gear by its name.
+
 **Linking.** In Owlbear, click the Bone Ledger extension's button, then **Open Bone Ledger**. The page opens linked,
 and stays linked in that browser. For another device, **Copy** the link there, or paste it in Settings, Owlbear Rodeo.
 **Unlink** is in Settings too. The header's **Owlbear** chip shows the link: green when linked, amber when waiting.
@@ -1043,7 +1051,7 @@ waits in a box at the bottom of the GM Aid, with Apply, Apply as sent, and ×) o
 takes it back). It is Off by default. "Conditions from players' Bone Ledger" works the same way for conditions (Off by
 default). "Share PCs' conditions and effects" (on by default) and healing and effects for allies (applied at once by
 default; Ask me or Off instead) are there too, and need the GM Aid's bridge version 19. "Share the exploration clock" and
-"Take initiative from players" (both on by default) need version 20. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
+"Take initiative from players" (both on by default) need version 20, and shops version 26. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
 encounter tracker" on, and the live encounter as the open tab. Either way the GM's Owlbear gets a notice for each.
 Encounters must be marked live (the tab's menu, Make live in Owlbear) for
 players to see their creatures. In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
