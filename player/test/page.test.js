@@ -128,3 +128,19 @@ test('page: Import asks for the JSON ID, and the page may ask Pathbuilder and no
   // closed while Pathbuilder answers: nothing is imported behind the player's back
   assert.match(app, /if \(this\.importAsk !== a\) return;\s*if \(r\.error\)/);
 });
+
+test('page: no name is used twice among the app\'s data, computed values and methods', () => {
+  // Vue takes the data over a method of the same name without an error: opening an added weapon in Gear stopped the page
+  // when the Skills tab's list of ranks took the name of the function that Gear calls (rankChoices).
+  const root = app.slice(app.search(/\n  const ROOT = \{/), app.indexOf('Vue.createApp(ROOT)')), found = {};
+  let part = null;
+  for (const line of root.split(/\r?\n/)) {
+    const m = /^    ([a-z]+)\b/.exec(line);
+    if (m) { part = m[1]; continue; }
+    if (!['data', 'computed', 'methods'].includes(part)) continue;
+    const name = new RegExp('^ {' + (part === 'data' ? 8 : 6) + '}(?:async )?([A-Za-z_$][\\w$]*)\\s*[(:,]').exec(line);
+    if (name && !['if', 'for', 'while', 'switch', 'return'].includes(name[1])) (found[name[1]] = found[name[1]] || []).push(part);
+  }
+  for (const [name, where] of [['prefs', 'data'], ['cards', 'computed'], ['rankChoices', 'methods']]) assert.deepEqual(found[name], [where], name);
+  assert.deepEqual(Object.entries(found).filter(([, where]) => where.length > 1), []);
+});

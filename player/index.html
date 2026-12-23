@@ -856,7 +856,7 @@
               </div>
               <div class="sk-more" v-if="r.open">
                 <label class="quiet" v-if="r.ask">A PDF doesn't give the rank. Yours is
-                  <select class="rank-pick" :value="r.rank || ''" @change="setSkillRank(r, $event.target.value)"><option value="">not set</option><option v-for="k in rankChoices" :key="k.key" :value="k.key">{{ k.label }}</option></select></label>
+                  <select class="rank-pick" :value="r.rank || ''" @change="setSkillRank(r, $event.target.value)"><option value="">not set</option><option v-for="k in skillRankChoices" :key="k.key" :value="k.key">{{ k.label }}</option></select></label>
                 <div class="grid lines" v-if="r.cards.length"><option-card v-for="c in r.cards" :key="c.o.id" :c="c" :line="true"></option-card></div>
                 <p class="quiet" v-else>No action of yours uses it.</p>
               </div>
@@ -1907,6 +1907,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=499a4eef"></script>
+<script src="src/app.js?v=139ff869"></script>
 </body>
 </html>

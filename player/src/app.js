@@ -406,7 +406,7 @@
         spellSearch: '',       // and the Spells and Details tabs' own
         detailSearch: '',
         mainTabs: MAIN_TABS,
-        rankChoices: PG.RANKS.map((r) => ({ key: r, label: PG.RANK_NAME[r] })),
+        skillRankChoices: PG.RANKS.map((r) => ({ key: r, label: PG.RANK_NAME[r] })),
         healFor: '',           // who your next healing is for, picked in Allies or on a healing card: 'me', an ally's id, or ''
         healAmount: '',        // the HP typed in the picked ally's row
         give: null,            // the window that gives healing or an effect to allies: { kind, effect | amount, title, picked, entry }
