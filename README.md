@@ -511,6 +511,14 @@ attack that belongs to a stance says which one to enter first.
 - **Tactics prepared** (in the States panel): pick the tactics you prepared today; only those are among your cards, and a search finds the rest.
 - **Your eidolon's own actions** are cards from the level it gets them, with your spell DC. Its attack and damage numbers aren't in the file, so its Strikes are rolled by hand.
 
+**The classes done first, and some spells.**
+
+- **Champion:** your cause's reaction (Retributive Strike, Liberating Step, Selfish Shield and the rest) has its card, with the resistance it gives worked out.
+- **Gunslinger:** your way's reload and deeds have their cards, at levels 1, 9 and 15.
+- **Initiative:** a free action used as you roll initiative (Ten Paces, Swaggering Initiative) is a switch where you roll it, off until you turn it on.
+- **Necromancer:** the extra dice Thrall Charge gets with a greater thrall are switches on its card.
+- **Spells of 1 to 3 actions** (Force Barrage, Force Rain, Concordant Choir, Rip the Spirit and others) deal the damage of the number of actions you use.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.

@@ -2064,7 +2064,7 @@
     const cf = confluxStrike(o);
     if (cf) return cf.count;
     if (o.strike || o.cost === 'reaction') return 0;
-    const m = MAKES_STRIKES.exec(o.text || '');
+    const m = MAKES_STRIKES.exec((o.makes ? o.makes + ' ' : '') + (o.text || ''));
     if (!m) return 0;
     return /\bcounts as two attacks\b/i.test(o.text) ? 2 : COUNT_WORD[m[1].toLowerCase()];
   }
@@ -2123,7 +2123,8 @@
       unarmed: /\bunarmed\b/i.test(m[0]),
       twoHanded,
       eachWeapon: /\bone with each\b/i.test(text),
-      extraDice: /\bextra die of weapon damage\b/i.test(text) ? (level >= 18 && /\b18th\b/.test(text) ? 3 : level >= 10 && /\b10th\b/.test(text) ? 2 : 1) : 0,
+      // (with a list of its own the pick says whether there is one: Vital Shot)
+      extraDice: /\bextra die of weapon damage\b/i.test(text) && !(o.choose || []).some((x) => x.dice) ? (level >= 18 && /\b18th\b/.test(text) ? 3 : level >= 10 && /\b10th\b/.test(text) ? 2 : 1) : 0,
       rollTwice: /\broll twice on the attack roll and use the higher\b/i.test(text),
       finisher: o.traits.includes('finisher'),
       hit: says.filter((s) => /\b(?:if|when) (?:you|it|this Strike|the Strike|the attack|both|either) (?:hits?|deals? damage)\b|\bIf you hit and damage\b/i.test(s) && !/\bextra die of weapon damage\b/i.test(s)),
@@ -3323,7 +3324,9 @@
     const on = tracker.ongoing || [], next = on.includes(key) ? on.filter((k) => k !== key) : on.length === 1 && togetherBy(ch, on[0], key) ? on.concat(key) : [key];
     return Object.assign({}, tracker, { ongoing: next });
   }
-  const textLines = (ch, fn) => { for (const o of ch.options.concat(ch.passives || [])) if (o.cost === null || o.cost === undefined) String(o.text || '').split(/(?<=[.!?])\s+|\n+/).forEach((s, i, all) => fn(o, s, all[i + 1] || '')); };
+  // (and the free actions for the moment you roll initiative: a switch there, since using one is your choice)
+  const atInit = (o) => o.cost === 'free' && /\broll initiative\b/i.test(o.trigger || '');
+  const textLines = (ch, fn) => { for (const o of ch.options.concat(ch.passives || [])) if (o.cost === null || o.cost === undefined || atInit(o)) String(o.text || '').split(/(?<=[.!?])\s+|\n+/).forEach((s, i, all) => fn(o, s, all[i + 1] || '')); };
   /** The bonus your Scout gives the party's initiative, you included: { value, from }. */
   function scoutBonus(ch) {
     const out = { value: 1, from: null };
@@ -3339,7 +3342,7 @@
       if (!m) return;
       const [, before, n, type, what, after] = m;
       const skill = /\bPerception\b/.test(what) || /^ when (?:using|you roll) Perception\b/i.test(after) ? 'perception' : (/^ when you roll (\w+) for\b/i.exec(after) || [])[1];
-      const always = /^(?:in addition, |additionally, )?$/i.test(before) && !/\b(?:when|if|while|made in|against(?! hazards))\b/i.test(what.replace(/\b(?:and )?when using Perception for\b/i, '')) && (!!skill || /^\.?$/.test(after)) ;
+      const always = !atInit(o) && /^(?:in addition, |additionally, )?$/i.test(before) && !/\b(?:when|if|while|made in|against(?! hazards))\b/i.test(what.replace(/\b(?:and )?when using Perception for\b/i, '')) && (!!skill || /^\.?$/.test(after)) ;
       let value = Number(n);
       const up = /^At (\d+)\w+ level, this \w+ bonus increases to \+(\d+)(?:, and at (\d+)\w+ level, to \+(\d+))?/i.exec(next);
       if (up) value = up[3] && ch.level >= Number(up[3]) ? Number(up[4]) : ch.level >= Number(up[1]) ? Number(up[2]) : value;

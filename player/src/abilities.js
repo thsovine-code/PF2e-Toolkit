@@ -59,7 +59,7 @@
     if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
     if (o.item && o.item.byHand) return true;               // written by hand: what it does is on its effect, or left to its words on purpose
     // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
-    if (kind === 'spell') return !!O.carriesSpell(o);
+    if (kind === 'spell') return !!o.by || !!O.carriesSpell(o);
     const th = o.thralls || {};      // what the thralls it destroys give (options.js thrallUse)
     if (kind === 'damage' && th.drain) return true;
     if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap || o.regain || o.fast)) return true;
@@ -96,6 +96,7 @@
       if (SE.known((ch && ch.sheet) || {}, (ch && ch.companions) || []).some((x) => C.key(x.name) === name)) return true;
     }
     if (kind === 'healing' && ((o.ability && o.ability.heal) || o.rider || O.vitalKind(o) || O.healSpell(o, ch, {}) || O.healingCheck(o, ch, 0))) return true;
+    if (kind === 'bonus' && O.initiativeBonuses({ level: 1, options: [o], passives: [] }).length) return true;      // on Roll initiative
     if (O.skillAction(o)) return true;
     if (kind === 'bonus' && O.cardEffect(o, ch || {}, o.spell && o.spell.rank)) return true;
     return false;
