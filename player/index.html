@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=0ba077b5">
+<link rel="stylesheet" href="src/styles.css?v=1be021ca">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -275,19 +275,47 @@
       <button class="btn small fx-all" v-if="catalogFound.length > catalog.shown" @click="catalog.shown += 40">Show more</button>
     </div>
   </div>
-  <!-- The GM's shop: its own prices and stock; buying asks the GM Aid first -->
-  <div class="restore-veil" v-if="shopWin && shop && gearView" @click.self="shopWin = null">
+  <!-- The GM's shops and loot containers, a tab for each. A shop has its own prices and stock; buying and looting ask the GM Aid first -->
+  <div class="restore-veil" v-if="shopWin && stall && gearView" @click.self="shopWin = null">
     <div class="restore-box cat-box shop-box" role="dialog" aria-modal="true" aria-labelledby="shop-title">
-      <div class="fx-head"><h3 id="shop-title">{{ shop.name }}</h3>
+      <div class="fx-head"><h3 id="shop-title">{{ stalls.length > 1 ? 'Shops and loot' : stall.name }}</h3>
         <span class="quiet">{{ gearView.coinsKnown ? 'You have ' + (['pp', 'gp', 'sp', 'cp'].filter((k) => gearView.coins[k]).map((k) => gearView.coins[k] + ' ' + k).join(', ') || 'no coins') : '' }}</span>
         <button class="mini" @click="shopWin = null" aria-label="Close" title="Close">&times;</button></div>
-      <input type="search" class="fx-search" v-model="shopWin.search" placeholder="Search this shop" aria-label="Search this shop">
+      <div class="stall-tabs" v-if="stalls.length > 1" role="tablist" aria-label="Shops and loot" @keydown.right.prevent="nextStall(1)" @keydown.left.prevent="nextStall(-1)">
+        <button type="button" v-for="s in stalls" :key="s.id" role="tab" :class="{ on: s.id === stall.id }" :aria-selected="s.id === stall.id" :tabindex="s.id === stall.id ? 0 : -1" @click="pickStall(s.id)"><b>{{ s.name }}</b><span>{{ s.note }}</span></button>
+      </div>
+      <input type="search" class="fx-search" v-if="shop" v-model="shopWin.search" placeholder="Search this shop" aria-label="Search this shop">
       <p class="gwarn" v-if="shopWin.error || shopStop">{{ shopWin.error || shopStop }}</p>
-      <p class="gwarn" v-else-if="!gearView.coinsKnown">Your file doesn't say how many coins you have: type them in on the Gear tab to buy here.</p>
+      <p class="gwarn" v-else-if="shop && !gearView.coinsKnown">Your file doesn't say how many coins you have: type them in on the Gear tab to buy here.</p>
       <p class="quiet" v-else-if="!shopWin.ready">Loading the item list&hellip;</p>
-      <p class="shop-note" role="status">{{ shopWait ? 'Asking the GM Aid\u2026' : shopWin.note }}</p>
-      <p class="quiet" v-if="!shopGroups.length">Nothing matches.</p>
-      <div class="cat-list shop-list">
+      <p class="shop-note" role="status">{{ shopWait || (lootAsk && lootAsk.id) ? 'Asking the GM Aid\u2026' : lootAsk ? 'Rolling\u2026' : shopWin.note }}</p>
+      <div class="loot-page" v-if="loot">
+        <p class="quiet">{{ loot.full }} of {{ loot.cells.length }} slots have something in them. Roll any dice you like: their total is the slot you reach into.{{ loot.left === null ? '' : loot.left ? ' You have ' + loot.left + (loot.left === 1 ? ' roll' : ' rolls') + ' here.' : ' You have no rolls left here.' }}</p>
+        <section class="loot-find" v-if="loot.find" aria-label="What you found">
+          <p class="quiet">You rolled {{ loot.find.total }}{{ loot.find.dice ? ' on ' + loot.find.dice : '' }}. In slot {{ loot.find.slot }}:</p>
+          <h4>{{ loot.find.x ? loot.find.x.name : 'Something' }}</h4>
+          <p class="quiet" v-if="loot.find.x">{{ [loot.find.x.level === null ? '' : 'level ' + loot.find.x.level, loot.find.x.cp === null ? '' : 'worth ' + moneyText(loot.find.x.cp)].filter(Boolean).join(' \u00b7 ') }}</p>
+          <p class="loot-choice"><button type="button" class="btn small gold" :disabled="loot.busy" @click="decideLoot('take')" title="It goes in your gear, for free">Take it</button>
+            <button type="button" class="btn small" :disabled="loot.busy" @click="decideLoot('leave')" title="It stays in its slot. This was your roll all the same">Leave it</button></p>
+          <ware-about v-if="loot.about" :r="loot.about" none="The app has no rules for this item. You can take it, and it goes in your gear by its name."></ware-about>
+        </section>
+        <div class="loot-dice" v-else-if="loot.left !== 0">
+          <span class="loot-die" v-for="d in lootDice" :key="d" role="group" :aria-label="'d' + d">
+            <button type="button" class="mini-btn" :disabled="!loot.picked[d]" @click="pickDie(d, -1)" :aria-label="'One d' + d + ' fewer'">&minus;</button>
+            <button type="button" class="mini-btn" :class="{ primary: loot.picked[d] }" @click="pickDie(d, 1)" :aria-label="'One d' + d + ' more, now ' + (loot.picked[d] || 0)">{{ loot.picked[d] || '' }}d{{ d }}</button></span>
+          <button type="button" class="btn small gold" :disabled="!!loot.stop" :title="loot.stop || 'The total is the slot you reach into'" @click="rollLoot()">Roll {{ loot.dice.text }}</button>
+          <span class="quiet">{{ !loot.dice.text ? 'Click a die to add it.' : 'Slots ' + loot.dice.lo + ' to ' + loot.dice.hi + ': ' + loot.hits + (loot.hits === 1 ? ' has' : ' have') + ' something.' + (loot.dice.hi > loot.cells.length ? ' There are only ' + loot.cells.length + ' slots.' : '') }}</span>
+        </div>
+        <ol class="loot-slots" :class="{ named: loot.known }">
+          <li v-for="c in loot.cells" :key="c.n" :class="{ empty: !c.full, hit: c.hit, on: loot.about && loot.about.n === c.n }" :aria-label="'Slot ' + c.n + ': ' + (c.x ? c.x.name : c.full ? 'something' : 'empty')"><b>{{ c.n }}</b>
+            <button type="button" class="gi-name" v-if="c.x" @click="shopWin.open = shopWin.open === String(c.n) ? '' : String(c.n)" :aria-expanded="!loot.find && shopWin.open === String(c.n)">{{ c.x.name }}</button>
+            <span v-else>{{ c.full ? '?' : 'empty' }}</span></li>
+        </ol>
+        <section class="loot-about" v-if="loot.about && !loot.find" :aria-label="loot.about.x.name"><b>{{ loot.about.x.name }}</b> <span class="quiet">{{ [loot.about.x.level === null ? '' : 'level ' + loot.about.x.level, loot.about.x.cp === null ? '' : 'worth ' + moneyText(loot.about.x.cp)].filter(Boolean).join(' \u00b7 ') }}</span>
+          <ware-about :r="loot.about" none="The app has no rules for this item."></ware-about></section>
+      </div>
+      <p class="quiet" v-if="shop && !shopGroups.length">Nothing matches.</p>
+      <div class="cat-list shop-list" v-if="shop">
         <template v-for="g in shopGroups" :key="g.label">
           <h4 v-if="g.label">{{ g.label }}</h4>
           <ul><li v-for="r in g.rows" :key="r.x.id" :class="{ gone: r.x.left === 0 }">
@@ -301,14 +329,7 @@
               <input type="number" min="1" :max="r.most" inputmode="numeric" v-if="r.most > 1" :value="r.n" @change="setShopCount(r, $event)" :aria-label="'How many ' + r.x.name">
               <button class="mini-btn primary" :disabled="!!r.short" @click="buyFromShop(r)" :title="r.short || 'Put it in your gear and take ' + moneyText(r.cost) + ' off your coins'">{{ r.cost === null ? 'Buy' : 'Buy for ' + moneyText(r.cost) }}</button>
             </span>
-            <div class="gi-more" v-if="shopWin.open === r.x.id">
-              <p v-if="r.url"><a class="aon-link" :href="r.url" target="_blank" rel="noopener noreferrer" :aria-label="'View ' + r.x.name + ' on Archives of Nethys, in a new tab'">View on Archives &#8599;</a></p>
-              <template v-if="r.is && r.is.spell"><p class="quiet">Rank {{ r.is.rank }} spell</p>
-                <p v-for="(p, n) in paragraphs(r.text)" :key="'s' + n" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p></template>
-              <template v-else-if="r.is && r.is.rec"><p class="quiet">{{ gearFacts(Object.assign({}, r.is.rec, { level: 0, price: '' })) }}</p>
-                <p v-for="(p, n) in paragraphs(r.is.rec.text)" :key="n" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p></template>
-              <p class="quiet" v-else-if="r.is">The app has no rules for this item. You can buy it, and it goes in your gear by its name.</p>
-            </div>
+            <ware-about v-if="shopWin.open === r.x.id" :r="r" none="The app has no rules for this item. You can buy it, and it goes in your gear by its name."></ware-about>
           </li></ul>
         </template>
       </div>
@@ -554,9 +575,9 @@
         </section>
 
 
-        <!-- The shop the GM opened in the GM Aid -->
-        <section class="planbar shop-bar" v-if="exploring && shop" aria-label="Shop">
-          <span><b>{{ shop.name }}</b> is open: {{ shop.items.length }} item{{ shop.items.length === 1 ? '' : 's' }}</span>
+        <!-- The shops and loot containers the GM opened in the GM Aid -->
+        <section class="planbar shop-bar" v-if="exploring && stalls.length" aria-label="Shops and loot">
+          <span class="stall-names"><span v-for="s in stalls" :key="s.id"><b>{{ s.name }}</b> <span class="quiet">{{ s.note }}</span></span></span>
           <button type="button" class="btn small gold" @click="openShopWin()">Look around</button>
         </section>
 
@@ -1460,6 +1481,17 @@
     </template>
   </div>
 </template>
+<!-- What an item in the GM's shops and loot is (ware-about) -->
+<template id="ware-about">
+  <div class="gi-more">
+    <p v-if="r.url"><a class="aon-link" :href="r.url" target="_blank" rel="noopener noreferrer" :aria-label="'View ' + r.x.name + ' on Archives of Nethys, in a new tab'">View on Archives &#8599;</a></p>
+    <template v-if="r.is && r.is.spell"><p class="quiet">Rank {{ r.is.rank }} spell</p>
+      <p v-for="(p, n) in paragraphs(r.text)" :key="'s' + n" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p></template>
+    <template v-else-if="r.is && r.is.rec"><p class="quiet">{{ gearFacts(Object.assign({}, r.is.rec, { level: 0, price: '' })) }}</p>
+      <p v-for="(p, n) in paragraphs(r.is.rec.text)" :key="n" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p></template>
+    <p class="quiet" v-else-if="r.is">{{ none }}</p>
+  </div>
+</template>
 <!-- What a feat adds to a Harm or Heal just cast (rider-rows): Sap Life, Communal Healing -->
 <template id="rider-rows">
   <div class="riders" v-if="e.riders">
@@ -1844,17 +1876,17 @@
 <script src="src/forms.js?v=e3d0d72c"></script>
 <script src="src/character.js?v=6b663f3e"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/shop.js?v=111b6a52"></script>
+<script src="src/shop.js?v=0e505447"></script>
 <script src="src/options.js?v=62f03dd0"></script>
 <script src="src/abilities.js?v=109f694c"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
-<script src="src/link.js?v=c6087fa5"></script>
-<script src="../shared/src/pc-sync.js?v=07a952b2"></script>
-<script src="src/owlbear.js?v=8a75fa94"></script>
+<script src="src/link.js?v=f57599cf"></script>
+<script src="../shared/src/pc-sync.js?v=0472a1dd"></script>
+<script src="src/owlbear.js?v=7a1a4492"></script>
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=20ce1fdd"></script>
+<script src="src/app.js?v=3e98dbb3"></script>
 </body>
 </html>

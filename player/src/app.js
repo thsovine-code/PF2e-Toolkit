@@ -341,9 +341,12 @@
         hl: null,
         pagesIn: false,                       // the list of Archives pages is here (CATALOG.pages)
         catalog: null,                        // the catalogue window: { search, kind, level, common, shown, n: { name: count }, open: name, ready, error }
-        shopWin: null,                        // the GM's shop, open: { n: { item id: count }, open: item id, search, ready, error, note }
+        shopWin: null,                        // the GM's shops and loot, open: { tab: the shop's or container's id, n: { item id: count }, open: item id or slot, search, dice: { container id: { sides: count } }, ready, error, note }
         shopBuys: {},                         // what the GM Aid was asked to sell: { request id: { who (character id), x (the shop's item), is (SHP.resolve's), n, cp, shop } }
         shopWait: '',                         // the request still waiting for its answer
+        lootAsk: null,                        // a roll, take or leave the GM Aid hasn't put on the map yet: { id, box, was: lootSig before it }
+        lootSaid: {},                         // { request id: what to say before the GM Aid's answer to it }
+        giftsGot: saved.giftsGot || [],       // ids of what the GM Aid sent for your gear that is in it (or was: Undo), so none goes in twice
         gearDiff: null,                       // after importing a file again: { id, name, rows (G.differences), picks, before: the tracker, full: the character }
         gearBook: saved.gearBook || {},       // what is kept of each item added from the catalogue (C.bookEntry), by name
         gearDrag: null,                       // an item being dragged in the Gear tab: { key, over }
@@ -471,16 +474,40 @@
           return { r, n, per: p ? p.per : 1, cost, list, set, bad: set && cost === null, priceText: set ? typed : cost === null ? '' : G.moneyText(cost), have: own ? own.n : 0, short: cost === null ? (set ? 'Type a price such as 3 gp 5 sp' : 'No price in the list: type what you pay') : have === null ? 'Type your coins in first' : cost > have ? 'You have ' + G.moneyText(have) : '' };
         });
       },
-      /* ----- the shop the GM opened (pc-sync.js SHOP, shop.js) ----- */
-      shop() { return this.linkStatus.level !== 'off' && this.room ? OB.shopOf(this.room.tokens) : null; },
-      shopId() { return this.shop && this.character ? this.shop.id : ''; },
-      /** What each thing in it is, once the lists are here. Worked out again only when the shop's items change, not with every move on the map. */
+      /* ----- the shops and loot containers the GM opened (pc-sync.js SHOP and LOOT, shop.js): one window, with a tab for each ----- */
+      shops() { return this.linkStatus.level !== 'off' && this.room ? OB.shopsOf(this.room.tokens) : []; },
+      boxes() { return this.linkStatus.level !== 'off' && this.room ? OB.lootOf(this.room.tokens) : []; },
+      stalls() {
+        return this.shops.map((s) => ({ id: s.id, loot: false, name: s.name, note: s.items.length + ' item' + (s.items.length === 1 ? '' : 's') }))
+          .concat(this.boxes.map((b) => ({ id: b.id, loot: true, name: b.name, note: b.slots.filter((x) => x !== 0).length + ' of ' + b.slots.length + ' left' })));
+      },
+      /** The tab shown: the one picked, or the first when that has closed. */
+      stall() { const w = this.shopWin; return w ? this.stalls.find((s) => s.id === w.tab) || this.stalls[0] || null : null; },
+      shop() { return this.stall && !this.stall.loot ? this.shops.find((s) => s.id === this.stall.id) : null; },
+      box() { return this.stall && this.stall.loot ? this.boxes.find((b) => b.id === this.stall.id) : null; },
+      stallKey() { return JSON.stringify(this.character ? this.stalls.map((s) => [s.id, s.loot, s.name]) : []); },
+      /** What each thing in it is ({ item id, or slot: SHP.resolve's }), once the lists are here. Worked out again only when its items change, not with every move on the map. */
       shopItems() {
-        if (!this.shop || !this.shopWin || !this.shopWin.ready) return {};
-        const sig = JSON.stringify([this.pagesIn, this.shop.items.map((x) => [x.id, x.name, x.level, x.cp, x.page])]);
-        if (!this._shopItems || this._shopItems.sig !== sig) this._shopItems = { sig, is: SHP.resolve(this.shop.items, CATALOG.libs, this.pagesIn ? CATALOG.pages : null) };
+        const items = this.shop ? this.shop.items : this.box ? this.box.slots.map((x, i) => (x && x !== 1 ? Object.assign({ id: String(i + 1) }, x) : null)).filter(Boolean) : [];
+        if (!items.length || !this.shopWin.ready) return {};
+        const sig = JSON.stringify([this.pagesIn, items.map((x) => [x.id, x.name, x.level, x.cp, x.page])]);
+        if (!this._shopItems || this._shopItems.sig !== sig) this._shopItems = { sig, is: SHP.resolve(items, CATALOG.libs, this.pagesIn ? CATALOG.pages : null) };
         return this._shopItems.is;
       },
+      /** The loot container shown, for you: SHP.lootView's, with about (what you found, or the known item you opened) and stop (why you can't roll). */
+      loot() {
+        const b = this.box, w = this.shopWin;
+        if (!b) return null;
+        const v = SHP.lootView(b, this.myToken && OB.linkOf(this.myToken), w.dice[b.id]), n = v.find ? v.find.slot : Number(w.open), c = v.cells[n - 1], is = this.shopItems[n] || null;
+        return Object.assign(v, { picked: w.dice[b.id] || {}, known: v.cells.some((x) => x.x), busy: !!this.lootAsk,
+          about: c && c.x ? { n, x: c.x, is, url: SHP.urlOf(c.x), text: is && is.spell ? SHP.spellText(is) : '' } : null,
+          stop: this.shopStop || (v.left === 0 ? 'You have no rolls left here' : this.lootAsk ? 'Waiting for the GM Aid' : !v.dice.text ? 'Pick your dice first' : '') });
+      },
+      lootDice() { return SHP.DICE; },
+      /** Your part of the container a request is out for, as text: once it changes, the GM Aid has done it. */
+      lootSig() { return this.lootAsk ? this.lootSigOf(this.lootAsk.box) : ''; },
+      /** What the GM Aid has for your gear, with whether it can be told: '' for nothing. */
+      giftKey() { const t = this.character && this.tracker ? this.myToken : null, ids = t ? OB.giftsOf(t).map((g) => g.id) : []; return ids.length ? [this.activeId, this.linkStatus.level].concat(ids).join(' ') : ''; },
       /** Why nothing can be bought now, or ''. */
       shopStop() { return this.linkStatus.level !== 'ok' ? this.linkStatus.text : !this.myToken ? 'No token of yours is linked in this room: the GM links it, or pick it in Settings, Owlbear Rodeo.' : ''; },
       shopGroups() {
@@ -1323,10 +1350,14 @@
       },
       gmSignature() { this.sendToGm(); },
       partyKey(v) { if (v) this.followParty(); },
-      shopId(v, was) {
-        if (!v && this.shopWin) { this.shopWin = null; this.flash('The shop has closed.'); }
-        else if (v && v !== was && this.exploring) this.flash('The GM opened a shop: ' + this.shop.name + '.');
+      stallKey(v, was) {
+        const now = JSON.parse(v), old = JSON.parse(was), fresh = now.filter((s) => !old.some((o) => o[0] === s[0])), gone = this.shopWin && old.find((o) => o[0] === (this.shopWin.tab || old[0][0]) && !now.some((s) => s[0] === o[0]));
+        if (gone) { this.flash(gone[2] + (gone[1] ? ' has been put away.' : ' has closed.')); if (now.length) this.pickStall(now[0][0]); }
+        if (!now.length) this.shopWin = null;
+        else if (fresh.length && this.exploring) this.flash('The GM opened ' + fresh.map((s) => (s[1] ? 'something to loot: ' : 'a shop: ') + s[2]).join(', ') + '.');
       },
+      lootSig(v) { if (this.lootAsk && v !== this.lootAsk.was) this.lootAsk = null; },
+      giftKey: { immediate: true, handler() { this.takeGifts(); } },
       doingKey: { immediate: true, handler(v) { clearTimeout(this._doing); if (v) this._doing = setTimeout(() => this.sendDoing({ kind: 'doing' }, O.doingNow(this.tracker, this.character)), 600); } },
       hpSignature(sig) {
         if (!sig || !this.linker) return;
@@ -1525,7 +1556,7 @@
        * saved so the page needn't build them at each visit, until local storage has no room for that. */
       saveNow() {
         const all = this.savedCharacters();
-        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt, gmBase: this.gmBase, gearBook: this.gearBook });
+        const write = (characters) => SAVER.save({ characters, trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, backupAt: this.backupAt, gmBase: this.gmBase, gearBook: this.gearBook, giftsGot: this.giftsGot });
         BUILDS.save(this.characters, C.BUILD);
         let r = write(BUILDS.ok() ? ST.slimAll(all, C.BUILD) : all);
         if (!r.ls && !BUILDS.ok()) r = write(ST.slimAll(all, C.BUILD));
@@ -3314,10 +3345,10 @@
         const i = this.gearView.items.find((x) => x.key === res.key), at = this.gearView.places.find((p) => p.key === i.place);
         this.flash((paid ? 'Bought ' : 'Added ') + (row.n > 1 ? row.n + ' ' : '') + row.r.name + (paid ? ' for ' + G.moneyText(res.cost) : '') + ': ' + (before ? 'you have ' + i.n + ' now.' : at.label.toLowerCase() + '.'));
       },
-      /* ---------- The GM's shop ---------- */
-      async openShopWin() {
-        this.shopWin = { n: {}, open: '', search: '', ready: false, error: '', note: '' };
-        this.$nextTick(() => { const el = document.querySelector('.shop-box .fx-search'); if (el) el.focus(); });
+      /* ---------- The GM's shops and loot containers ---------- */
+      async openShopWin(id) {
+        this.shopWin = { tab: id || (this.stalls[0] || {}).id || '', n: {}, open: '', search: '', dice: {}, ready: false, error: '', note: '' };
+        this.$nextTick(() => { const el = document.querySelector('.shop-box .fx-search, .shop-box .stall-tabs .on'); if (el) el.focus(); });
         try {
           CATALOG.libs = await loadLibs();
           // the Archives' pages only help to tell items apart: without them the names do
@@ -3325,6 +3356,15 @@
           if (this.shopWin) this.shopWin.ready = true;
         } catch (e) { if (this.shopWin) this.shopWin.error = 'Could not load the item list (' + e.message + '). Close this and try again.'; }
       },
+      pickStall(id) { Object.assign(this.shopWin, { tab: id, n: {}, open: '', search: '', note: '' }); },
+      /** The arrow keys on the tabs. */
+      nextStall(by) {
+        const n = this.stalls.length, i = this.stalls.findIndex((s) => s.id === this.stall.id);
+        this.pickStall(this.stalls[(i + by + n) % n].id);
+        this.$nextTick(() => { const el = document.querySelector('.stall-tabs .on'); if (el) el.focus(); });
+      },
+      /** A line for the window, or a passing one when it is closed. */
+      tellMarket(text) { if (this.shopWin) this.shopWin.note = text; else if (text) this.flash(text); },
       setShopCount(r, ev) { const n = Math.max(1, Math.min(r.most, Math.trunc(Number(ev.target.value)) || 1)); this.shopWin.n[r.x.id] = n; ev.target.value = n; },
       /** Asks the GM Aid, which keeps the stock. The coins go, and the item comes, once it says yes (shopAnswer). */
       buyFromShop(r) {
@@ -3345,9 +3385,8 @@
         const b = this.shopBuys[m.id], what = (b.n > 1 ? b.n + ' ' : '') + b.is.name;
         delete this.shopBuys[m.id];
         const done = () => { if (this.shopWait === m.id) this.shopWait = ''; };
-        if (m.ok === false) { done(); if (this.shopWin) this.shopWin.note = 'Not bought: ' + (said || 'the GM Aid said no.'); else this.flash('Not bought: ' + (said || 'the GM Aid said no.')); return; }
-        let book, wand = null;
-        try { const libs = await loadLibs(); book = C.bookEntry(b.is.name, libs); if (b.is.spell && /^Wand /.test(b.is.name)) wand = C.bookEntry('spell:' + b.is.spell.name, libs); } catch (e) { book = null; }      // (fillBook gets it later)
+        if (m.ok === false) { done(); this.tellMarket('Not bought: ' + (said || 'the GM Aid said no.')); return; }
+        const book = await this.bookFor(b.is);
         done();
         const res = b.who !== this.activeId || !this.tracker ? { error: 'another character was shown.' } : SHP.buy(this.tracker, this.character, b.is, b.n, b.cp);
         if (res.error) {
@@ -3356,10 +3395,94 @@
           this.flash('The shop sold you ' + what + ', but it isn\'t in your gear: see the rolls.');
           return;
         }
-        if (book) this.gearBook = Object.assign({}, this.gearBook, { [b.is.name]: book }, wand ? { ['spell:' + b.is.spell.name]: wand } : null);
-        this.setTracker(wand ? SV.setWand(res.tracker, res.key, b.is.spell.name, b.is.rank) : res.tracker);
+        this.keepItem(res, b.is, book);
         this.addLog({ title: 'Bought ' + what, sub: G.moneyText(b.cp * b.n) + ' at ' + b.shop + '. It is in your gear. To return it, press Undo and tell the GM, who puts it back in the shop.' });
-        if (this.shopWin) { delete this.shopWin.n[b.x.id]; this.shopWin.note = 'Bought ' + what + ' for ' + G.moneyText(b.cp * b.n) + '.'; } else this.flash('Bought ' + what + ' for ' + G.moneyText(b.cp * b.n) + '.');
+        if (this.shopWin) delete this.shopWin.n[b.x.id];
+        this.tellMarket('Bought ' + what + ' for ' + G.moneyText(b.cp * b.n) + '.');
+      },
+      /** What gearBook keeps of an item from the GM (SHP.resolve's), and of the spell in a wand: { name: record }, or null while the lists can't be had (fillBook gets it later). */
+      async bookFor(is) {
+        try { const libs = await loadLibs(), names = [is.name].concat(this.isWand(is) ? 'spell:' + is.spell.name : []); return Object.fromEntries(names.map((n) => [n, C.bookEntry(n, libs)])); } catch (e) { return null; }
+      },
+      isWand(is) { return !!is.spell && /^Wand /.test(is.name); },
+      /** Puts it in your gear for good: the record first, so the item is whole as it appears. res: SHP.buy's or SHP.take's. */
+      keepItem(res, is, book) {
+        if (book) this.gearBook = Object.assign({}, this.gearBook, book);
+        this.setTracker(this.isWand(is) && res.key ? SV.setWand(res.tracker, res.key, is.spell.name, is.rank) : res.tracker);
+      },
+      /* ---------- Loot: you roll, the GM Aid says what is in that slot ---------- */
+      lootSigOf(boxId) {
+        const b = this.boxes.find((x) => x.id === boxId), key = this.myToken && OB.linkOf(this.myToken);
+        return b ? JSON.stringify([b.finds.filter((f) => f.key === key).map((f) => f.id), b.rolled.filter((r) => r.key === key).map((r) => r.n)]) : '';
+      },
+      pickDie(d, by) { const w = this.shopWin, id = this.box.id; w.dice = Object.assign({}, w.dice, { [id]: SHP.addDie(w.dice[id], d, by) }); },
+      async rollLoot() {
+        const l = this.loot, b = this.box;
+        if (!l || l.stop || l.find) return;
+        const dice = l.dice.text, tokenId = this.myToken.id, wait = this.lootAsk = { id: '', box: b.id, was: this.lootSigOf(b.id) };
+        this.tellMarket('');
+        let r;
+        try { r = await this.rollWith('Loot: ' + b.name, (rng) => Dice.roll(dice, rng), 0, { ok: true }); } catch (e) { this.lootAsk = null; this.flash('The roll went wrong: ' + e.message); return; }
+        this.addLog({ title: 'Loot roll: ' + b.name, sub: dice + ' [' + r.parts.map((p) => p.rolls.join(', ')).join('; ') + ']' + (r.dicePlus ? ' \u00b7 Dice+' : ''), total: r.total });
+        this.askLoot({ kind: 'roll', dice, total: r.total }, wait, tokenId, 'You rolled ' + r.total + '. ');
+      },
+      /** what: 'take' or 'leave'. Taken, it comes with the GM Aid's next word (takeGifts). */
+      decideLoot(what) {
+        const f = this.loot && this.loot.find, b = this.box;
+        if (!f || this.lootAsk) return;
+        this.askLoot({ kind: what, find: f.id }, { box: b.id, was: this.lootSigOf(b.id) }, this.myToken.id, what === 'leave' ? 'You left ' + f.x.name + ' where it was.' : '');
+      },
+      askLoot(what, wait, tokenId, said) {
+        const id = 'l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        if (!this.linker || !this.linker.send(Object.assign({ type: 'looting', id, tokenId, box: wait.box, from: this.character ? this.character.name : '' }, what))) { this.lootAsk = null; this.tellMarket(said + 'Not linked just now: tell the GM.'); return; }
+        this.lootAsk = { id, box: wait.box, was: wait.was };
+        this.lootSaid = Object.assign({}, this.lootSaid, { [id]: said });
+        setTimeout(() => {
+          if (this.lootAsk && this.lootAsk.id === id) this.lootAsk = null;
+          if (this.lootSaid[id] === undefined) return;
+          delete this.lootSaid[id];
+          this.tellMarket((what.kind === 'roll' ? said : '') + 'No answer from the GM Aid: tell the GM.');
+        }, GM_WAIT);
+      },
+      lootAnswer(m, said) {
+        if (m.ok !== false && m.status !== 'applied') return;              // on its way
+        const first = this.lootSaid[m.id];
+        delete this.lootSaid[m.id];
+        if (m.ok === false && this.lootAsk && this.lootAsk.id === m.id) this.lootAsk = null;
+        this.tellMarket((m.ok === false && !/^You rolled/.test(first) ? '' : first) + (m.ok === false ? said || 'The GM Aid said no.' : said));
+      },
+      /** What waits on your token for your gear, taken from a container or given by the GM: in, each once, and the GM Aid told. */
+      async takeGifts() {
+        const key = this.giftKey;
+        if (!key || this._gifts) return;
+        this._gifts = true;
+        try {
+          const who = this.activeId, tok = this.myToken, gifts = OB.giftsOf(tok), fresh = gifts.filter((g) => !this.giftsGot.includes(g.id));
+          if (fresh.length) {
+            const libs = await loadLibs();
+            try { await loadPages(); this.pagesIn = true; } catch (e) { /* by name */ }
+            const is = SHP.resolve(fresh, libs, this.pagesIn ? CATALOG.pages : null), books = {};
+            for (const g of fresh) books[g.id] = SHP.coinsIn(g.name) ? null : await this.bookFor(is[g.id]);
+            if (this.activeId !== who || !this.tracker) return;            // (another character now: this one's wait till they are shown again)
+            for (const g of fresh) this.putGift(g, is[g.id], books[g.id]);
+          }
+          this.tellGifts(gifts.map((g) => g.id), tok.id, 0);
+        } catch (e) { this.flash('Something from the GM waits for your gear: the item list could not be loaded (' + e.message + '). Reload the page to try again.'); }
+        finally { this._gifts = false; if (this.giftKey !== key) this.takeGifts(); }
+      },
+      putGift(g, is, book) {
+        const what = (is.per > 1 ? is.per + ' ' : '') + is.name, res = SHP.take(this.tracker, this.character, is), from = g.from ? 'From ' + g.from + '. ' : '';
+        this.giftsGot = this.giftsGot.concat(g.id).slice(-300);
+        if (res.error) { this.addLog({ title: 'You got ' + what, sub: from + 'It isn\'t in your gear: ' + res.error + ' Write it down.' }); this.tellMarket('You got ' + what + ', but it isn\'t in your gear: ' + res.error); this.save(); return; }
+        this.keepItem(res, is, book);
+        this.addLog({ title: 'You got ' + what, sub: from + (res.key ? 'It is in your gear.' : 'It is with your coins.') + ' To give it back, press Undo and tell the GM.' });
+        this.tellMarket('You got ' + what + ': it is ' + (res.key ? 'in your gear.' : 'with your coins.'));
+      },
+      /** Tells the GM Aid those are in, again while they still wait on the token. */
+      tellGifts(gifts, tokenId, tries) {
+        if (this.linker) this.linker.send({ type: 'looting', kind: 'got', id: 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), tokenId, gifts, from: this.character ? this.character.name : '' });
+        clearTimeout(this._giftTimer);
+        this._giftTimer = setTimeout(() => { const t = this.myToken; if (tries < 5 && t && t.id === tokenId && OB.giftsOf(t).some((g) => gifts.includes(g.id))) this.tellGifts(gifts, tokenId, tries + 1); }, GM_WAIT);
       },
       setCatalogCount(row, ev) { const n = Math.max(1, Math.min(999, Math.trunc(Number(ev.target.value)) || row.per)); this.catalog.n[row.r.name] = n; delete this.catalog.price[row.r.name]; ev.target.value = n; },
       /** What the player pays for a row, typed over the list's price: for the whole count. Emptied, it is the list's again. */
@@ -3823,6 +3946,7 @@
             return;
           }
           if (this.shopBuys[m.id]) { this.shopAnswer(m, said); return; }
+          if (this.lootSaid[m.id] !== undefined) { this.lootAnswer(m, said); return; }
           const e = this.log.find((x) => x.sendId === m.id);
           if (e) e.sendNote = m.ok === false ? 'Not sent: ' + (said || 'refused') : said || 'Sent to the GM.';
           const t = this.targets.find((x) => (x.conditions || []).some((c) => c.sent === m.id));
@@ -4617,6 +4741,13 @@
   app.component('rider-rows', {
     template: '#rider-rows',
     props: { e: { type: Object, required: true } },
+    computed: forwarded.computed,
+    methods: forwarded.methods
+  });
+  /* What an item in the GM's shops and loot is: its page, and its rules or its spell's. r: { x, is, url, text }; none: said when the app has no rules for it. */
+  app.component('ware-about', {
+    template: '#ware-about',
+    props: { r: { type: Object, required: true }, none: { type: String, default: '' } },
     computed: forwarded.computed,
     methods: forwarded.methods
   });

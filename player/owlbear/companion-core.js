@@ -165,16 +165,18 @@
       if (!at || !msg || !(msg.kind === 'init' ? at.init : at.clock)) return reply(false, 'refused', 'The GM Aid isn\'t taking that.');
       try { remember(msg.id); await obr.broadcast.send(PS.DOING, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
     }
-    /* Something bought from the shop the GM has open: passed on for the player's own PC while there is a shop. */
-    async function sendBuy(raw) {
+    /* Something bought from a shop the GM has open (BUY), or a loot container's business (LOOTING): passed on for the player's own
+     * PC while that shop or container is there. That gifts are in their gear is always passed on. */
+    async function sendMarket(raw, loot) {
       const reply = (ok, status, message) => link && link.send({ type: 'damage-result', id: raw && String(raw.id || '').slice(0, 64), ok, status, message });
       if (!obr.broadcast || typeof raw.tokenId !== 'string') return reply(false, 'refused', 'This Owlbear page cannot pass that on.');
       let all;
       try { all = await obr.items.getAll(); } catch (e) { return reply(false, 'refused', 'The map is not open.'); }
-      const item = all.find((i) => i.id === raw.tokenId), msg = PS.buyRequest(Object.assign({}, raw, { key: item && OB.linkOf(item), player: (player && player.name) || '' }));
+      const item = all.find((i) => i.id === raw.tokenId), data = Object.assign({}, raw, { key: item && OB.linkOf(item), player: (player && player.name) || '' }), msg = loot ? PS.lootRequest(data) : PS.buyRequest(data);
       if (!msg) return reply(false, 'refused', 'Your token isn\'t linked to your character in the GM Aid.');
-      if (!OB.shopOf(all)) return reply(false, 'refused', 'That shop has closed.');
-      try { remember(msg.id); await obr.broadcast.send(PS.BUY, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
+      if (!loot && !OB.shopsOf(all).some((s) => s.id === msg.shop)) return reply(false, 'refused', 'That shop has closed.');
+      if (loot && msg.kind !== 'got' && !OB.lootOf(all).some((b) => b.id === msg.box)) return reply(false, 'refused', 'That container has been put away.');
+      try { remember(msg.id); await obr.broadcast.send(loot ? PS.LOOTING : PS.BUY, msg, 'ALL'); reply(true, 'sent', ''); } catch (e) { reply(false, 'refused', 'Owlbear did not pass it on.'); }
     }
     function onMessage(msg) {
       // Whoever speaks is there, though the relay may have left out a page that slept for a while.
@@ -190,7 +192,8 @@
       else if (msg.type === 'pc-change') sendShared(msg, false);
       else if (msg.type === 'ally') sendShared(msg, true);
       else if (msg.type === 'doing') sendDoing(msg);
-      else if (msg.type === 'buy') sendBuy(msg);
+      else if (msg.type === 'buy') sendMarket(msg, false);
+      else if (msg.type === 'looting') sendMarket(msg, true);
       else if (msg.type === 'peers') {
         const had = ledgers;
         ledgers = msg.ledger | 0;

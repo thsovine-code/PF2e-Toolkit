@@ -1040,6 +1040,10 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   presses **Show to players**. The GM Aid keeps the stock, so two players can't both buy the last one, and tells the GM who bought
   what. To return something, press Undo, and the GM puts it back in the shop. A staff, wand or scroll works as one you added yourself;
   an item the app doesn't know goes in your gear by its name.
+- **Loot containers.** The GM can put out a chest, a hoard or a body to search. You see how many slots it has and which are empty, but
+  not what is in them unless the GM shows it. Pick any dice and roll: the total is the slot you reach into, and you take what is there
+  for free or leave it. Each roll gets one result. With several shops and containers open there is one window, with a tab for each.
+  What the GM gives you goes straight into your gear, and coins into your coins.
 
 **Linking.** In Owlbear, click the Bone Ledger extension's button, then **Open Bone Ledger**. The page opens linked,
 and stays linked in that browser. For another device, **Copy** the link there, or paste it in Settings, Owlbear Rodeo.
@@ -1051,7 +1055,7 @@ waits in a box at the bottom of the GM Aid, with Apply, Apply as sent, and ×) o
 takes it back). It is Off by default. "Conditions from players' Bone Ledger" works the same way for conditions (Off by
 default). "Share PCs' conditions and effects" (on by default) and healing and effects for allies (applied at once by
 default; Ask me or Off instead) are there too, and need the GM Aid's bridge version 19. "Share the exploration clock" and
-"Take initiative from players" (both on by default) need version 20, and shops version 26. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
+"Take initiative from players" (both on by default) need version 20, shops version 26, and loot containers version 28. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
 encounter tracker" on, and the live encounter as the open tab. Either way the GM's Owlbear gets a notice for each.
 Encounters must be marked live (the tab's menu, Make live in Owlbear) for
 players to see their creatures. In Owlbear: the Bone Ledger extension enabled in the room, and players able to change

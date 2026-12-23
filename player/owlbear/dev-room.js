@@ -2,7 +2,7 @@
  * does (see obr-client.js), from a few tokens shaped like the PF2e GM Aid bridge's. */
 (function () {
   const B = 'com.owlbear-rodeo-bubbles-extension/metadata', L = 'com.pf2e-gm-aid/link', T = 'com.pf2e-gm-aid/target';
-  const SHOP = 'com.pf2e-gm-aid/shop', BUY = 'com.pf2e-gm-aid/buy', RESULT = 'com.pf2e-gm-aid/damage-result';
+  const SHOP = 'com.pf2e-gm-aid/shop', BUY = 'com.pf2e-gm-aid/buy', LOOT = 'com.pf2e-gm-aid/loot', LOOTING = 'com.pf2e-gm-aid/looting', GIFTS = 'com.pf2e-gm-aid/gifts', RESULT = 'com.pf2e-gm-aid/damage-result';
   const I = 'rodeo.owlbear.initiative-tracker/metadata';
   const tok = (id, name, meta, extra) => Object.assign({ id, type: 'IMAGE', layer: 'CHARACTER', name, visible: true, createdUserId: 'gm', metadata: meta }, extra || {});
   let items = [
@@ -42,7 +42,7 @@
       case 'OBR_PLAYER_GET_CONNECTION_ID': return answer(win, m, { connectionId: 'conn-1' });
       // Broadcasts: taken and shown in the console. No Dice+ here, so the companion's rolls fall back to the page's
       // own after its 3-second ready check; damage for the GM Aid is logged, as there is no bridge to take it.
-      case 'OBR_BROADCAST_SEND_MESSAGE': console.info('Broadcast on', m.data.channel, m.data.data); answer(win, m, {}); if (m.data.channel === BUY) sell(win, m.data.data); return;
+      case 'OBR_BROADCAST_SEND_MESSAGE': console.info('Broadcast on', m.data.channel, m.data.data); answer(win, m, {}); if (m.data.channel === BUY) sell(win, m.data.data); if (m.data.channel === LOOTING) looting(win, m.data.data); return;
       case 'OBR_BROADCAST_SUBSCRIBE': case 'OBR_BROADCAST_UNSUBSCRIBE': return;
       case 'OBR_SCENE_IS_READY': return answer(win, m, { ready: true });
       case 'OBR_SCENE_ITEMS_GET_ALL_ITEMS': return answer(win, m, { items });
@@ -92,11 +92,38 @@
     { id: 'i5', name: 'Arrows', level: 0, cp: 10, left: null, group: 'Consumables' },
     { id: 'i6', name: "The Baker's Best Pie", level: null, cp: 50, left: null, group: 'Consumables' }
   ];
-  document.getElementById('shop').onclick = () => edit('t-bufor', (i) => { if (i.metadata[SHOP]) delete i.metadata[SHOP]; else i.metadata[SHOP] = { v: 1, id: 'dev-shop', name: 'The Gilded Hound', items: JSON.parse(JSON.stringify(WARES)) }; return i; });
+  const open = [], stock = { shop: { id: 'dev-shop', name: 'The Gilded Hound', items: WARES }, shop2: { id: 'dev-shop-2', name: 'Fletcher\'s Stall', items: [WARES[5], Object.assign({}, WARES[4], { left: 1 })] } };
+  const PC = items[0], setMeta = (key, v) => edit(PC.id, (i) => { if (v) i.metadata[key] = JSON.parse(JSON.stringify(v)); else delete i.metadata[key]; return i; });
+  const putShops = () => setMeta(SHOP, open.length ? Object.assign({ v: 1 }, open[0], open.length > 1 ? { more: open.slice(1) } : null) : null);
+  for (const id of ['shop', 'shop2']) document.getElementById(id).onclick = () => { const at = open.indexOf(stock[id]); if (at < 0) open.push(stock[id]); else open.splice(at, 1); putShops(); };
+  const say = (win, d, ok, message) => setTimeout(() => win.postMessage({ id: 'OBR_BROADCAST_MESSAGE_' + RESULT, data: { data: { id: d.id, ok, status: ok ? 'applied' : 'refused', message: message || '' }, connectionId: 'gm' } }, location.origin), 400);
   function sell(win, d) {
-    const s = (items.find((i) => i.metadata[SHOP]) || { metadata: {} }).metadata[SHOP], x = s && s.items.find((y) => y.id === d.item), ok = !!x && (x.left === null || x.left >= d.n);
-    if (ok && x.left !== null) edit('t-bufor', (i) => { i.metadata[SHOP].items.find((y) => y.id === d.item).left -= d.n; return i; });
-    setTimeout(() => win.postMessage({ id: 'OBR_BROADCAST_MESSAGE_' + RESULT, data: { data: { id: d.id, ok, status: ok ? 'applied' : 'refused', message: ok ? '' : 'Sold out.' }, connectionId: 'gm' } }, location.origin), 400);
+    const s = open.find((x) => x.id === d.shop), x = s && s.items.find((y) => y.id === d.item), ok = !!x && (x.left === null || x.left >= d.n);
+    if (ok && x.left !== null) { x.left -= d.n; putShops(); }
+    say(win, d, ok, ok ? '' : 'Sold out.');
+  }
+  // A loot container of 20 with the first three gone, as the GM Aid shows it (its loot.js has the real rules); any number of rolls.
+  const LOOT_ITEMS = ['Healing Potion (Minor)', 'Rope', 'Torch', 'Scroll of Fear', '50 gp', 'Arrows', 'Rusty key', 'Magic Wand of Fear', 'Antidote (Lesser)', 'Dagger', 'Crowbar', '3 gp 5 sp', 'Elixir of Life (Minor)', 'Holy Water', 'A bent spoon', 'Longsword', 'Smokestick (Lesser)', 'Chain Mail', 'Thunderstone (Lesser)', 'Buckler'];
+  const chest = { shown: false, out: false, slots: LOOT_ITEMS.map((name, i) => ({ name, level: i % 4 === 3 ? 3 : null, cp: i % 3 ? null : 400, gone: i < 3, seen: false })), finds: [], n: 0 }, gifts = [];
+  const putLoot = () => setMeta(LOOT, chest.out ? { v: 1, boxes: [{ id: 'dev-chest', name: 'Old chest', each: null, slots: chest.slots.map((x) => (x.gone ? 0 : chest.shown || x.seen ? { name: x.name, level: x.level, cp: x.cp } : 1)), finds: chest.finds, rolled: chest.n ? [{ key: PC.metadata[L].key, n: chest.n }] : [] }] } : null);
+  const putGifts = () => setMeta(GIFTS, gifts.length ? { v: 1, items: gifts } : null);
+  document.getElementById('loot').onclick = () => { chest.out = !chest.out; putLoot(); };
+  document.getElementById('loot-shown').onclick = () => { chest.shown = !chest.shown; putLoot(); };
+  document.getElementById('gift').onclick = () => { gifts.push({ id: 'g' + Date.now(), from: 'The GM', name: 'Healing Potion (Minor)', level: 1, cp: 400 }); putGifts(); };
+  function looting(win, d) {
+    if (d.kind === 'got') { for (const id of d.gifts) { const i = gifts.findIndex((g) => g.id === id); if (i >= 0) gifts.splice(i, 1); } putGifts(); return say(win, d, true); }
+    const x = chest.slots[(d.kind === 'roll' ? d.total : (chest.finds[0] || {}).slot) - 1];
+    if (d.kind === 'roll') {
+      chest.n++;
+      if (x && !x.gone) { x.seen = true; chest.finds = [{ id: d.id, key: d.key, slot: d.total, dice: d.dice, total: d.total }]; }
+      putLoot();
+      return say(win, d, true, x && !x.gone ? 'Slot ' + d.total + ': ' + x.name + '.' : x ? 'Slot ' + d.total + ' is empty.' : 'There is no slot ' + d.total + '.');
+    }
+    if (!x || chest.finds[0].id !== d.find) return say(win, d, false, 'That isn\'t there to take any more.');
+    if (d.kind === 'take') { x.gone = true; gifts.push({ id: d.find, from: 'Old chest', name: x.name, level: x.level, cp: x.cp }); putGifts(); }
+    chest.finds = [];
+    putLoot();
+    say(win, d, true);
   }
   // Owlbear's own bubble editing: click a token's HP to type a new value, as a player or the GM would.
   function render() {

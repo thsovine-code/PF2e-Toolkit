@@ -136,10 +136,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `tracker.gmClock` ({ id, at, total, ran, ahead }), `partyDue` says what it would do, `doingNow` is what is sent. `ran`: the GM Aid ran the effects down too, so `skip` leaves those to the sync. In syncFromRoom the clock goes before
     `syncGm`; taken later (`followParty`: an Undo, an answer), it needs `late`. App: `gmRuns`, `gmAhead`, `sendDoing`, `sendInit`.
 - Shops (tests in shop.test.js; GM Aid bridge 26, its `src/shop.js` reads the pasted list): pc-sync.js `SHOP` (`shopState`: { id, name, items: [{ id, name, level, cp (the shop's percentage in it already), left (null: any
-  number), group, for, page }] }) is on **one** PC's token for everybody (`OB.shopOf`), and `BUY` (`buyRequest`) is a purchase, passed on by the companion and answered on damage-result.
+  number), group, for, page }] }) is on **one** PC's token for everybody (`OB.shopsOf`; more than one open shop is in its `more`), and `BUY` (`buyRequest`) is a purchase, passed on by the companion and answered on damage-result.
   - `player/src/shop.js` (`BLShop`, `SHP`, pure; the page loads it after archives.js): `resolve(items, libs, pages)` = what each is in our lists: the exact name, a scroll or wand by its spell (`C.itemFinder`), the page it links to at that
     level, the name without its brackets, else only a name. `C.bookEntry` finds the same record from the name alone, since that is all `gearBook` has.
   - App: `shopWin` (the window), `shopBuys` / `shopWait`, `buyFromShop`, `shopAnswer`: coins and item change only on 'applied', a late one too. The dev room has a shop button.
+- Loot containers (tests in shop.test.js; GM Aid bridge 28, its `src/loot.js` has the rules): pc-sync.js `LOOT` (`lootState`: boxes of slots, each 0 empty, 1 something, or the item once it may be seen), `LOOTING`
+  (`lootRequest`: roll, take, leave, got) and `GIFTS` (`giftsState`, on the PC's own token). The page never has a hidden item's name. pc-sync.js here and the GM Aid's `obr-bridge/pc-sync.js` are the same file.
+  - App: `stalls` = every open shop and container, one tab each in the one window; `lootDice` / `rollLoot` / `decideLoot`. A gift goes in the gear once (`giftsGot` is saved), then 'got' lets the GM Aid take it off the token.
+    A PC taking an item gets it as a gift too. The dev room has buttons for a second shop, a chest and a gift.
 - Conditions from a save: `saveConditions(o, degree, castRank)` reads them from the result's line (`putOnTarget`; app `saveCondsOf`,
   `putSaveConds`), for every save spell and ability. Persistent damage can't go to the GM Aid: its damage message has none.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps

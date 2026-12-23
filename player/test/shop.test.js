@@ -1,4 +1,4 @@
-/* The shop the GM opens in the GM Aid: which items its list means (shop.js), buying, and the companion between them. */
+/* The shops and loot containers the GM opens in the GM Aid: which items their lists mean (shop.js), buying, rolling and taking, and the companion between them. */
 const test = require('node:test');
 const assert = require('node:assert');
 const C = require('../src/character');
@@ -74,12 +74,44 @@ test('buying a wand: its spell is in it', () => {
   if (full) assert.ok(full.options.some((o) => o.wand && o.name.includes('Fear')), 'and can be cast');
 });
 
-test('the room: one PC\'s token holds the shop for everybody, and what isn\'t a shop is nothing', () => {
+test('loot: an item goes in your gear for free, a wand with its spell, and coins with your coins', () => {
+  const ch = character('ranger'), tr = rich(ch, 7), got = S.resolve([{ id: 'a', name: 'Healing Potion (Minor)', level: 1, cp: 400 }, { id: 'b', name: 'Rusty key', level: null, cp: null }, { id: 'c', name: '1,250 gp 5 sp', level: null, cp: null }, { id: 'd', name: 'Arrows', level: 0, cp: 10 }], getLibs(), PAGES);
+  let r = S.take(tr, ch, got.a);
+  assert.deepEqual([r.tracker.gear.added.map((a) => a.name).includes('Healing Potion (Minor)') || r.key !== null, coins(ch, r.tracker)], [true, 700], 'nothing paid');
+  r = S.take(r.tracker, ch, got.b);
+  assert.ok(r.key && r.tracker.gear.added.some((a) => a.name === 'Rusty key'));
+  r = S.take(r.tracker, ch, got.c);
+  assert.deepEqual([r.key, coins(ch, r.tracker), G.view(ch, r.tracker).coins.gp], [null, 700 + 125050, 1257]);
+  const before = (G.view(ch, r.tracker).items.find((i) => i.name === 'Arrows') || { n: 0 }).n, key = S.take(r.tracker, ch, got.d);
+  assert.equal((key.tracker.gear.items[key.key] || {}).n - before, 10, 'arrows come by ten');
+  assert.deepEqual(['50 gp', 'Torch', '5', 'Gp'].map(S.coinsIn), [5000, 0, 0, 0]);
+  assert.ok(S.take(tr, Object.assign({}, ch, { gear: null }), got.a).error);
+});
+
+test('loot: any dice, the slots they reach, and what is yours to decide', () => {
+  let dice = {};
+  for (const d of [4, 4, 4, 6, 6, 7]) dice = S.addDie(dice, d, 1);
+  assert.deepEqual([S.diceOf(dice), S.diceOf(S.addDie(S.addDie(dice, 6, -1), 6, -1)).text, S.diceOf({}).text], [{ text: '3d4+2d6', lo: 5, hi: 24 }, '3d4', '']);
+  const box = { id: 'l', name: 'Chest', each: 1, slots: [0, 0, 0].concat(Array(17).fill(1)), finds: [], rolled: [] };
+  let v = S.lootView(box, 'pc:me', { 4: 3 });
+  assert.deepEqual([v.full, v.cells.filter((c) => c.hit).map((c) => c.n).join(), v.hits, v.left, v.find], [17, '3,4,5,6,7,8,9,10,11,12', 9, 1, null]);
+  box.slots[7] = { name: 'Torch', level: null, cp: 1 };
+  Object.assign(box, { finds: [{ id: 'r', key: 'pc:me', slot: 8, dice: '3d4', total: 8 }], rolled: [{ key: 'pc:me', n: 1 }] });
+  v = S.lootView(box, 'pc:me', {});
+  assert.deepEqual([v.find.x.name, v.left, v.cells[7].x.name, v.cells[8].x], ['Torch', 0, 'Torch', null]);
+  assert.deepEqual([S.lootView(box, 'pc:other', {}).find, S.lootView(box, 'pc:other', {}).left, S.lootView(Object.assign({}, box, { each: null }), 'pc:me', {}).left], [null, 1, null]);
+});
+
+test('the room: one PC\'s token holds the shops and loot for everybody, and what isn\'t one is nothing', () => {
   const token = (id, key, s) => ({ id, type: 'IMAGE', layer: 'CHARACTER', name: id, visible: true, metadata: Object.assign({ [OB.LINK]: { key } }, s ? { [PS.SHOP]: s } : null) });
   const items = [token('a', 'pc:a'), token('b', 'pc:b', shop)];
-  assert.equal(OB.shopOf(OB.roomTokens(items)).name, 'The Gilded Hound');
-  assert.equal(OB.shopOf(OB.roomTokens([token('a', 'pc:a'), token('c', 'c:1', shop)])), null, 'never off a creature');
-  assert.equal(OB.shopOf(OB.roomTokens([token('b', 'pc:b', { v: 1, id: 's', items: 'x' })])), null);
+  assert.deepEqual(OB.shopsOf(OB.roomTokens(items)).map((s) => s.name), ['The Gilded Hound'], 'as a GM Aid from before bridge 28 has it');
+  assert.deepEqual(OB.shopsOf(OB.roomTokens([token('b', 'pc:b', Object.assign({ more: [{ id: 's2', name: 'Stall', items: LIST.slice(3, 5) }] }, shop))])).map((s) => [s.name, s.items.length]), [['The Gilded Hound', 12], ['Stall', 2]]);
+  assert.deepEqual(OB.shopsOf(OB.roomTokens([token('a', 'pc:a'), token('c', 'c:1', shop)])), [], 'never off a creature');
+  assert.deepEqual(OB.shopsOf(OB.roomTokens([token('b', 'pc:b', { v: 1, id: 's', items: 'x' })])), []);
+  const loot = { v: 1, boxes: [{ id: 'l1', name: 'Chest', each: 1, slots: [0, 1], finds: [], rolled: [] }] }, gifts = { v: 1, items: [{ id: 'g1', from: 'Chest', name: 'Torch', level: 0, cp: 1 }] };
+  const room = OB.roomTokens([token('a', 'pc:a'), Object.assign(token('b', 'pc:b'), { metadata: { [OB.LINK]: { key: 'pc:b' }, [PS.LOOT]: loot, [PS.GIFTS]: gifts } })]);
+  assert.deepEqual([OB.lootOf(room), OB.giftsOf(room[1]), OB.giftsOf(room[0]), OB.giftsOf(null), OB.lootOf([])], [loot.boxes, gifts.items, [], [], []]);
 });
 
 test('companion: a purchase goes to the GM Aid from your own PC, only while a shop is open', async () => {
@@ -102,9 +134,23 @@ test('companion: a purchase goes to the GM Aid from your own PC, only while a sh
   answer({ data: { id: 'b1', ok: true, status: 'applied', message: '' }, connectionId: 'gm' });
   await settle();
   assert.deepEqual(said('b1'), ['sent', 'applied'], 'and the GM Aid\'s answer comes back');
-  items = [token('me', 'pc:me')];
-  buy('b4');
+  buy('b4', { shop: 's9' });
   await settle();
-  assert.deepEqual([sent.length, said('b4')], [1, ['refused']]);
+  assert.deepEqual([sent.length, said('b4')], [1, ['refused']], 'a shop that isn\'t open');
+  // a loot container's business: the same, but gifts that arrived are always told
+  const loot = (id, more) => deliver(Object.assign({ type: 'looting', id, tokenId: 'me', box: 'l1', from: 'Val' }, more)), last = () => sent[sent.length - 1];
+  loot('l1', { kind: 'roll', dice: '3d4', total: 8 });
+  await settle();
+  assert.deepEqual([sent.length, said('l1')], [1, ['refused']], 'none is out');
+  items = [Object.assign(token('me', 'pc:me'), { metadata: { [OB.LINK]: { key: 'pc:me' }, [PS.LOOT]: { v: 1, boxes: [{ id: 'l1', slots: [1] }] } } })];
+  loot('l2', { kind: 'roll', dice: '3d4', total: 8, key: 'pc:other' });
+  await settle();
+  assert.deepEqual([last().channel, last().data.key, last().data.player, last().data.total, said('l2')], [PS.LOOTING, 'pc:me', 'Kim', 8, ['sent']]);
+  loot('l3', { kind: 'roll', dice: 'all of it', total: 8 });
+  items = [token('me', 'pc:me')];
+  loot('l4', { kind: 'got', gifts: ['g1'], box: undefined });
+  buy('b5');
+  await settle();
+  assert.deepEqual([said('l3'), said('l4'), last().data.gifts, said('b5')], [['refused'], ['sent'], ['g1'], ['refused']]);
   c.stop();
 });

@@ -27,8 +27,18 @@
  *   { v, id, name, items: [{ id, name, level, cp, left, group, for, page }] } while the GM has a shop open. cp: the price in
  *   copper, the shop's own percentage counted (null: no price); left: how many there are (null: as many as anybody wants);
  *   for: a class it suits; page: its page on the Archives of Nethys as 'Equipment 2309', never a link.
+ *   more: [{ id, name, items }]: the other shops open at the same time (bridge 28; a Bone Ledger from before sees the first).
  * BUY (broadcast): { id, tokenId, key, shop, item, n, cp, from }: a player buys n of an item at cp each. The GM Aid keeps
  *   the stock, so it says yes or no before the player's page takes the coins.
+ * LOOT (metadata on the same token as SHOP, bridge 28 and later): { v, boxes: [{ id, name, each, slots, finds, rolled }] }, the
+ *   loot containers the players can roll for. slots, the first is slot 1: 0 (empty), 1 (something the GM hasn't shown: players'
+ *   browsers can read all of this, so its name never leaves the GM Aid) or { name, level, cp, group, for, page }. each: how many
+ *   rolls a PC has there (null: any number); rolled: [{ key, n }], the ones used. finds: [{ id, key, slot, dice, total }], what a
+ *   PC rolled and hasn't taken or left yet.
+ * LOOTING (broadcast): { id, tokenId, key, kind, from } and, by kind: 'roll' { box, dice: '3d4', total }: the slot rolled;
+ *   'take' or 'leave' { box, find: the roll's id }; 'got' { gifts: [id] }: those are in the player's gear.
+ * GIFTS (metadata on a PC's own token, bridge 28 and later): { v, items: [{ id, from (the container), name, level, cp, page }] },
+ *   what the PC took or the GM gave them. It stays until their Bone Ledger says 'got', so nothing is lost while it is closed.
  * All are answered on the GM Aid's damage-result channel. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -37,6 +47,7 @@
   const PC = 'com.pf2e-gm-aid/pc', CHANGE = 'com.pf2e-gm-aid/pc-change', ALLY = 'com.pf2e-gm-aid/ally';
   const EXPLORE = 'com.pf2e-gm-aid/explore', DOING = 'com.pf2e-gm-aid/doing', MAX_MINUTES = 1e7;
   const SHOP = 'com.pf2e-gm-aid/shop', BUY = 'com.pf2e-gm-aid/buy', MAX_ITEMS = 100, MAX_COPPER = 1e9, PAGE_RE = /^[A-Z][A-Za-z]{2,24} [1-9]\d{0,6}$/;
+  const LOOT = 'com.pf2e-gm-aid/loot', LOOTING = 'com.pf2e-gm-aid/looting', GIFTS = 'com.pf2e-gm-aid/gifts', MAX_OPEN = 20, MAX_GIFTS = 40, DICE_RE = /^\d{1,2}d\d{1,3}(?:\+\d{1,2}d\d{1,3}){0,9}$/;
   const V = 1, MAX_RECORDS = 60, MAX_CONDITIONS = 30, MAX_TARGETS = 12, MAX_ROUNDS = 24 * 600;
   const ID_RE = /^[\w-]{1,64}$/, REC_RE = /^[\w:.-]{1,80}$/, KEY_RE = /^(c|pc):[\w-]{1,64}$/, TOKEN_RE = /^[\w-]{1,80}$/;
   const COND_RE = /^[a-z][a-z-]{0,39}$/, TARGET_RE = /^(skill:)?[a-z][a-z0-9' -]{0,50}$/;
@@ -135,17 +146,56 @@
     return Object.assign(out, { ongoing: listOf(d.ongoing, 4, (x) => (typeof x === 'string' ? text(x, 40) : '')), did: listOf(d.did, 12, line), plan: listOf(d.plan, 12, line), open: n(d.open), ahead: n(d.ahead) });
   }
 
-  /** The open shop, as on a token, checked; null when there is none (or nothing in it). */
+  /** What an item is, of the fields a shop and a loot container share; null when it isn't one. id and left are a shop's own. */
+  function wareOf(x, own) {
+    if (!isObj(x) || !text(x.name, 80)) return null;
+    const out = Object.assign({}, own, { name: text(x.name, 80), level: whole(x.level, 0, 30) ? x.level : null, cp: whole(x.cp, 0, MAX_COPPER) ? x.cp : null });
+    for (const k of ['group', 'for']) { const s = text(x[k], 40); if (s) out[k] = s; }
+    if (PAGE_RE.test(String(x.page))) out.page = String(x.page);
+    return out;
+  }
+  /** One open shop, checked; null when it isn't one (or has nothing in it). */
   function shopState(d) {
     if (!isObj(d) || (d.v !== undefined && d.v !== V) || !ID_RE.test(String(d.id))) return null;
     const items = listOf(d.items, MAX_ITEMS, (x) => {
-      if (!isObj(x) || !ID_RE.test(String(x.id)) || !text(x.name, 80)) return null;
-      const out = { id: String(x.id), name: text(x.name, 80), level: whole(x.level, 0, 30) ? x.level : null, cp: whole(x.cp, 0, MAX_COPPER) ? x.cp : null, left: whole(x.left, 0, 999) ? x.left : null };
-      for (const k of ['group', 'for']) { const s = text(x[k], 40); if (s) out[k] = s; }
-      if (PAGE_RE.test(String(x.page))) out.page = String(x.page);
-      return out;
+      const w = isObj(x) && ID_RE.test(String(x.id)) ? wareOf(x, { id: String(x.id) }) : null;
+      return w && Object.assign(w, { left: whole(x.left, 0, 999) ? x.left : null });
     });
     return items.length ? { v: V, id: String(d.id), name: text(d.name, 60) || 'Shop', items } : null;
+  }
+  /** Every open shop, as on a token: the first with the others in `more`; null when there is none. */
+  function shopsState(d) {
+    const first = shopState(d), more = first ? listOf(d.more, MAX_OPEN, shopState).map((s) => ({ id: s.id, name: s.name, items: s.items })) : [];
+    return first && more.length ? Object.assign(first, { more }) : first;
+  }
+
+  /** The loot containers on show, as on a token, checked; null when there is none. */
+  function lootState(d) {
+    if (!isObj(d) || (d.v !== undefined && d.v !== V)) return null;
+    const boxes = listOf(d.boxes, MAX_OPEN, (b) => {
+      if (!isObj(b) || !ID_RE.test(String(b.id)) || !Array.isArray(b.slots) || !b.slots.length) return null;
+      const slots = b.slots.slice(0, MAX_ITEMS).map((x) => (x === 0 ? 0 : wareOf(x) || 1)), pc = (x) => isObj(x) && KEY_RE.test(String(x.key)) && String(x.key).startsWith('pc:');
+      return { id: String(b.id), name: text(b.name, 60) || 'Loot', each: whole(b.each, 0, 99) ? b.each : null, slots,
+        finds: listOf(b.finds, 40, (f) => (pc(f) && ID_RE.test(String(f.id)) && whole(f.slot, 1, slots.length) ? { id: String(f.id), key: f.key, slot: f.slot, dice: DICE_RE.test(String(f.dice)) ? f.dice : '', total: whole(f.total, 1, 9999) ? f.total : f.slot } : null)),
+        rolled: listOf(b.rolled, 40, (r) => (pc(r) && whole(r.n, 1, 9999) ? { key: r.key, n: r.n } : null)) };
+    });
+    return boxes.length ? { v: V, boxes } : null;
+  }
+  /** What waits for a PC's Bone Ledger to put it in their gear, as on their token, checked; null when nothing does. */
+  function giftsState(d) {
+    if (!isObj(d) || (d.v !== undefined && d.v !== V)) return null;
+    const items = listOf(d.items, MAX_GIFTS, (x) => (isObj(x) && ID_RE.test(String(x.id)) ? wareOf(x, { id: String(x.id), from: text(x.from, 60) }) : null));
+    return items.length ? { v: V, items } : null;
+  }
+  /** What a player does with a loot container, or the gifts their page has put away, checked, or null. */
+  function lootRequest(d) {
+    if (!isObj(d) || !ID_RE.test(String(d.id)) || !TOKEN_RE.test(String(d.tokenId)) || !KEY_RE.test(String(d.key)) || !String(d.key).startsWith('pc:')) return null;
+    const out = { id: String(d.id), tokenId: String(d.tokenId), key: String(d.key), kind: d.kind, from: text(d.from, 60), player: text(d.player, 60) };
+    if (d.kind === 'got') { const gifts = listOf(d.gifts, MAX_GIFTS, (x) => (ID_RE.test(String(x)) ? String(x) : null)); return gifts.length ? Object.assign(out, { gifts }) : null; }
+    if (typeof d.box !== 'string' || !ID_RE.test(d.box)) return null;
+    out.box = d.box;
+    if (d.kind === 'roll') return DICE_RE.test(String(d.dice)) && whole(d.total, 1, 9999) ? Object.assign(out, { dice: d.dice, total: d.total }) : null;
+    return ['take', 'leave'].includes(d.kind) && typeof d.find === 'string' && ID_RE.test(d.find) ? Object.assign(out, { find: d.find }) : null;
   }
 
   /** What a player wants to buy, checked, or null. */
@@ -155,5 +205,5 @@
     return { id: String(d.id), tokenId: String(d.tokenId), key: String(d.key), shop: d.shop, item: d.item, n: d.n, cp: d.cp, from: text(d.from, 60), player: text(d.player, 60) };
   }
 
-  return { SHOP, BUY, shopState, buyRequest, EXPLORE, DOING, exploreState, doingRequest, PC, CHANGE, ALLY, V, record, records, groupOf, conditions, gear, pcState, changeRequest, allyRequest };
+  return { SHOP, BUY, shopState, shopsState, buyRequest, LOOT, LOOTING, GIFTS, lootState, giftsState, lootRequest, EXPLORE, DOING, exploreState, doingRequest, PC, CHANGE, ALLY, V, record, records, groupOf, conditions, gear, pcState, changeRequest, allyRequest };
 });

@@ -178,7 +178,7 @@
       if (key && m[TURN]) metadata[TURN] = m[TURN];
       if (key && m[PS.PC]) metadata[PS.PC] = m[PS.PC];
       if (key && m[PS.EXPLORE]) metadata[PS.EXPLORE] = m[PS.EXPLORE];
-      if (key && m[PS.SHOP]) metadata[PS.SHOP] = m[PS.SHOP];
+      for (const k of [PS.SHOP, PS.LOOT, PS.GIFTS]) if (key && m[k]) metadata[k] = m[k];
       if (init) metadata[INIT] = init;
       out.push({ id: item.id, type: item.type, layer: item.layer, name: String(item.name || '').slice(0, 60), visible: item.visible !== false, createdUserId: item.createdUserId || null, metadata });
       if (out.length >= 100) break;
@@ -190,11 +190,17 @@
   function pcOf(item) { return isToken(item) && (linkOf(item) || '').startsWith('pc:') ? PS.pcState(metaOf(item)[PS.PC]) : null; }
   /** The GM's party clock, off a PC's token (PS.exploreState), or null: none, or a GM Aid from before. */
   function exploreOf(item) { return isToken(item) && (linkOf(item) || '').startsWith('pc:') ? PS.exploreState(metaOf(item)[PS.EXPLORE]) : null; }
-  /** The shop the GM has open (PS.shopState), or null. It is on one PC's token, whoever's that is. */
-  function shopOf(items) {
-    for (const i of items || []) { const s = isToken(i) && (linkOf(i) || '').startsWith('pc:') ? PS.shopState(metaOf(i)[PS.SHOP]) : null; if (s) return s; }
+  /** The first PC's token that has it, read: what the GM shows everybody is on one PC's token, whoever's that is. */
+  function onPcs(items, read) {
+    for (const i of items || []) { const s = isToken(i) && (linkOf(i) || '').startsWith('pc:') ? read(metaOf(i)) : null; if (s) return s; }
     return null;
   }
+  /** The shops the GM has open: [{ id, name, items }] (PS.shopsState). A GM Aid from before bridge 28 has one at most. */
+  function shopsOf(items) { const s = onPcs(items, (m) => PS.shopsState(m[PS.SHOP])); return s ? [{ id: s.id, name: s.name, items: s.items }].concat(s.more || []) : []; }
+  /** The loot containers on show: [{ id, name, each, slots, finds, rolled }] (PS.lootState). */
+  function lootOf(items) { return (onPcs(items, (m) => PS.lootState(m[PS.LOOT])) || { boxes: [] }).boxes; }
+  /** What the GM Aid has for this PC's gear (PS.giftsState), off their own token: [{ id, from, name, level, cp, page }]. */
+  function giftsOf(item) { return ((isToken(item) && (linkOf(item) || '').startsWith('pc:') && PS.giftsState(metaOf(item)[PS.GIFTS])) || { items: [] }).items; }
   /** Those who can be healed or given an effect through the GM Aid: the PCs but yours, then the living creatures on your side in a
    * live encounter. [{ id (token), key, name, pc, hp, maxHp, mode: 'ask' | 'auto', conditions, effects (records) }]. */
   function allies(items, myId) {
@@ -272,5 +278,5 @@
   /** Whether the companion may put HP on this token for the Bone Ledger: only a token the GM Aid links to a PC. */
   const hpWritable = (item) => isToken(item) && (linkOf(item) || '').startsWith('pc:');
 
-  return { BUBBLES, LINK, TARGET, INIT, TURN, PC: PS.PC, pcOf, exploreOf, shopOf, allies, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
+  return { BUBBLES, LINK, TARGET, INIT, TURN, PC: PS.PC, pcOf, exploreOf, shopsOf, lootOf, giftsOf, allies, roundOf, initOf, turnOrder, turnInfo, isToken, linkOf, bubblesOf, liveTargets, damageTarget, conditionTarget, mergeLive, myToken, tokenHp, hpUpdate, roomTokens, hpWritable, rollsToTable };
 });

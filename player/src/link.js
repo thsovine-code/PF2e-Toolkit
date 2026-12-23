@@ -8,7 +8,8 @@
  *                        { type: 'damage', id, tokenId, amount, parts, title, from }   damage for a GM Aid creature
  *                        { type: 'pc-change', id, tokenId, conditions, put, drop, shield?, gear?, from }   my PC changed (pc-sync.js)
  *                        { type: 'ally', id, tokenId (mine), kind, targets: [token id], amount | put | group, title, from }
- *                        { type: 'buy', id, tokenId (mine), shop, item, n, cp, from }   buy from the GM's shop (pc-sync.js BUY)
+ *                        { type: 'buy', id, tokenId (mine), shop, item, n, cp, from }   buy from one of the GM's shops (pc-sync.js BUY)
+ *                        { type: 'looting', id, tokenId (mine), kind, ..., from }   a loot container: roll, take, leave; or gifts I have (pc-sync.js LOOTING)
  *   owlbear → ledger:    { type: 'room', player, tokens }          the room's tokens (owlbear.js reads them)
  *                        { type: 'hp-result', ok, message }        how putting the HP on went
  *                        { type: 'rolling', id } / { type: 'rolled', id, dice | error }   Dice+ is rolling / its dice
