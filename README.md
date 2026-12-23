@@ -495,6 +495,14 @@ attack that belongs to a stance says which one to enter first.
 - **Psi cantrips** have an *Amped* version in their list. It shows the amped numbers and spends a Focus Point as you cast it.
 - **Unleash Psyche** switches on Psyche unleashed in States: twice the spell's rank more damage, and your psyche actions open up. It ends by itself after 2 rounds. Stupefied afterwards is a button.
 
+**Kineticist, Exemplar and Runesmith.**
+- **Elemental Blast** has a version for each element, damage type and range of yours. Its attack is your class DC less 10. With 2 actions your Constitution goes on the damage.
+- **Kinetic aura** (States): Channel Elements switches it on and makes a 1-action blast or stance impulse right after it free. Your impulses need it. An overflow impulse ends it, once a round.
+- **Fire impulse junction** (States) makes the fire dice of your 2-action impulses one size bigger: switch it on when you have it. Your gates' other junctions are with the reactions, under *It happens*.
+- **Divine spark** (States): Shift Immanence moves it to the ikon you pick, with its bonus, or its damage on that one weapon. Each ikon's transcendence is a card of its own; pick there where your spark goes next.
+- **Spirit Striking** is a switch on your Strikes: leave it off if your file's damage has it already.
+- **Runes** you trace aren't in the app's lists, so their own effects are up to you. Trace Rune, Invoke Rune and your feats have cards.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.

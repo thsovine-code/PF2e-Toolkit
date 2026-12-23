@@ -264,7 +264,7 @@
       { key: 'autoHealRoll', label: 'Roll healing straight away', hint: 'For healing with no check: potions, spells, abilities. Off: a Roll healing button.' },
       { key: 'autoHealApply', label: 'Give the healing rolled', hint: 'To the ally picked in Allies or on the card, else to you when it is an item of yours or can only heal you. Off: buttons for you and your allies.' },
       { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
-      { key: 'autoStance', label: 'Keep track of my stance, or my unleashed psyche', hint: 'Using a stance puts you in it, with its bonuses and attacks, and ends the one before. Unleash Psyche is on for 2 rounds. Off: switch them on and off in States.' },
+      { key: 'autoStance', label: 'Keep track of my stance, kinetic aura, divine spark or unleashed psyche', hint: 'Channel Elements starts your aura and an overflow impulse ends it. Shift Immanence and transcendences move your spark. Using a stance puts you in it, with its bonuses and attacks, and ends the one before. Unleash Psyche is on for 2 rounds. Off: switch them on and off in States.' },
       { key: 'autoResults', label: 'Put a skill action\'s result on', hint: 'Prone from a Trip, frightened from Demoralize, on your target or on you, once the result is known. Off: a button.' },
       { key: 'autoLife', label: 'Dying and wounded follow my Hit Points', hint: 'Going down, being hit while down, and getting up again. The GM Aid keeps them itself while you are linked to it.' },
       { key: 'autoNextPlan', label: 'End turn clears This turn', hint: 'And shows your next turn, with every action back, to plan while the others act. Off: the steps stay on the bar until your next turn starts.', needs: 'planTurn' },
@@ -1424,9 +1424,9 @@
       abilityRoll(o) {
         if (!o.ability) return '';
         o = o.crash ? this.crashOf(o).o : O.pickedCard(o, this.activityPick[o.id]);
-        if (!o.ability.heal && !(o.ability.damage || []).length) return '';
+        if (!o.ability.heal && !(o.ability.damage || []).length && !o.weaponDamage) return '';
         if (o.ability.heal) return Dice.merge(o.ability.heal) + ' HP';
-        return O.damageWith(o.ability.damage, O.damageStat(o), O.whoOf(this.character, this.shown)).damage.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
+        return O.spellDamage(o, this.character, this.shown).damage.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
       },
       /** "Rank 1 slots 2/3", "Focus Points 0/1", "Once a day: cast" for a spell card. */
       spellCount(v) {
@@ -2201,7 +2201,7 @@
        * what the activity adds on a hit, a critical hit or a failure. */
       useActivity(card, av, actions, opts, pre) {
         const o = this.nowOf(card.o), a = av.activity, ch = this.character, n = av.strikes.length, useId = Date.now() + Math.random(), before = this.tracker, made = [];
-        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0 }, keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo, useId });
+        let tr = O.use(this.tracker, o, actions, { character: ch, keepSlots: !this.prefs.autoSlots, attacks: av.mapAdd, weapons: av.strikes.map((s) => s.weapon), spell: O.spellOf(av), thrallPick: { thralls: 0, spark: (this.activityPick[o.id] || {}).spark }, keepItems: !this.prefs.autoItemCount, keepStance: !this.prefs.autoStance, countAmmo: !this.prefs.waveAmmo, useId });
         const sp = av.spell, tu = O.thrallUse(o, ch, this.tracker, this.activityPick[o.id]);
         if (opts && opts.planKey) this.stepDone(tr, opts.planKey);
         const counts = av.mapAdd;
@@ -2211,6 +2211,7 @@
         if (!o.fx) this.addFx(main, o);
         const chosen = O.choiceOf(o, this.activityPick[o.id]), temp = O.tempOf(o, ch);
         if (chosen) main.sub += ' · ' + chosen.item.label;
+        main.sub += this.sparkLine(before, tr);
         if (temp) main.riders = [{ rider: true, title: 'Temporary HP', text: temp + ', for you' + (/\ballies\b/i.test(o.text) ? ' and, on a hit, your allies.' : '.'), n: 0, temp }];
         av.strikes.forEach((s, k) => {
           const e = this.rollCheck(o.name + ': ' + s.weapon.name + (n > 1 ? ' (' + (s.i + 1) + ')' : ''), { bonus: s.bonus, mods: s.mods, skill: null }, s.weapon, false, null, a.rollTwice, pre && pre[k]);
@@ -2278,11 +2279,12 @@
           return;
         }
         const view = card.view.roll, fixed = opts && opts.fixed;
-        this.withD20s(view && !fixed ? [{ label: this.checkLabel(o, view), bonus: view.bonus }] : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0]), { ok: o.cost === 'reaction', hl: true });
+        const times = (view && O.isSpellAttack(o) && (O.pickedCard(o, this.activityPick[o.id], actions).times)) || 1;      // an attack against each of up to three targets (Magnetic Pinions)
+        this.withD20s(view && !fixed ? Array.from({ length: times }, () => ({ label: this.checkLabel(o, view), bonus: view.bonus })) : [], (pre) => this.useNow(card, view, actions, opts, pre && pre[0], times, pre), { ok: o.cost === 'reaction', hl: true });
       },
       /** A card as it works when used: what comes at a later moment (a stance's, an aura's) waits for its own button. */
       nowOf(o) { return o.later ? Object.assign({}, o, { ability: null, variants: null, cast: null, sure: null, put: null, gives: null, temp: null, regain: null }) : o; },
-      useNow(card, view, actions, opts, pre) {
+      useNow(card, view, actions, opts, pre, times, pres) {
         const timed = this.timeOf(card.o), who = this.healNow(card.o) ? this.patientRows(card.o).filter((p) => p.on).map((p) => ({ key: p.key, name: p.name })) : [];
         const o = this.nowOf(card.o), useId = o.item || o.strike ? Date.now() + Math.random() : null;
         let roll = null;
@@ -2299,11 +2301,17 @@
         // A spell attack: the damage at the rank it was cast, for the log's buttons.
         if (roll && O.isSpellAttack(o)) Object.assign(roll, Object.assign({ spellId: o.id, attack: true }, this.spellDamageNow(rolled, castRank)));
         if (roll && roll.attack && roll.degree) this.attackResult(roll, o, roll.degree);
+        for (let i = 1; roll && i < (times || 1); i++) {
+          const e = this.rollCheck(o.name + ' (' + (i + 1) + ')', view, o, false, false, false, pres && pres[i]);
+          Object.assign(e, { spellId: o.id, attack: true, planKey: (opts && opts.planKey) || null }, this.spellDamageNow(rolled, castRank));
+          if (e.degree) this.attackResult(e, o, e.degree);
+        }
         if (roll && opts && opts.planKey) roll.planKey = opts.planKey;   // its This turn step shows the result once done
         if (roll && !o.strike) this.addPuts(roll, rolled, roll.degree);
         if (roll && this.hasResult(o)) roll.cardId = o.id;
         if (roll) this.addBuffs(roll, rolled, castRank, null);
         if (roll && rolled.variant) roll.sub += ' · ' + rolled.variant.label;
+        if (roll && O.channelled(o, before.turn, o.costs ? actions || 1 : undefined)) roll.sub += ' · free with Channel Elements';
         if (roll && rolled.gives) roll.riders = (roll.riders || []).concat(this.giveRows(rolled, castRank));
         // A skill action: what the result does, and on the player what it does to them.
         const act = O.skillAction(o);
@@ -2358,6 +2366,7 @@
           this.addPuts(e, rolled, null);
           this.addBuffs(e, rolled, castRank, null);
           if (rolled.variant) e.sub += ' · ' + rolled.variant.label;
+          if (o.ikonOf !== undefined) e.sub += this.sparkLine(before, tr);
           if (rolled.variant && rolled.note) e.note = this.noteText(o);
           if (o.guard) e.sub += ' · ' + O.guardText(o, this.character, before);
           if (rolled.gives) e.riders = (e.riders || []).concat(this.giveRows(rolled, castRank));
@@ -2551,7 +2560,7 @@
       rollOnlyNow(card, view, pre) {
         const e = this.rollCheck(card.o.name, view, card.o, true, null, false, pre);
         if (card.o.strike) Object.assign(e, { damage: this.svOf(card.o, card.view).damage, damageWhy: this.damageWhy(card.o, card.view), attack: true });
-        if (O.isSpellAttack(card.o)) Object.assign(e, { spellId: card.o.id, attack: true }, this.spellDamageNow(card.o, this.castRank[card.o.id]));
+        if (O.isSpellAttack(card.o)) Object.assign(e, { spellId: card.o.id, attack: true }, this.spellDamageNow(O.pickedCard(card.o, this.activityPick[card.o.id]), this.castRank[card.o.id]));
         this.spendFx(O.rollTargets(card.o, this.ctxNow));     // nothing is spent but a one-use bonus it took
         if (e.attack) { e.rollOnly = true; if (e.degree) this.attackResult(e, card.o, e.degree); }
         const act = O.skillAction(card.o);
@@ -2984,6 +2993,13 @@
         this.doForMe(e);
         this.flash(o.name + ' is in the rolls.');
       },
+      /** Where the divine spark went, for a line in the log. */
+      sparkLine(before, tr) {
+        const from = O.sparkOf(this.character, before), to = O.sparkOf(this.character, tr);
+        return from === to ? '' : ' · your spark: ' + (to ? to.name : 'back in your soul');
+      },
+      /** Where the spark goes after this transcendence: the other ikons, or null for another card. */
+      sparkTo(o) { return O.sparkTo(o, this.character, this.shown); },
       variantsOf(o) { return o.variants && o.variants.length > 1 && !(o.costs && o.variants[0].actions) ? o.variants : null; },
       guardText(o) { return O.guardText(o, this.character, this.tracker); },
       /** What a card gives, when it is dice: rolled here as it is given (a few points, so not at the table with Dice+). */
@@ -3155,6 +3171,8 @@
           this.flash(this.loadoutNow.buckler ? 'Your buckler hand is holding a weapon: free it to raise the buckler.' : 'Draw your shield first (Hands panel).');
           return;
         }
+        if (key === 'aura') { this.setTracker(O.setAura(this.tracker, this.character, !this.tracker.states.aura)); return; }
+        if (/^spark:/.test(key)) { this.setTracker(O.setSpark(this.tracker, this.character, this.tracker.states[key] ? '' : key.slice(6))); return; }
         if (/^stance:/.test(key)) { this.setTracker(O.setStance(this.tracker, this.character, this.tracker.states[key] ? null : this.optionOf(key.slice(7)))); return; }
         const tr = JSON.parse(JSON.stringify(key === 'cascade' && !this.tracker.states.cascade ? O.setStance(this.tracker, this.character, null) : this.tracker)); tr.states[key] = !tr.states[key]; this.setTracker(tr);
       },

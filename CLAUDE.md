@@ -91,7 +91,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `guardText`, `givesOf`, `pickedCard` (types, boost). ALWAYS_EXTRAS: extras always on. strike-extras.js reads `st.weaponGroup`.
   - Dazzled, blinded and deafened are in EXTRA_CONDITIONS (the GM Aid doesn't know them).
 - Ability framework, part 7: all 29 classes, stage by stage (options.js, character.js; BUILD 31 and up; tests in every-class.test.js, which plays every card of every class at levels 1, 10 and 20,
-  arcane.test.js for Sorcerer, Wizard, Witch, Psychic, front-line.test.js for Monk, Barbarian, Champion, Guardian, and divine.test.js for Cleric, Druid, Oracle, Animist). `helpers.js` `made(cls, level, feats, more)` makes up a character: use it, never a real export, for a class with no demo.
+  elements.test.js for Kineticist, Exemplar, Runesmith, arcane.test.js for Sorcerer, Wizard, Witch, Psychic, front-line.test.js for Monk, Barbarian, Champion, Guardian, and divine.test.js for Cleric, Druid, Oracle, Animist). `helpers.js` `made(cls, level, feats, more)` makes up a character: use it, never a real export, for a class with no demo.
   - More keys by hand (`_about` says what each is): `buff`, `attacks`, `extras`, `variants`, `cast`, `results`, `hurts`, `sure`, `later`, `leaves`, `note`, `addTraits`, and for the report `mentions` (kinds the text only
     speaks of) and `misses` ({ kind: why it stays by hand }). **Never use `mentions` to hide something the card does.**
   - Stances: `states['stance:<card id>']`, `setStance` / `stanceOf` / `stanceBlock`; bonuses are ordinary effects (`buffsOf`, key 'card-<name>'). Switch: prefs.autoStance (`more.keepStance`).
@@ -104,6 +104,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `spellDamage(o, ch, tracker, castRank)` is a spell's damage as cast now: always use it, not `damageWith`, so `spellPower` (Sorcerous Potency, the psyche) is in it; healing gets it in `vitalCast` / `healSpell`.
   - `amps` on a conscious mind ({ cantrip: version or list }) becomes `amp: true` variants on that cantrip's card (character.js); `ampOf` is its Focus Point. A variant can have its own put, buff, gives, penalties and note.
   - `states.psyche` with `tracker.psycheTurns`; `turn.freeCast` (Drain Bonded Item). `gives` can be dice, rolled as they are given (`rolledGive`); `noteText` works out a note's {formulas}.
+  - `grants`: actions a feature hands out by name, for texts `granted` can't read. `costs`: a choice of actions.
+  - Kineticist: `states.aura` (`setAura`), `turn.freeImpulse` (Channel Elements, `channelled`), `turn.overflow`, `states.fireJunction` (`junctionDice`). `attackBy: 'class'` is an impulse attack (class DC less 10, `R.impulseTarget`),
+    which `isSpellAttack` takes in. Elemental Blast's versions are built in character.js (`kineticBlast`; `twoPlus` is what 2 actions add). A version's `times` = an attack for each target.
+  - Exemplar: `ikonAction` splits an ikon's text into its immanence (the passive) and its transcendence (a card 'ikon:<slug>' with `ikonOf`, entered by hand under its own name). `states['spark:<ikon id>']`, one at a time, only
+    through `setSpark`; `tracker.ikonWeapons` = the Strike each weapon ikon is (`ikonWeapon`); extras with state 'spark' go with that Strike alone. `useIkon` moves the spark on (`pick.spark`), `turn.transcended` is once a round.
+    `weaponDamage` = damage that goes by the weapon's Strike (`weaponEntries`).
   - `o.happens`: a passive or a `later` card with an "It happens" button (app `happen`, `nowOf`); app `moments` lists those passives with the reactions.
 - Exploration, parts 1 to 5 (options.js, BUILD 29; tests in modes, clock, activities, initiative and party-clock.test.js). All its tracker fields are optional.
   - Mode: `tracker.mode` ('exploration' | 'encounter'; app `exploring`). `O.modeStep` follows the table (app `followTable`), `startEncounter`, `beforeTurn` (round 0: the first turn is still to come),

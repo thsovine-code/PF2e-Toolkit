@@ -687,8 +687,11 @@
       return true;
     };
     // Something a feature or feat hands out: an action from the actions list, or a feat.
+    const byHand = (name) => (libs.abilities && libs.abilities[name]) || {};
     const addGranted = (text, from) => {
-      for (const name of granted(text)) {
+      // and what the text hands out in other words, by hand (abilities.json grants: a name, or { name, level })
+      const more = (byHand(from).grants || []).filter((g) => !g.level || conv.level >= g.level).map((g) => g.name || g);
+      for (const name of granted(text).concat(more)) {
         const rec = findIn(actions, name) || findIn(feats, name);
         if (rec) add(option((rec.actionType ? 'action:' : 'feat:') + slug(rec.name), rec, { source: 'From ' + from }));
       }
@@ -859,6 +862,11 @@
     // A name that turned out to be a spell (a focus spell among a PDF's specials) has its card already.
     const spellNames = new Set(options.filter((o) => o.spell).map((o) => key(o.name)));
     unmatched.splice(0, unmatched.length, ...unmatched.filter((u) => !spellNames.has(key(u.name))));
+    // An ikon's transcendence is an action of its own; the ikon keeps its immanence (options.js, the divine spark).
+    for (const o of options.concat(passives)) {
+      const t = !o.spell && !o.strike && ikonAction(o);
+      if (t && !options.some((x) => x.id === t.card.id)) { o.text = t.immanence; options.push(t.card); }
+    }
     // Numbers that grow with level are formulas in the lists ("(ceil(@actor.level/2))d8"): on a card they are this
     // character's. A spell's go by the rank it is cast at, so options.js textOf works those out as it is read.
     for (const o of options.concat(passives)) if (!o.spell) for (const k of ['text', 'trigger', 'requirements', 'frequency']) if (/@(?:actor|item)\.level/.test(o[k] || '')) o[k] = Ref.textAt(o[k], conv.level);
@@ -871,7 +879,9 @@
     }
     for (const o of options) { const more = ((L.raw.abilities || {})[o.name] || {}).addTraits; if (more) o.traits = [...new Set(o.traits.concat(more))]; if (o.later) o.happens = true; }
     // a passive that does something when its moment comes has a button for it
-    for (const o of passives) if (o.ability || o.buff || o.put || o.gives || o.temp || o.regain) o.happens = true;
+    for (const o of passives) if (!isIkon(o) && (o.ability || o.buff || o.put || o.gives || o.temp || o.regain)) o.happens = true;
+    kineticBlast(options, passives, build, conv.level, sheet);
+    sparkVersions(options, passives);
     const more = handExtras(options.concat(passives), abilityVars(sheet, conv.level, skillRanksOf(build, sheet)));
     if (more.length) sheet.moreExtras = more;
     const ch = {
@@ -883,6 +893,8 @@
       weaponRanks: own ? null : ['simple', 'martial', 'advanced'].reduce((r, k) => Object.assign(r, { [k]: Number((build.proficiencies || {})[k]) || 0 }), {}), built: BUILD
     };
     ch.options.push(...grantedStrikes(ch));
+    // with no class DC (a PDF) an impulse attack is rolled by hand, and its damage here
+    if (!Number.isFinite(ch.classDc)) for (const o of ch.options) if (o.attackBy) o.sure = true;
     if (libs.traits) for (const o of ch.options) if (o.strike && o.strike.from) for (const t of o.traits) if (!(t in traitInfo)) { const r = traitText(asLib(libs.traits), t); if (r) traitInfo[t] = r; }
     return ch;
   }
@@ -914,7 +926,7 @@
   function abilityEntry(name, L, source) {
     const own = L.raw.abilities && L.raw.abilities[name];
     if (own === false) return null;
-    if (own && (own.rider || own.save || own.sure || own.variants || own.perRank)) return own;      // whole by hand, with nothing of Foundry's under it
+    if (own && (own.rider || own.save || own.sure || own.variants || own.perRank || own.attackBy || own.weaponDamage || (own.heal && !(L.raw.rolls || {})[name]))) return own;      // whole by hand, with nothing of Foundry's under it
     const list = L.raw.rolls && L.raw.rolls[name];
     if (!list) return null;
     const books = source ? [source] : [L.feats, L.actions, L.features].map((l) => findIn(l, name)).filter(Boolean).map((r) => r.source || '');
@@ -924,7 +936,7 @@
   /** What an entry by hand says besides rolls, with its formulas as written (options.js works them out): { thralls, temp, tap, put... }. */
   function handFor(name, raw) {
     const e = (raw && raw.abilities && raw.abilities[name]) || {}, out = {};
-    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'perRank', 'penalties', 'note', 'later', 'leaves', 'mentions', 'misses', 'amps']) if (e[k]) out[k] = e[k];
+    for (const k of ['thralls', 'temp', 'tap', 'put', 'vs', 'perform', 'regain', 'fast', 'crash', 'extra', 'makes', 'seq', 'strikeBy', 'choose', 'as', 'skill', 'alt', 'check', 'guard', 'fx', 'gives', 'on', 'types', 'boost', 'by', 'panache', 'buff', 'results', 'hurts', 'sure', 'variants', 'extras', 'attacks', 'perRank', 'penalties', 'note', 'later', 'leaves', 'mentions', 'misses', 'amps', 'attackBy', 'costs', 'ikon', 'weaponDamage']) if (e[k]) out[k] = e[k];
     return out;
   }
   /** What an entry by hand says of a spell: its damage and save where the spell list has none (cast), and its versions. The rank stays in the formulas (options.js spellEntries). */
@@ -973,6 +985,60 @@
     }
     return out;
   }
+  /* ---------- Ikons ----------
+   * An exemplar's ikon is one text with two halves: "Immanence ..." (while the spark is in it) and "Transcendence—Name ◆ (traits) ...", an action. */
+  const isIkon = (o) => !!o && /^feature:/.test(o.id) && (o.traits || []).includes('ikon');
+  /** The transcendence in a text: { card, immanence (the text without it) }, or null. ikonOf: the ikon it belongs to; '' for a feat's, which is imbued in one the file doesn't name. */
+  function ikonAction(o) {
+    const m = /(?:^|\n)\s*Transcendence\s*[—–-]\s*([^\n◆]+?)\s*(◆+)\s*(?:\(([^)]*)\))?\s*(?:\n|$)/.exec(o.text || '');
+    if (!m) return null;
+    const parts = splitText(o.text.slice(m.index + m[0].length).trim().replace(/\n(?=Effect )/g, '\n\n'));
+    const traits = [...new Set((m[3] || '').split(',').map(key).filter(Boolean).concat('transcendence', 'divine', 'exemplar'))];
+    const card = { id: 'ikon:' + slug(m[1]), name: m[1].trim(), cost: m[2].length, traits, trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text, level: o.level, source: 'From ' + o.name, group: null, skill: null, trainedOnly: false, ikonOf: isIkon(o) ? o.id : '' };
+    card.group = groupFor(card);
+    card.skill = skillIn(card.text);
+    return { card, immanence: o.text.slice(0, m.index).trim() };
+  }
+  /** The Strikes an ikon's usage fits (abilities.json ikon: one or more { melee | ranged, groups, types, names, traits, unarmed }), or null for one that is no weapon. */
+  function ikonStrikes(o, options) {
+    if (!o.ikon) return null;
+    const type = (s) => ((s.strike.damage || [])[0] || {}).type || '', bare = (s) => s.traits.includes('unarmed') || !!s.strike.unarmed || (s.strike.hands && !s.strike.hands.hold);
+    return options.filter((s) => s.strike && !s.strike.thrall && !s.strike.pet && [].concat(o.ikon).some((u) => (!u.melee || s.strike.attackType !== 'ranged') && (!u.ranged || s.strike.attackType === 'ranged') && (!u.unarmed || bare(s))
+      && (!u.groups || u.groups.includes(s.strike.weaponGroup)) && (!u.types || u.types.includes(type(s))) && (!u.traits || u.traits.some((t) => s.traits.some((x) => x.indexOf(t) === 0))) && (!u.names || u.names.some((n) => key(s.name).includes(n)))));
+  }
+  /** Shift Immanence's versions: an ikon each, and each weapon one could be. */
+  function sparkVersions(options, passives) {
+    const ikons = passives.filter(isIkon);
+    for (const o of ikons) { const w = ikonStrikes(o, options); if (w) o.ikonStrikes = w.map((s) => s.id); }
+    for (const o of options) if (['shift immanence', 'rapid spark'].includes(key(o.name))) {
+      o.variants = [].concat(...ikons.map((k) => ((k.ikonStrikes || []).length > 1 ? k.ikonStrikes.map((id) => ({ label: k.name + ': ' + options.find((s) => s.id === id).name, spark: k.id, weapon: id })) : [{ label: k.name, spark: k.id }]))).concat({ label: 'Back to your soul', spark: '' });
+      o.ability = { damage: [], save: null, against: '' };
+    }
+  }
+
+  /* ---------- The kineticist's Elemental Blast ----------
+   * Its versions: each element known, by its gate, else by the impulses taken; each damage type; ranged, or melee with Strength. Two actions add Constitution (o.twoPlus). */
+  const BLASTS = { air: ['d6', 60, ['electricity', 'slashing'], 'cold'], earth: ['d8', 30, ['bludgeoning', 'piercing'], 'poison'], fire: ['d6', 60, ['fire'], 'cold'], metal: ['d8', 30, ['piercing', 'slashing'], 'electricity'], water: ['d8', 30, ['bludgeoning', 'cold'], 'acid'], wood: ['d8', 30, ['bludgeoning', 'vitality'], 'poison'] };
+  function kineticBlast(options, passives, build, level, sheet) {
+    const o = options.find((x) => key(x.name) === 'elemental blast' && !x.spell);
+    if (!o) return;
+    const all = options.concat(passives), names = all.map((x) => key(x.name)), mods = Object.assign({ str: 0, con: 0 }, sheet.abilityMods), ELEMENTS = Object.keys(BLASTS);
+    let mine = ELEMENTS.filter((e) => names.includes(e + ' gate'));
+    const taught = ELEMENTS.filter((e) => all.some((x) => x.traits.includes('impulse') && x.traits.includes(e) && !x.traits.includes('composite')));
+    mine = [...new Set(mine.concat(taught))];
+    if (!mine.length) mine = ELEMENTS;
+    const own = key(build.class) === 'kineticist', dice = own ? 1 + Math.floor((level - 1) / 4) : 1 + (build.feats || []).filter((f) => key(Array.isArray(f) ? f[0] : f && f.name) === 'improved elemental blast').length;
+    const plus = (n) => (n ? (n > 0 ? '+' : '') + n : ''), cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    o.variants = [].concat(...mine.map((e) => { const [die, far, types, rare] = BLASTS[e]; return [].concat(...types.concat(names.includes('versatile blasts') ? rare : []).map((type) => [
+      { label: cap(e) + ', ' + (type === e ? '' : type + ', ') + far + ' feet', element: e, damage: [{ formula: dice + die, type }] },
+      { label: cap(e) + ', ' + (type === e ? '' : type + ', ') + 'melee', element: e, damage: [{ formula: dice + die + plus(mods.str), type }] }])); }));
+    o.costs = [1, 2];
+    o.twoPlus = mods.con;
+    o.ability = { damage: o.variants[0].damage, save: null, against: '' };
+    // the archetype's Channel Elements comes with no blast or stance
+    const ch = options.find((x) => key(x.name) === 'channel elements');
+    if (ch && !own) ch.noFree = true;
+  }
   /** The Strike switches feats and features give by hand (abilities.json extras), as strike-extras.js takes them from the sheet. */
   function handExtras(all, vars) {
     const out = [];
@@ -981,7 +1047,8 @@
       const formula = x.formula ? plainFormula(x.formula, vars) : '';
       if (!formula && !x.perDie) return;
       const id = 'x:' + slug(o.name) + (i ? ':' + i : '');
-      out.push(Object.assign({}, x, { id, name: x.name || o.name, formula: formula || undefined, tip: x.tip || '' }, x.state === 'stance' ? { state: 'stance:' + o.id, while: 'while you are in ' + o.name } : null));
+      out.push(Object.assign({}, x, { id, name: x.name || o.name, formula: formula || undefined, tip: x.tip || '' }, x.state === 'stance' ? { state: 'stance:' + o.id, while: 'while you are in ' + o.name } : null,
+        isIkon(o) ? Object.assign({ ikon: o.id }, x.state === 'spark' ? { state: 'spark:' + o.id, while: 'while your spark is in ' + o.name } : null) : null));
       if (x.arm && o.cost !== null) o.on = id;      // using the card switches it on
     });
     return out;
@@ -993,7 +1060,7 @@
     if (o.cost === null && !(L.raw.abilities || {})[o.name]) return null;      // a passive only by hand: Foundry's say nothing of when
     if (e.heal) { const heal = plainFormula(e.heal, vars); return heal ? { ability: Object.assign({ heal }, e.to ? { to: e.to } : null) } : null; }
     const plain = (list, by) => (list || []).map((d) => Object.assign({}, d, { formula: plainFormula(d.formula, by || vars) })).filter((d) => d.formula);
-    if (e.sure || e.variants || e.perRank) {
+    if (e.sure || e.variants || e.perRank || e.attackBy || e.weaponDamage) {
       // damage with no save (it just happens), or a choice of amounts: the first is the card's own until another is picked
       // perRank: one that goes by the rank of the spell it is used with, highest first
       const ranks = e.perRank ? Array.from({ length: Math.min(10, Math.ceil(vars.level / 2)) }, (x, i) => i + 1).reverse().map((rank) => Object.assign({ label: 'With a spell of rank ' + rank, rank }, e.perRank)) : null;
@@ -1007,7 +1074,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 33;
+  const BUILD = 34;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -1241,5 +1308,5 @@
     return best;
   }
 
-  return { BUILD, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, isIkon, ikonAction, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });

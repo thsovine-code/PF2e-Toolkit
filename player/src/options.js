@@ -398,12 +398,17 @@
   }
   /** A card with the damage type and the bigger dice picked on it (Fling Magic), or its variant's own damage. pick: { type, boost, variant }. */
   function pickedCard(o, pick, actions) {
+    // Elemental Blast: its version, and with 2 actions your Constitution modifier as a status bonus. acts: how many it is used with
+    if (o && o.twoPlus !== undefined) {
+      const { twoPlus, ...rest } = o, p = pickedCard(rest, pick);
+      return Object.assign({}, p, { acts: actions || 1 }, actions === 2 && twoPlus ? { ability: Object.assign({}, p.ability, { damage: p.ability.damage.map((d, i) => (i ? d : Object.assign({}, d, { formula: plusFlat(d.formula, twoPlus) }))) }) } : null);
+    }
     const v = o && o.variants ? variantOf(o, pick, actions) : null;
     if (v && o.types && !o.spell) return pickedCard(Object.assign({}, pickedCard(Object.assign({}, o, { types: null }), pick, actions), { types: o.types, variants: null }), pick);      // both: the version, then its type
     if (v) {
       // a spell's own formulas stay with its rank (spellEntries reads cast); an ability's are worked out already
       const of = o.spell ? 'spell' : 'ability', save = v.save === undefined ? (o[of] || {}).save : v.save;
-      return Object.assign({}, o, { variant: v, cast: o.spell && v.heal ? null : o.spell && v.damage ? v.damage : o.cast, [of]: Object.assign({}, o[of], { save }, o.spell ? null : v.heal ? { heal: v.heal, damage: [] } : { damage: v.damage || o.ability.damage }) }, v.results ? { results: v.results } : null, ...['put', 'buff', 'gives', 'penalties', 'note'].map((k) => (v[k] ? { [k]: v[k] } : null)));
+      return Object.assign({}, o, { variant: v, cast: o.spell && v.heal ? null : o.spell && v.damage ? v.damage : o.cast, [of]: Object.assign({}, o[of], { save }, o.spell ? null : v.heal ? { heal: v.heal, damage: [] } : { damage: v.damage || o.ability.damage }) }, v.results ? { results: v.results } : null, ...['put', 'buff', 'gives', 'penalties', 'note', 'times'].map((k) => (v[k] ? { [k]: v[k] } : null)));
     }
     if (!o || !o.types || !o.ability) return o;
     const p = pick || {}, type = o.types.includes(p.type) ? p.type : o.types[0];
@@ -568,9 +573,104 @@
     if (!healing && tracker && tracker.states && tracker.states.psyche && o.spell.type !== 'innate' && !o.wand) out.push({ type: 'status', value: 2 * rank, label: 'Unleashed psyche' });
     return out;
   }
+  /* ---------- Kinetic aura and impulses ----------
+   * states.aura is the kinetic aura: impulses need it, and a hand free. Channel Elements starts it and pays for a 1-action blast or stance impulse used next
+   * (turn.freeImpulse). An overflow impulse ends it, with the stance impulse, and there is one a round (turn.overflow). */
+  const isImpulse = (o) => !!o && (o.traits || []).includes('impulse');
+  /** Whether Channel Elements pays for this one. actions: how many it is used with. */
+  function channelled(o, turn, actions) {
+    return !!(turn && turn.freeImpulse && !turn.ended && isImpulse(o) && (actions === undefined || actions === 1) && (C.key(o.name) === 'elemental blast' || (o.cost === 1 && o.traits.includes('stance'))));
+  }
+  function kineticRules(o, states, turn, ctx, reasons, checks) {
+    if (C.key(o.name) === 'channel elements' && states.aura) reasons.push('Your kinetic aura is active already.');
+    if (!isImpulse(o)) return;
+    if (!states.aura) reasons.push('Your kinetic aura isn\'t active: Channel Elements first.');
+    if (!loadout(ctx.character, ctx.held || defaultLoadout(ctx.character)).free) reasons.push('Needs a free hand.');
+    if (o.traits.includes('overflow') && turn.overflow) reasons.push('You have used an overflow impulse this round: one a round.');
+    if (o.attackBy && !Number.isFinite(ctx.character.classDc)) checks.push('Your file doesn\'t give your class DC, so the app can\'t roll this attack: its modifier is your class DC less 10.');
+  }
+  /** The kinetic aura on or off; off takes the stance impulse with it. A new tracker. */
+  function setAura(tracker, ch, on) {
+    const st = stanceOf(ch, tracker), tr = !on && st && isImpulse(st) ? setStance(tracker, ch, null) : tracker;
+    return Object.assign({}, tr, { states: Object.assign({}, tr.states, { aura: !!on }) });
+  }
+  function useImpulse(tr, o, ch, keep) {
+    if (C.key(o.name) === 'channel elements') { if (!o.noFree) tr.turn.freeImpulse = true; return keep ? tr : setAura(tr, ch, true); }
+    if (!isImpulse(o) || !o.traits.includes('overflow')) return tr;
+    tr.turn.overflow = true;
+    return keep ? tr : setAura(tr, ch, false);
+  }
+  /** A gate attenuator's bonus to impulse attacks: worn, and one the character has. None with Automatic Bonus Progression, as for other items. */
+  function impulseItem(ch, layer) {
+    if (!ch || !ch.gear || RC.abp(ch, { gear: layer }).on) return 0;
+    return Math.max(0, ...G.itemsOf(ch, { gear: layer }).filter((i) => i.n && /^gate attenuator/i.test(i.name) && !/^in:/.test(i.place || '')).map((i) => (/greater|major/i.test(i.name) ? 2 : 1)));
+  }
+  const BIGGER = { d4: 'd6', d6: 'd8', d8: 'd10', d10: 'd12', d12: 'd12' };
+  /** Damage with the fire impulse junction in it (states.fireJunction): for an impulse of 2 actions or more. */
+  function junctionDice(o, tracker, list) {
+    if (!isImpulse(o) || !tracker || !tracker.states || !tracker.states.fireJunction || (Number(o.acts) || costNumber(o)) < 2) return list;
+    if (!o.traits.includes('fire') && !(o.variant && o.variant.element === 'fire')) return list;
+    return list.map((d) => (d.type === 'fire' && !d.persistent ? Object.assign({}, d, { formula: d.formula.replace(/d(?:4|6|8|10|12)\b/g, (x) => BIGGER[x]) }) : d));
+  }
+
+  /* ---------- The divine spark ----------
+   * states['spark:' + an ikon's id] is where the spark is: one ikon at a time. Its immanence (buff, and extras with state 'spark') goes with it. tracker.ikonWeapons:
+   * which Strike each weapon ikon is, { ikon id: Strike id }, as picked with Shift Immanence. A transcendence needs the spark in its ikon, once a round, and sends it on. */
+  const ikonsOf = (ch) => ((ch && ch.passives) || []).filter(C.isIkon);
+  const sparkOf = (ch, tracker) => ikonsOf(ch).find((o) => ((tracker && tracker.states) || {})['spark:' + o.id]) || null;
+  /** The Strike a weapon ikon is: the one picked, else the first that fits. */
+  function ikonWeapon(ch, tracker, id) {
+    const k = ikonsOf(ch).find((o) => o.id === id), fit = (k && k.ikonStrikes) || [], picked = ((tracker && tracker.ikonWeapons) || {})[id];
+    return fit.includes(picked) ? picked : fit[0] || null;
+  }
+  /** The spark into an ikon (its id), or back to the soul (''). A new tracker. */
+  function setSpark(tracker, ch, id, weapon) {
+    const states = Object.assign({}, tracker.states), had = sparkOf(ch, tracker), to = ikonsOf(ch).find((o) => o.id === id);
+    for (const k of Object.keys(states)) if (/^spark:/.test(k)) states[k] = false;
+    const gone = new Set(had ? (had.buff || []).map((b, i) => buffKey(had, i)) : []);
+    let effects = (tracker.effects || []).filter((e) => !gone.has(e.key) || e.by || e.gm);
+    if (to) {
+      states['spark:' + to.id] = true;
+      for (const b of buffsOf(to, ch)) { const made = EF.make(Object.assign({}, b.make, { lasts: '', source: 'Your ikon' })); if (made.effect) effects = EF.add(effects, made.effect); }
+    }
+    return Object.assign({}, tracker, { states, effects }, to && weapon ? { ikonWeapons: Object.assign({}, tracker.ikonWeapons, { [to.id]: weapon }) } : null);
+  }
+  /** Where the spark can go after a transcendence: [{ id, name }], the pick first in line; empty when there is no other ikon (back to the soul). null for another card. */
+  function sparkTo(o, ch, tracker) {
+    if (!o || o.ikonOf === undefined) return null;
+    const from = o.ikonOf || (sparkOf(ch, tracker) || {}).id;
+    return ikonsOf(ch).filter((k) => k.id !== from).map((k) => ({ id: k.id, name: k.name }));
+  }
+  function ikonRules(o, ch, states, turn, reasons, checks) {
+    if (o.ikonOf === undefined) return;
+    const at = sparkOf(ch, { states }), own = o.ikonOf && ikonsOf(ch).find((k) => k.id === o.ikonOf);
+    if (turn.transcended) reasons.push('You have Sparked Transcendence this round: once a round.');
+    if (own && (!at || at.id !== own.id)) reasons.push('Your spark isn\'t in ' + own.name + ': Shift Immanence first.');
+    else if (!own && !at) reasons.push('Your spark is in none of your ikons: Shift Immanence first.');
+    else if (!own) checks.push('Your spark has to be in the ikon this is imbued in.');
+  }
+  function useIkon(tr, o, ch, pick, keep) {
+    if (['shift immanence', 'rapid spark'].includes(C.key(o.name)) && o.variants) { const v = variantOf(o, pick); return keep || !v ? tr : setSpark(tr, ch, v.spark, v.weapon); }
+    if (o.ikonOf === undefined) return tr;
+    tr.turn.transcended = true;
+    if (keep) return tr;
+    const to = sparkTo(o, ch, tr), next = to.find((k) => pick && k.id === pick.spark) || to[0];
+    return setSpark(tr, ch, next ? next.id : '');
+  }
+  /** Damage that goes by a Strike's (abilities.json weaponDamage: { type, dice: only this many times its weapon dice }): the ikon's weapon, else the first in hand. */
+  function weaponEntries(o, ch, tracker) {
+    const w = o.weaponDamage, lo = loadout(ch, heldOf(tracker || {}, ch)), all = (ch.options || []).filter((s) => s.strike && !s.strike.thrall && !s.strike.pet), id = o.ikonOf && ikonWeapon(ch, tracker, o.ikonOf);
+    // an ikon that none of the character's Strikes fits (Hands of the Wildling, and no fist in the file): no number, never another weapon's
+    const lone = o.ikonOf && ((ikonsOf(ch).find((k) => k.id === o.ikonOf) || {}).ikonStrikes || [null]).length === 0;
+    const s = lone ? null : all.find((x) => x.id === id) || all.find((x) => lo.weapons.some((h) => h.id === x.id)) || all[0];
+    if (!s) return [];
+    const list = strikeDamage(s, lo), first = list[0] || {}, dice = /^(\d+)(d\d+)/.exec(first.formula || '');
+    if (w.dice) return dice ? [{ formula: Number(dice[1]) * (w.dice === true ? 1 : w.dice) + dice[2], type: w.type || first.type }] : [];
+    return damageWith(list.filter((d) => !d.persistent && !d.splash), damageStat(s), whoOf(ch, tracker)).damage.map((d) => ({ formula: d.formula, type: w.type || d.type }));
+  }
   /** A spell's damage as cast now: its dice at that rank, with your conditions, effects and class in it: { damage, mods }. */
   function spellDamage(o, ch, tracker, castRank, entries) {
-    return damageWith(entries || spellEntries(o, castRank), damageStat(o), whoOf(ch, tracker), spellPower(o, ch, tracker, castRank));
+    return damageWith(junctionDice(o, tracker, entries || (o.weaponDamage && ch ? weaponEntries(o, ch, tracker) : spellEntries(o, castRank))), damageStat(o), whoOf(ch, tracker), spellPower(o, ch, tracker, castRank));
   }
   function damageWith(entries, target, who, more) {
     const list = entries || [], r = statWith(0, target, who, more), at = list.findIndex((d) => !d.persistent);
@@ -1312,7 +1412,8 @@
     return { group: g, text: CRIT_SPEC[g]({ dc: ch && ch.classDc, dice, potency: o.strike.potency || 0 }), when: always ? [{ from: 'Grievous rune', text: 'The rune gives this weapon its critical specialization effect.' }].concat(when) : when, always };
   }
   // (Thrall Charge is a spell too, but what it rolls is a thrall's Strike: o.strike.)
-  const isSpellAttack = (o) => !!(o && o.spell && !o.strike && o.traits.includes('attack'));
+  // (an impulse attack is one too: the class DC less 10, against AC, with damage of its own)
+  const isSpellAttack = (o) => !!(o && (o.spell || o.attackBy) && !o.strike && o.traits.includes('attack'));
   /** What an attack's result does: { degree, label, text, hit, crit }, and on a critical hit with a Strike, spec: its
    *  critical specialization (critSpec) when ch is given and has it. */
   function attackOutcome(o, degree, ch) {
@@ -1329,7 +1430,7 @@
       if (ct.deadly) text = text.replace(/\.$/, '') + ', plus ' + ct.deadly.count + 'd' + ct.deadly.sides + ' (deadly).';
     }
     // a spell attack with result lines of its own (Ignition, Spiritual Armament) says what they are
-    const own = o.spell ? resultLine(textOf(o), degree) : '';
+    const own = o.results ? lineOf(o, degree) : o.spell ? resultLine(textOf(o), degree) : '';
     if (own) text = own;
     const splash = o.strike && (o.strike.damage || []).find((d) => d.splash);
     if (splash) {
@@ -1434,7 +1535,7 @@
    *  castRank: the slot it was cast from, for the numbers its lines give. */
   function saveResults(o, castRank) {
     const s = o && (o.spell || o.ability);
-    if (s && !s.save && o.sure && (o.cast || s.damage || []).length) {
+    if (s && !s.save && o.sure && ((o.cast || s.damage || []).length || o.weaponDamage)) {
       // damage with no save and no attack roll: it lands, so there is one result, and it is that
       return { none: true, basic: false, statistic: '', dc: null, onSuccess: 'none', results: [{ degree: 'failure', label: 'Damage', share: 1, text: o.variant && !o.results ? '' : lineOf(o, 'failure', castRank) }] };      // (a version's own damage: the text's save lines are the first cast's)
     }
@@ -1443,7 +1544,7 @@
     const low = s.base ? Math.max(1, Number(s.base.rank) || 1) : s.rank;
     const sp = { name: o.name, save: s.save, damage: s.base ? SP.damageAt(s.base, low) : s.damage || [], text: o.text || '', rank: low };
     const basic = !!s.save.basic || /\bbasic (?:Fortitude|Reflex|Will) sav/i.test(o.text || '');
-    const hurts = (o.cast || s.damage || []).length > 0;
+    const hurts = (o.cast || s.damage || []).length > 0 || !!o.weaponDamage;
     const scale = hurts ? (basic ? DT.SAVE_MULTIPLIER : SP.saveScale(null, sp) || DT.SAVE_MULTIPLIER) : null;
     const plain = { 0: 'No damage.', 0.5: 'Half damage.', 1: 'Full damage.', 2: 'Double damage.' };
     return {
@@ -1807,13 +1908,13 @@
   function strikeView(o, ch, tracker, lo) {
     if (o.strike.pet) return { damage: (o.strike.damage || []).map((d) => Object.assign({}, d)), extras: [], spent: [] };   // a companion's: its own damage
     const base = { id: o.id, name: o.name, traits: o.traits, attackType: o.strike.attackType, weaponGroup: o.strike.weaponGroup, damage: strikeDamage(o, lo) };
-    const list = extrasOf(ch), byTrait = traitDamage(o, tracker, base.damage);
+    const list = extrasOf(ch).filter((x) => !x.ikon || ikonWeapon(ch, tracker, x.ikon) === o.id), byTrait = traitDamage(o, tracker, base.damage);      // a weapon ikon's go with that weapon alone
     const total = (damage) => { const r = damageWith(damage, damageStat(o), whoOf(ch, tracker)); return { damage: r.damage, mods: r.mods }; };
     if (!list.length) return Object.assign(total(base.damage.concat(byTrait.damage)), { extras: byTrait.extras, spent: byTrait.spent });
     // Players often type Sneak Attack into a weapon's extra damage in Pathbuilder ("2d6 precision"). With a switch for
     // precision damage, that always-on copy goes, or it would be counted twice.
     if (list.some((x) => x.precision && !x.hand)) base.damage = base.damage.filter((d, i) => i === 0 || !(d.precision || /^precision$/i.test(d.type || '')));
-    const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker) }, ch.companions || [])[0];
+    const st = SE.apply(ch.sheet, [base], { on: extrasOn(ch, tracker).filter((id) => list.some((x) => x.id === id)) }, ch.companions || [])[0];
     if (tracker.cascadeType || tracker.cascadeUp > 0) st.damage = st.damage.map((d) => (/^Arcane Cascade/.test(d.label || '') ? Object.assign({}, d, { type: tracker.cascadeType || d.type, formula: tracker.cascadeUp > 0 ? plusFlat(d.formula, 2) : d.formula }) : d));
     const mine = new Set(list.map((x) => x.id));
     const og = targetOffGuard(tracker);
@@ -1896,6 +1997,9 @@
     if (sh) out.push({ key: 'shieldRaised', label: 'Shield raised', tip: 'A shield in hand (or a buckler with that hand free of weapons): its bonus to AC until your next turn.' });
     if (names.has('panache') || /panache/i.test(text)) out.push({ key: 'panache', label: 'Panache', tip: 'Finishers need it; using one ends it.' });
     if (names.has('unleash psyche')) out.push({ key: 'psyche', label: 'Psyche unleashed', tip: 'Your spells deal twice their rank more damage, and you can use psyche actions, for 2 rounds or until you are knocked out.' });
+    if (names.has('channel elements')) out.push({ key: 'aura', label: 'Kinetic aura', tip: 'Your impulses need it. Channel Elements starts it; an overflow impulse, being knocked out or Dismissing it ends it, and your stance impulse with it.' });
+    if (names.has('channel elements') && names.has('fire gate')) out.push({ key: 'fireJunction', label: 'Fire impulse junction', tip: 'The fire damage of your impulses of 2 actions or more has dice one size bigger, once a round. Off when you don\'t have the junction, or have used one this round.' });
+    for (const o of ch.passives || []) if (C.isIkon(o)) out.push({ key: 'spark:' + o.id, spark: true, label: 'Spark: ' + o.name, tip: 'Your divine spark is in this ikon: its immanence is on, and you can use its transcendence. It can be in one at a time.' });
     if (names.has('rage') || /raging/i.test(text)) out.push({ key: 'rage', label: 'Raging', tip: 'Rage lasts a minute or until you are knocked out.' });
     for (const o of ch.options || []) if (isStance(o)) out.push({ key: stanceKey(o), stance: true, label: o.name, tip: 'The stance you are in: one at a time, until the encounter ends, you leave it, or you are knocked out.' });
     if (names.has('arcane cascade')) out.push({ key: 'cascade', label: 'Arcane Cascade', tip: 'The stance: extra damage on your melee Strikes and resistance to spells, until the encounter ends or you are knocked out.' });
@@ -1970,7 +2074,7 @@
       seq: o.seq || null, only: namedStrike(m[0], ch),
       mapAdd: hand.counts || (/\bcounts as two attacks\b/i.test(text)) ? hand.counts || 2 : COUNT_WORD[m[1].toLowerCase()],
       samePenalty: each || !!hand.same || /\bdon't increase (?:your|the) (?:multiple attack )?penalty until\b|\bsame multiple attack penalty\b/i.test(text),
-      secondPenalty: /\bdoesn't have the agile trait, it takes a [–-]2 penalty\b/i.test(text) ? 2 : 0,
+      secondPenalty: /\bdoesn't have the agile trait, (?:it|the second Strike) takes a [–-]2 penalty\b/i.test(text) ? 2 : 0,
       melee: !o.seq && (/\bmelee\b/i.test(m[0]) || twoHanded || /\bmelee weapons?\b/i.test(req)),
       ranged: /\branged\b/i.test(m[0]),
       unarmed: /\bunarmed\b/i.test(m[0]),
@@ -2044,7 +2148,9 @@
     if (!a) return [];
     const lo = loadout(ch, held || defaultLoadout(ch));
     const out = [], monk = a.unarmed && (o.traits || []).includes('monk') && has1(ch, 'monastic weaponry');      // its weapons do for a monk's unarmed Strikes
+    const ikon = o.ikonOf && ikonsOf(ch).find((k) => k.id === o.ikonOf), fit = (ikon && ikon.ikonStrikes) || [];      // an ikon's Strikes are made with that ikon
     for (const w of ch.options || []) {
+      if (fit.length && !fit.includes(w.id)) continue;
       if (!w.strike || w.strike.thrall || w.strike.pet) continue;      // a thrall's or a companion's Strike is commanded, not one of yours
       const melee = w.strike.attackType !== 'ranged';
       if ((a.melee && !melee && !(a.spell && rangedSpellstrike(ch, w))) || (a.ranged && melee) || (a.unarmed && !w.traits.includes('unarmed') && !(monk && w.traits.includes('monk') && melee))) continue;
@@ -2086,7 +2192,8 @@
     const a = strikeActivity(o, ch);
     if (!a) return null;
     const held = heldOf(tracker, ch), lo = loadout(ch, held);
-    const weapons = activityWeapons(o, ch, held, tracker.states || {});
+    const weapons = activityWeapons(o, ch, held, tracker.states || {}), ikon = o.ikonOf && ikonWeapon(ch, tracker, o.ikonOf);
+    if (ikon) weapons.sort((x, y) => (y.inHand - x.inHand) || ((y.o.id === ikon) - (x.o.id === ikon)));      // the ikon's own weapon first
     if (!weapons.length) return { activity: a, weapons, strikes: [] };
     const p = pick || {}, chosen = (p.weapons || []).map((id) => weapons.find((w) => w.o.id === id)).filter(Boolean);
     const ready = weapons.filter((w) => w.inHand), pool = ready.length ? ready : weapons;
@@ -2094,7 +2201,7 @@
     // A finisher's Strike deals the Finisher's damage instead of Precise Strike's.
     let tr = tracker;
     if (a.finisher && extrasOf(ch).some((x) => x.id === 'finisher') && !SE.state(tracker.extras).on.includes('finisher')) tr = Object.assign({}, tracker, { extras: SE.toggle(ch.sheet, tracker.extras, 'finisher') });
-    const ctx = contextOf(tracker, ch), base = tracker.turn.attacks || 0;
+    const ctx = contextOf(tracker, ch), base = Math.max(0, (tracker.turn.attacks || 0) - ((o.strikeBy || {}).back || 0));      // back: at the penalty the Strike before it had
     const strikes = [];
     const by = o.strikeBy || {}, chosenOne = (choiceOf(o, p) || {}).item || null;
     let effects = tracker.effects;     // a switched-on Guidance goes on the first Strike only
@@ -2121,7 +2228,7 @@
       if (by.plain) damage = damage.filter((d) => !['Precise Strike', 'Finisher'].includes(d.label));      // Lethal Finisher: the save's dice instead
       const grip = lo.held.find((h) => h.id === w.o.id), vars = Object.assign(amountVars(o, ch), { dice: Number((/^(\d+)d/.exec((damage[0] || {}).formula || '') || [])[1]) || 1, twohands: grip && grip.hands === 2 ? 1 : 0 });
       if (chosenOne && chosenOne.type && !chosenOne.extra) damage = damage.map((d) => (PHYSICAL.includes(damageType(d.type)) ? Object.assign({}, d, { type: chosenOne.type }) : d));
-      for (const x of [own && by.damage ? { damage: by.damage, type: by.type, persistent: by.persistent } : null, chosenOne]) {
+      for (const x of [own && by.damage ? { damage: by.damage, type: by.type, persistent: by.persistent } : null, chosenOne].concat((own && by.more) || [])) {
         const f = x && x.damage && damage[0] ? filled(x.damage, vars) : '0';
         if (f !== '0') damage.push(Object.assign({ formula: f, type: x.type || damage[0].type, label: x.label || o.name }, x.persistent ? { persistent: true } : null));
       }
@@ -2190,6 +2297,9 @@
     else if (o.spell && !o.perform && !(o.skill && o.vs)) {      // (a spell can have a check of its own: Qi Cutting Sight's Perception)
       if (!isAttack(o) || !Number.isFinite(o.spell.attack)) return null;     // a save spell has no roll of the caster's
       base = o.spell.attack; target = R.spellAttackTarget();
+    } else if (o.attackBy) {
+      if (!Number.isFinite(ch.classDc)) return null;      // a PDF doesn't tell the class DC
+      base = ch.classDc - 10; target = R.impulseTarget();
     } else if (skill) {
       const choices = skillChoices(o, ch);
       if (choices.length) {
@@ -2210,6 +2320,7 @@
     if (!at) return null;
     const mods = (ctx.more || []).slice();
     if (isAttack(o)) mods.push(...R.multipleAttackPenalty((ctx.turn.attacks || 0) + 1, o.strike ? o.strike.agile : false));
+    if (o.attackBy) { const n = impulseItem(ctx.character, ctx.gear); if (n) mods.push({ label: 'Gate Attenuator', type: 'item', value: n }); }
     if (o.check && !o.strike) mods.push({ label: o.name, type: 'circumstance', value: o.check });
     // the list on a card with a check of its own (Whirling Throw: how big is it?)
     const listed = o.choose && at.skill && (choiceOf(o, (ctx.picks || {})[o.id]) || {}).item;
@@ -2249,7 +2360,7 @@
     if (o.id === 'core:refocus') { const p = focusPool(ctx.character, ctx.spells); if (p && !p.used) reasons.push('Your Focus Points are full.'); }
     if (o.cost === null && !o.happens && !(ctx.exploring && !(o.item && o.item.time))) checks.push(o.item && o.item.time ? 'Takes ' + o.item.time + '.' : o.trainedOnly || o.group === 'exploration' ? 'Takes longer than a turn.' : 'No action cost given.');
     if (pool.cantAct) reasons.push('You can\'t act.');
-    else if (typeof o.cost === 'number' && o.cost > left) reasons.push(left <= 0 ? 'No actions left.' : 'Needs ' + o.cost + ' actions; ' + left + ' left.');
+    else if (typeof o.cost === 'number' && o.cost > left && !channelled(o, turn)) reasons.push(left <= 0 ? 'No actions left.' : 'Needs ' + o.cost + ' actions; ' + left + ' left.');
     else if (o.cost === 'reaction') {
       if (turn.reactionUsed) reasons.push('Reaction already used.');
       else if (!pool.reactions) reasons.push(has(conds, 'confused') ? 'Confused: no reactions.' : 'Stunned: no reactions.');
@@ -2276,6 +2387,9 @@
     if (name === 'unleash psyche') { if (states.psyche) reasons.push('Your psyche is unleashed already.'); else if (has(conds, 'stupefied')) reasons.push('You are stupefied.'); }
     if (t.includes('stance') && states[stanceKey(o)]) reasons.push('You are in this stance already.');
     else if (t.includes('stance')) checks.push('Stance: one at a time, in an encounter.');
+    if (!ctx.exploring) kineticRules(o, states, turn, ctx, reasons, checks);
+    if (channelled(o, turn)) unlockedBy = unlockedBy || 'Free with Channel Elements' + (o.costs ? ', as 1 action.' : '.');
+    ikonRules(o, ctx.character, states, turn, reasons, checks);
     const sb = stanceBlock(o, ctx.character, states, ctx.effects || []);
     if (sb && sb.reason) reasons.push(sb.reason); else if (sb) checks.push(sb.check);
     if (o.trainedOnly && o.skill && ![o.skill].concat(o.choice || []).some((s) => C.isTrained(ctx.character, s))) reasons.push('Needs training in ' + (o.choice || [o.skill]).map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(' or ') + '.');
@@ -2394,6 +2508,8 @@
     'arcane cascade': (tr, x) => { enterCascade(tr, x); },
     // in the stance already: +2 to it until the end of your next turn
     'capture magic': (tr, x) => { if (tr.states.cascade) tr.cascadeUp = isMyTurn(tr) ? 2 : 1; else enterCascade(tr, x); },
+    'raise the walls': (tr, x) => { if (x.ch && loadout(x.ch, heldOf(tr, x.ch)).shield) tr.states.shieldRaised = true; },
+    'brandish the gorgon\'s gaze': (tr, x) => { if (x.ch && loadout(x.ch, heldOf(tr, x.ch)).shield) tr.states.shieldRaised = true; },
     'shielding strike': (tr, x) => { if (x.ch && loadout(x.ch, heldOf(tr, x.ch)).shield) tr.states.shieldRaised = true; },
     // A readied Strike keeps the multiple attack penalty you had when you used Ready.
     'ready': (tr) => { tr.readied = { attacks: tr.turn.attacks || 0, round: tr.round || 1 }; }
@@ -2457,7 +2573,8 @@
     if (spendsSpellstrike(o)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: true });
     else if (ch && rechargesSpellstrike(o, ch)) tr.states = Object.assign({}, tr.states, { spellstrikeSpent: false });
     const turn = tr.turn;
-    const n = more && more.free ? 'free' : o.costs && o.costs.includes(actions) ? actions : o.cost;      // more.free: another action pays for it
+    const paid = channelled(o, turn, actions);
+    const n = (more && more.free) || paid ? 'free' : o.costs && o.costs.includes(actions) ? actions : o.cost;      // more.free: another action pays for it
     const tu = ch && thrallUse(o, ch, tr, more.thrallPick, more.castRank);
     if (tu) {
       tr.thralls = Math.max(0, tu.have - tu.kill) + tu.make;
@@ -2468,7 +2585,8 @@
     }
     if (typeof n === 'number') turn.actionsUsed += n;
     if (o.cost === 'reaction') turn.reactionUsed = true;
-    turn.attacks += more && Number.isFinite(more.attacks) ? more.attacks : attackCount(o);   // more.attacks: Whirlwind Strike's targets
+    const times = o.attackBy && o.variants ? (variantOf(o, more && more.thrallPick) || {}).times : 0;      // up to three targets, an attack each (Magnetic Pinions)
+    turn.attacks += more && Number.isFinite(more.attacks) ? more.attacks : times || attackCount(o);   // more.attacks: Whirlwind Strike's targets
     if (o.traits.includes('flourish')) turn.flourish = true;
     if (o.traits.includes('finisher')) { tr.states.panache = false; delete tr.panacheEnds; }
     if (o.on) tr.extras = extraOn(tr, o.on).extras;
@@ -2488,6 +2606,8 @@
       tr.effects = spent(tr.effects, weapons.map(strikeStat).concat(at ? [at.target] : [], damages.map(damageStat)), whoOf(ch, tr));
     }
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
+    if (turn.freeImpulse && !(o.traits || []).includes('infusion')) delete turn.freeImpulse;
+    if (ch) Object.assign(tr, useIkon(useImpulse(tr, o, ch, more.keepStance), o, ch, more.thrallPick, more.keepStance));
     const fx = ON_USE[C.key(o.name)];
     if (fx) fx(tr, { o, ch, pick: more && more.thrallPick, keep: !!(more && more.keepStance) });
     if (o.leaves && o.leaves !== 'stance') tr.states[o.leaves] = false;
@@ -3297,7 +3417,7 @@
   function newDay(tracker) {
     const tr = clearClock(endEncounter(tracker, { options: [] }));
     for (const c of (tr.conditions || []).filter((x) => x.until)) tr.conditions = c.auto ? setUntil(tr.conditions, c.key, null) : removeCondition(tr.conditions, c.key);
-    return Object.assign(tr, { uses: {}, usedAt: {}, treated: {}, focusSpent: 0, explorePlan: (tr.explorePlan || []).filter((p) => !p.done), spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
+    return Object.assign(tr, { states: Object.assign({}, tr.states, { aura: false }), uses: {}, usedAt: {}, treated: {}, focusSpent: 0, explorePlan: (tr.explorePlan || []).filter((p) => !p.done), spells: SU.rest(tracker.spells), effects: EF.newDay(tracker.effects) });
   }
 
   /** The filter beside the search: basic actions everyone has, what comes from gear (Strikes, items), and the rest (class
@@ -3503,7 +3623,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    setAura, channelled, impulseItem, junctionDice, ikonsOf, sparkOf, setSpark, sparkTo, ikonWeapon, weaponEntries, CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

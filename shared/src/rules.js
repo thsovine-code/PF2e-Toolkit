@@ -104,6 +104,8 @@
     return { kind: 'damage', key: strike.id, ability: ranged ? 'dex' : 'str' };
   }
   function spellAttackTarget() { return { kind: 'spellAttack', key: 'spellAttack', ability: 'mental' }; }
+  /** A kineticist's impulse attack: Constitution's, and no spell attack for what helps those. */
+  function impulseTarget() { return { kind: 'spellAttack', key: 'impulse', ability: 'con' }; }
   function spellDcTarget() { return { kind: 'spellDC', key: 'spellDC', ability: 'mental' }; }
   /** ability: the class's key ability, so clumsy lowers a rogue's class DC. */
   function classDcTarget(ability) { return { kind: 'classDC', key: 'classDC', ability: ability || null }; }
@@ -286,7 +288,7 @@
       default:
         if (String(effectTarget).indexOf('skill:') === 0) return t.kind === 'skill' && t.key === String(effectTarget).slice(6);
         return false;
-      case 'spell': return t.kind === 'spellAttack' || t.kind === 'spellDC';
+      case 'spell': return (t.kind === 'spellAttack' && t.key !== 'impulse') || t.kind === 'spellDC';
     }
   }
 
@@ -622,7 +624,7 @@
   return {
     levelDc, recallKnowledge,
     MODIFIER_TYPES, resolveModifiers, degreeOfSuccess, DEGREE_LABELS,
-    SKILL_ABILITY, skillTarget, saveTarget, acTarget, perceptionTarget, strikeTarget, damageTarget, spellAttackTarget, spellDcTarget, classDcTarget,
+    SKILL_ABILITY, skillTarget, saveTarget, acTarget, perceptionTarget, strikeTarget, damageTarget, spellAttackTarget, impulseTarget, spellDcTarget, classDcTarget,
     CONDITIONS, flatCheckFor, addCondition, dropBrought, conditionLabel, conditionModifiers, drainedHpLoss, condValue, dyingOnDown, deathAt, recoveryDc, afterRecovery,
     EFFECT_TARGETS, effectApplies, effectModifiers, templateModifiers, levelModifiers, evaluate,
     multipleAttackPenalty, rollCheck, rollDamage, critTraits, rollWeaponDamage,

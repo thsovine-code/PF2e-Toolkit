@@ -139,7 +139,7 @@
     if (is('monk') || has('Flurry of Blows')) add('flurry', 'Flurry of Blows', { kind: 'pair', until: 'attack', group: 'activity', fits: unarmed, tip: 'Two unarmed Strikes against a target. If both hit, their damage is added together before resistances and weaknesses. Needs a target.' });
     // The app's own (a feat's switch, worked out for this character): { id, name, formula, type?, on (which attacks), names?, precision?, single?, until?, tip, state?, while? }.
     const WAYS = { melee, ranged: (st) => !melee(st), unarmed, light: lightMelee, careful };
-    for (const x of sheet.moreExtras || []) if (!out.some((y) => y.id === x.id)) add(x.id, x.name, Object.assign({}, x, { hand: true, fits: (st) => (!x.fits || WAYS[x.fits](st)) && (!x.names || x.names.some((n) => key(st.name).includes(n))) && (!x.traits || x.traits.some((t) => (st.traits || []).includes(t))) }));
+    for (const x of sheet.moreExtras || []) if (!out.some((y) => y.id === x.id)) add(x.id, x.name, Object.assign({}, x, { hand: true, fits: (st) => (!x.fits || WAYS[x.fits](st)) && (!x.groups || x.groups.includes(st.weaponGroup)) && (!x.names || x.names.some((n) => key(st.name).includes(n))) && (!x.traits || x.traits.some((t) => (st.traits || []).includes(t))) }));
     for (const p of printedPrecision(sheet)) if (!out.some((x) => key(x.name) === key(p.name))) add('printed:' + key(p.name).slice(0, 60), p.name, { formula: p.formula, precision: true, tip: 'From the precision damage on this PC\'s sheet.' });
     for (const pet of pets || []) {
       const ab = ((pet.sheet && pet.sheet.abilities) || []).find((a) => key(a.name) === 'support benefit');
@@ -207,7 +207,7 @@
       if (dice) out.damage[0] = Object.assign({}, out.damage[0], { formula: out.damage[0].formula.replace(/^(\d+)(?=d)/, (n) => Number(n) + dice) });
       for (const x of on) {
         const formula = x.formula || x.perDie ? formulaOf(x, out) : '';
-        if (formula && formula !== '0') out.damage.push(Object.assign({ formula, type: x.type || type, label: x.name }, x.precision ? { precision: true } : null, x.single ? { single: true } : null));
+        if (formula && formula !== '0') out.damage.push(Object.assign({ formula, type: x.type || type, label: x.name }, x.precision ? { precision: true } : null, x.single ? { single: true } : null, x.persistent ? { persistent: true } : null));
       }
       const planned = on.find((x) => x.d20);
       if (planned) out.planned = { natural: planned.d20, gain: intelligenceGain(sheet, st) };

@@ -1622,6 +1622,10 @@
       <select class="act-pick" :value="choiceOf(c.o).at" @change="setPick(c.o, { choice: Number($event.target.value) })" :aria-label="'Choice for ' + c.o.name"><option v-for="(x, i) in choiceOf(c.o).list" :key="i" :value="i">{{ x.label }}</option></select></p>
     <p class="meta" v-if="variantsOf(c.o)"><b>Choose</b>
       <select class="act-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select></p>
+    <p class="meta" v-if="c.o.attackBy && c.view.roll"><b>Attack</b> {{ signed(c.view.roll.bonus) }}<span v-if="c.o.twoPlus"> &middot; with 2 actions, {{ signed(c.o.twoPlus) }} damage</span></p>
+    <p class="meta" v-if="sparkTo(c.o)"><b>Your spark then goes to</b>
+      <select v-if="sparkTo(c.o).length" class="act-pick" :value="(sparkTo(c.o).find((k) => k.id === pickOf(c.o).spark) || sparkTo(c.o)[0]).id" @change="setPick(c.o, { spark: $event.target.value })" :aria-label="'Where your spark goes after ' + c.o.name"><option v-for="k in sparkTo(c.o)" :key="k.id" :value="k.id">{{ k.name }}</option></select>
+      <template v-else>the depths of your soul</template></p>
     <p class="meta" v-if="noteText(c.o)"><b>Note</b> {{ noteText(c.o) }}</p>
     <p class="meta" v-if="c.o.types"><b>Damage type</b>
       <select class="act-pick" :value="pickOf(c.o).type || c.o.types[0]" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in c.o.types" :key="t" :value="t">{{ t }}</option></select>
@@ -1763,7 +1767,7 @@
 <script src="../shared/vendor/vue.global.prod.js?v=4feb36fc"></script>
 <script src="../shared/src/dice.js?v=d90bb441"></script>
 <script src="../shared/src/remote-dice.js?v=1b0483c3"></script>
-<script src="../shared/src/rules.js?v=aff21c99"></script>
+<script src="../shared/src/rules.js?v=0490b626"></script>
 <script src="../shared/src/search.js?v=dda09bb2"></script>
 <script src="../shared/src/spells.js?v=154bc686"></script>
 <script src="../shared/src/spell-use.js?v=9b2e36ca"></script>
@@ -1772,7 +1776,7 @@
 <script src="../shared/src/damage-text.js?v=e6dba3b0"></script>
 <script src="../shared/src/combat.js?v=bedf207b"></script>
 <script src="../shared/src/reference.js?v=6d3125f3"></script>
-<script src="../shared/src/strike-extras.js?v=9d1bbdfc"></script>
+<script src="../shared/src/strike-extras.js?v=a8de5566"></script>
 <script src="../shared/src/skill-actions.js?v=24cf1ac9"></script>
 <script src="../shared/src/thralls.js?v=9588b039"></script>
 <script src="../shared/src/effects.js?v=ec2137dc"></script>
@@ -1780,10 +1784,10 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/gear.js?v=a20a303e"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
-<script src="src/character.js?v=ae9bef7e"></script>
+<script src="src/character.js?v=12af9814"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=bf862038"></script>
-<script src="src/abilities.js?v=58f840e2"></script>
+<script src="src/options.js?v=a0007e8c"></script>
+<script src="src/abilities.js?v=87c02add"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1792,6 +1796,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=c386fa4c"></script>
+<script src="src/app.js?v=70e6c0b9"></script>
 </body>
 </html>

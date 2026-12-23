@@ -55,6 +55,7 @@
   /** Whether the app does this kind of thing for a card. */
   function handles(o, ch, kind) {
     const name = C.key(o.name);
+    if (o.attackBy && kind === 'damage') return true;         // an impulse attack, with its damage
     if (inList(COUNTED, kind, name) || inList(STATES, kind, name)) return true;
     if (o.item && o.item.byHand) return true;               // written by hand: what it does is on its effect, or left to its words on purpose
     // a Strike's own damage; what else its text does (a thrall's, an item's) isn't told apart
@@ -78,13 +79,14 @@
     if (kind === 'healing' && o.gives) return true;
     if (kind === 'damage' && (o.extra || o.on || (o.choose && o.choose.some((x) => x.damage)))) return true;
     if (kind === 'bonus' && (o.guard || o.check || o.choose || (o.strikeBy && o.strikeBy.attack))) return true;
-    if ((kind === 'bonus' || kind === 'damage') && o.strikeBy && o.strikeBy.damage) return true;
+    if ((kind === 'bonus' || kind === 'damage') && o.strikeBy && (o.strikeBy.damage || (kind === 'damage' && o.strikeBy.more))) return true;
     // what each save result puts on the target, and damage each result names for itself (Blood Infusion's bleed)
     const results = (o.spell || o.ability) && O.saveResults(o);
     if (kind === 'condition' && results && results.results.some((r) => O.saveConditions(o, r.degree).length)) return true;
     if (kind === 'damage' && results && results.results.some((r) => new RegExp('\\d(?:d\\d+)?\\)? (?:persistent )?(?:' + TYPES + ')\\b', 'i').test(r.text))) return true;
     if (o.strike) return kind !== 'healing';
     if (kind === 'damage') {
+      if (o.weaponDamage) return true;
       if (o.ability && o.ability.damage && (o.ability.damage.length || !o.sure)) return true;
       if (o.cast || (o.variants || []).some((v) => (v.damage || []).length)) return true;
       if (o.spell && (o.spell.damage || []).length) return true;
@@ -114,6 +116,12 @@
 
   /** A card from a reference record, with no character behind it. */
   function recordCard(rec, libs) {
+    const whole = ownCard(rec, libs), half = C.ikonAction(whole);
+    // an ikon's transcendence is a card of its own (character.js): its gaps are the ikon's too
+    return half ? Object.assign(whole, { text: half.immanence, also: Object.assign({}, half.card, abilityOf(half.card, libs), C.handFor(half.card.name, libs)) }) : whole;
+  }
+  const abilityOf = (o, libs) => { const e = libs && C.abilityEntry(o.name, { raw: libs }, ' '); return { ability: e && !e.rider ? e : null, rider: null }; };
+  function ownCard(rec, libs) {
     const parts = C.splitText(rec.text), cost = C.costOf(rec);
     // what it rolls, with its formulas not worked out: enough to know that the app rolls it
     const e = libs && C.abilityEntry(rec.name, { raw: libs }, rec.source || ' ');
@@ -143,8 +151,9 @@
         .concat(once(libs.spells).filter((s) => mine(s)).map((r) => ({ type: 'spell', o: spellCard(r, libs) })));
       // someone of the class at level 20, for the strike extras its class features give
       const ch = { level: 20, options: [], passives: [], sheet: { level: 20, description: c.name + ' 20', abilities: [], abilityMods: { int: 4 } } };
-      const doing = items.filter((x) => { const d = Object.assign(does(x.o.text), x.o.misses); for (const k of x.o.mentions || []) delete d[k]; return x.o.cost === null ? d.damage || d.healing : Object.keys(d).length; });
-      const left = items.map((x) => ({ name: x.o.name, level: x.o.level, type: x.type, gaps: gaps(x.o, ch) })).filter((x) => x.gaps.length);
+      const acts = (o) => { const d = Object.assign(does(o.text), o.misses); for (const k of o.mentions || []) delete d[k]; return !!(o.cost === null ? d.damage || d.healing : Object.keys(d).length) || !!(o.also && acts(o.also)); };
+      const doing = items.filter((x) => acts(x.o));
+      const left = items.map((x) => ({ name: x.o.name, level: x.o.level, type: x.type, gaps: gaps(x.o, ch).concat(x.o.also ? gaps(x.o.also, ch) : []) })).filter((x) => x.gaps.length);
       return { name: c.name, total: items.length, does: doing.length, done: doing.length - left.length, gaps: left.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)) };
     });
   }
