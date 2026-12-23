@@ -271,7 +271,7 @@
   const PUT_WHEN = { success: 'on a success', crit: 'on a critical success', failure: 'on a failure', critfail: 'on a critical failure' };
   /* ch: for a put a feat of theirs adds. Besides a condition a put can be a switch: state (panache) or extra (a strike extra). me: on you. */
   function putsOf(o, degree, ch) {
-    return ((o && o.put) || []).filter((p) => (!p.level || ch.level >= p.level) && (!p.below || ch.level < p.below) && (!p.has || has1(ch, C.key(p.has))) && (!degree || !(p.on || p.when === 'hit') || (p.on ? PUT_ON[p.on] : HITS).includes(degree)))
+    return ((o && o.put) || []).filter((p) => (!p.level || ch.level >= p.level) && (!p.below || ch.level < p.below) && (!p.has || has1(ch, C.key(p.has))) && (!p.unless || !has1(ch, C.key(p.unless))) && (!degree || !(p.on || p.when === 'hit') || (p.on ? PUT_ON[p.on] : HITS).includes(degree)))
       .map((p) => Object.assign({ label: [p.label, !degree && PUT_WHEN[p.on]].filter(Boolean).join(', '), list: p.penalty ? penaltyOf(o, p, amountVars(o, ch)) : p.remove ? [{ remove: p.remove }] : p.add ? [Object.assign({ add: p.add, value: p.value || 1 }, p.until ? { until: p.until, from: o.name } : {})] : [] },
         p.who === 'me' ? { me: true } : null, p.state ? { state: p.state, name: 'Panache' } : null, p.extra ? { extra: p.extra, name: p.text } : null, p.last ? { last: true } : null, p.on || p.when ? { result: true } : null));
   }
@@ -631,6 +631,17 @@
   const isDevise = (o) => !!o && C.key(o.name) === 'devise a stratagem' && !o.happens;
   const setStratagem = (tracker, d20, target) => Object.assign({}, tracker, { stratagem: Object.assign({ d20 }, target ? { target } : null), states: Object.assign({}, tracker.states, { stratagem: true }) });
   function dropStratagem(tr) { delete tr.stratagem; if (tr.states && tr.states.stratagem) tr.states = Object.assign({}, tr.states, { stratagem: false }); return tr; }
+  /* tracker.onCase: the creatures that are part of one of your investigations, by their target's id ('' while no target is picked). Devising against one is a free
+   * action. Only the player knows which they are, so it is a switch on the card; it goes when the encounter ends. */
+  const onCase = (at) => !!at && (at.onCase || []).includes(at.targetId || '');
+  function setOnCase(tracker, on) {
+    const id = tracker.targetId || '', rest = (tracker.onCase || []).filter((x) => x !== id);
+    return Object.assign({}, tracker, { onCase: on ? rest.concat(id) : rest });
+  }
+  /** A card with the cost it has as things stand: the same one, but for a stratagem that is free. at: the tracker, or a card's context. */
+  const asItStands = (o, at) => (isDevise(o) && o.cost !== 'free' && onCase(at) ? Object.assign({}, o, { cost: 'free' }) : o);
+  /** Shared Stratagem, for a character who has it: what a hit with the stratagem's d20 does for an ally (its put and buff in abilities.json). */
+  const sharedStratagem = (ch) => ((ch && ch.passives) || []).find((o) => C.key(o.name) === 'shared stratagem') || null;
   /** Whether a Strike uses it: a ranged weapon, or one with the agile or finesse trait. at: the tracker, or a card's context. */
   function stratagemFits(o, at) {
     const s = at && at.stratagem;
@@ -1196,16 +1207,16 @@
    * conditions, with their timers and chips, as { key: 'fx:<card>', label, mods, until? }: your rolls count it, and the GM reads the rest off the chip. */
   function penaltyOf(o, p, vars) {
     const mods = modsOf(p.penalty || p.mods, vars);
-    return mods.length ? [{ penalty: mods, key: 'fx:' + C.slug(o.name), label: o.name, until: p.until || '' }] : [];
+    return mods.length ? [{ penalty: mods, key: 'fx:' + C.slug(o.name), label: p.name || o.name, until: p.until || '' }].map((x) => (p.name ? Object.assign(x, { from: o.name }) : x)) : [];
   }
   function applyConds(conds, list, inTurn) {
     let out = (conds || []).slice();
     const applied = [];
     for (const s of list || []) {
       if (s.penalty) {
-        const until = s.until ? untilFor(s.until, inTurn, s.label) : null, c = Object.assign({ key: s.key, value: 1, label: s.label, mods: s.penalty }, until ? { until } : null);
+        const until = s.until ? untilFor(s.until, inTurn, s.from || s.label) : null, c = Object.assign({ key: s.key, value: 1, label: s.label, mods: s.penalty }, until ? { until } : null);
         out = out.filter((x) => x.key !== s.key).concat(c);
-        applied.push(s.penalty.map(EF.modText).join('; ') + (until ? ' ' + untilText(until) : ''));
+        applied.push((s.from ? s.label + ': ' : '') + s.penalty.map(EF.modText).join('; ') + (until ? ' ' + untilText(until) : ''));
         continue;
       }
       if (s.add && s.until) {
@@ -2418,7 +2429,8 @@
    * What an option looks like right now. ctx: { character, conditions, states, turn, uses }.
    * Returns { status: 'ready'|'unlocked'|'check'|'blocked', reasons: [], checks: [], unlockedBy, roll, frequency }.
    */
-  function assess(o, ctx) {
+  function assess(card, ctx) {
+    const o = asItStands(card, ctx);
     if (o.pet) return assessPet(o, ctx);
     const reasons = [], checks = [];
     const conds = ctx.conditions || [], turn = ctx.turn || freshTurn(), states = ctx.states || {};
@@ -2470,6 +2482,7 @@
     ikonRules(o, ctx.character, states, turn, reasons, checks);
     if (o.strike && o.strike.vial && !turn.quickVials && !vialsLeft(ctx.character, ctx)) reasons.push('No versatile vial left: make a quick one with Quick Alchemy.');
     if (o.tactic && !inFolio(o, ctx)) checks.push('It isn\'t among the tactics you have prepared.');
+    if (isDevise(o) && onCase(ctx)) unlockedBy = unlockedBy || 'Free: this creature is part of your investigation.';
     if (stratagemFits(o, ctx)) unlockedBy = unlockedBy || 'Your stratagem: this Strike uses its d20, ' + ctx.stratagem.d20 + '.';
     const sb = stanceBlock(o, ctx.character, states, ctx.effects || []);
     if (sb && sb.reason) reasons.push(sb.reason); else if (sb) checks.push(sb.check);
@@ -2620,7 +2633,8 @@
     const tr = useInTurn(tracker, o, actions, more);
     return exploring(tracker) ? offTheClock(tracker, tr, more && more.character) : tr;
   }
-  function useInTurn(tracker, o, actions, more) {
+  function useInTurn(tracker, card, actions, more) {
+    const o = asItStands(card, tracker);
     if (o.pet) return usePet(tracker, o, more && more.character);
     const tr = JSON.parse(JSON.stringify(tracker));
     const ch = more && more.character;
@@ -2790,7 +2804,7 @@
    * the cards. */
   function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
-    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: turnOf(tracker), exploring: exploring(tracker), uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker), stratagem: tracker.stratagem, vialsUsed: tracker.vialsUsed, folio: tracker.folio,
+    return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: turnOf(tracker), exploring: exploring(tracker), uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker), stratagem: tracker.stratagem, onCase: tracker.onCase, vialsUsed: tracker.vialsUsed, folio: tracker.folio,
       dropped: tracker.dropped || [], gear: tracker.gear, staff: tracker.staff, wands: tracker.wands, spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
@@ -2869,7 +2883,7 @@
         if (forced.tracker) { sim = forced.tracker; if (typeof o.cost === 'number') { sim.turn.actionsUsed += o.cost; sim.turn.used.push('core:interact'); if (Array.isArray(sim.turn.spent)) sim.turn.spent.push(o.cost); } }
         return { entry, o, view: { status: 'blocked', reasons: [res.error], checks: [], unlockedBy: null, roll: null } };
       }
-      const o = byId.get(entry.id) || null;
+      const o = asItStands(byId.get(entry.id) || null, sim);
       if (!o || entry.done) return { entry, o, view: null };
       const view = assess(o, Object.assign(contextOf(sim, ch, castRank, o2.skillPick), { countAmmo: o2.countAmmo, picks: o2.picks }));
       if (o.strike) { view.lo = loadout(ch, heldOf(sim, ch)); view.sv = strikeView(o, ch, sim, view.lo); }
@@ -3031,6 +3045,7 @@
     tr.dimmed = [];
     tr.turn = freshTurn();
     dropStratagem(tr);
+    delete tr.onCase;      // the next fight's creatures are others
     tr.extras = supportOff(tr.extras);
     if (tr.extras && tr.extras.on) tr.extras = Object.assign({}, tr.extras, { on: tr.extras.on.filter((x) => !/^overdrive/.test(x)) });      // it lasts a minute
     tr.round = 1;
@@ -3718,7 +3733,7 @@
     extrasOf, extrasOn, strikeView, toggleExtra, afterStrike, afterHit,
     contextOf, planTurn, movePlanned, handChange, handOption, giveBackAction, attackCount,
     strikeActivity, activityWeapons, activityBlock, activityStrikes, activityOutcome,
-    isDevise, setStratagem, dropStratagem, stratagemFits, vialMax, vialsLeft, adjustVials, inFolio, toggleFolio, setAura, channelled, impulseItem, junctionDice, ikonsOf, sparkOf, setSpark, sparkTo, ikonWeapon, weaponEntries, CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
+    isDevise, onCase, setOnCase, asItStands, sharedStratagem, setStratagem, dropStratagem, stratagemFits, vialMax, vialsLeft, adjustVials, inFolio, toggleFolio, setAura, channelled, impulseItem, junctionDice, ikonsOf, sparkOf, setSpark, sparkTo, ikonWeapon, weaponEntries, CRIT_SPEC, CRIT_SPEC_EFFECT, critSpecEffect, applyCritSpec, critSpecSources, critSpec, ATTACK_LABEL, SAVE_LABEL, isSpellAttack, attackOutcome, spellEntries, saveDc, abilityHeal, riders, usesThralls, thrallsOf, thrallUse, loseThralls, thrallsLost, tempOf, regainOf, fastOf, putsOf, cascadeTypes, cascadeResists, turnRows, speedBonus, crashUse, crashSpell, isComposition, performDc, performed, encoreFor, encored, extendAnthem, confluxStrike, saveConditions, putOnTarget, DRAIN, carriesSpell, spendsSpellstrike, rechargesSpellstrike, carriedSpells, carriedLine, spellOf, vitalKind, vitalCast, textOf, saveResults, rollSpellDamage, damageType, damageParts, damageAfterSave,
     DEGREES, skillAction, versusText, outcomeOf, applyOutcome, applyConds, healingCheck, healTier, healFormula, healOutcome,
     TARGET_STATS, newTarget, currentTarget, addTarget, updateTarget, removeTarget, pickTarget, targetConditions, hurtTarget,
     targetTurnEnded, vsOf, targetDc, targetSave, needed, targetEffects, applyToTarget, numbersHidden, favoriteChips, isTurnMark, dealtDamage, damageBreakdown, sentDamage, healSpell, rollParts };

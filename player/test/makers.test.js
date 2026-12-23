@@ -69,6 +69,66 @@ test('a stratagem: its d20 goes with the next Strike it fits, with Intelligence 
   assert.equal(O.stratagemFits(rapier, O.pickTarget(other, other.targets[1].id)), false);      // it is against the ogre
 });
 
+test('a stratagem is free against a creature in your investigation, and only against that one', () => {
+  const ch = made('Investigator', 5, [], { abilities: { dex: 14, int: 18 } }), o = card(ch, 'Devise a Stratagem'), spent = (tr) => O.use(tr, o, undefined, { character: ch }).turn.actionsUsed;
+  const see = (tr) => O.assess(o, O.contextOf(tr, ch));
+  let t = O.addTarget(O.freshTracker(ch), { name: 'Ogre', ac: 20 });
+  const ogre = t.targetId;
+  assert.equal(o.cost, 1);
+  assert.equal(O.asItStands(o, t), o);
+  assert.equal(spent(t), 1);
+  t = O.setOnCase(t, true);
+  assert.equal(O.asItStands(o, t).cost, 'free');
+  assert.equal(o.cost, 1);      // the character's own card is left alone
+  assert.equal(spent(t), 0);
+  assert.equal(see(t).status, 'unlocked');
+  // still once a round, and there with no actions left
+  assert.equal(see(O.use(t, o, undefined, { character: ch })).status, 'blocked');
+  const none = Object.assign({}, t, { turn: Object.assign({}, O.turnOf(t), { actionsUsed: 3 }) });
+  assert.equal(see(none).status, 'unlocked');
+  assert.equal(see(O.setOnCase(none, false)).status, 'blocked');
+  // planned: free in the plan too
+  const plan = O.planTurn(t, ch, [{ key: 'a', id: o.id }], {});
+  assert.equal(plan.steps[0].o.cost, 'free');
+  assert.equal(plan.end.turn.actionsUsed, 0);
+  // another creature isn't part of it; the first still is
+  const two = O.addTarget(t, { name: 'Goblin', ac: 15 });
+  assert.equal(spent(two), 1);
+  assert.equal(spent(O.pickTarget(two, ogre)), 0);
+  assert.ok(O.onCase(O.newTurn(O.endTurn(t).tracker, ch).tracker));
+  // with no target picked, and gone with the encounter
+  const bare = O.setOnCase(O.freshTracker(ch), true);
+  assert.equal(spent(bare), 0);
+  assert.equal(spent(O.endEncounter(bare, ch)), 1);
+  // no other card is touched
+  const stride = card(ch, 'Stride');
+  assert.equal(O.asItStands(stride, t), stride);
+});
+
+test('Shared Stratagem: a hit makes the target off-guard to an ally, and not to you', () => {
+  const w = [{ name: 'Rapier', type: 'Rapier', prof: 'martial' }], ch = made('Investigator', 5, ['Shared Stratagem'], { abilities: { dex: 14, int: 18 }, weapons: w }), o = O.sharedStratagem(ch);
+  assert.ok(o && o.happens);      // the button for a d20 rolled by hand
+  assert.equal(O.sharedStratagem(made('Investigator', 5, [])), null);
+  assert.deepEqual([O.putsOf(o, 'failure', ch).length, O.putsOf(o, 'success', ch).length, O.putsOf(o, 'criticalSuccess', ch).length], [0, 1, 1]);
+  const t = O.addTarget(O.freshTracker(ch), { name: 'Ogre', ac: 20 }), on = O.applyPut(t, O.putsOf(o, 'success', ch)[0]).tracker, ogre = O.currentTarget(on);
+  assert.match(O.conditionLabel(ogre.conditions[0]), /^Off-guard to one ally: .2 circumstance to AC/);
+  assert.match(O.applyPut(t, O.putsOf(o, 'success', ch)[0]).done, /^Off-guard to one ally: .* on Ogre$/);
+  assert.equal(ogre.conditions[0].until.from, 'Shared Stratagem');
+  assert.equal(O.targetDc(ogre, 'ac').dc, 20);
+  assert.deepEqual(O.currentTarget(O.newTurn(O.endTurn(on).tracker, ch).tracker).conditions, []);
+  const [b] = O.buffsOf(o, ch), GS = require('../src/gm-sync.js'), PS = require('../../shared/src/pc-sync.js'), e = EF.make(b.make, { inTurn: true }).effect;
+  assert.ok(b.allies && !b.many && e.once);
+  assert.deepEqual(e.mods.map((m) => [m.type, m.value, m.targets]), [['untyped', 2, ['attack']]]);
+  // what the ally is sent gets through the checks whole, and is a switch there
+  const sent = PS.allyRequest({ id: 'a1', by: 'pc:one', kind: 'effect', targets: [{ tokenId: 'tok-1', key: 'pc:two' }], title: o.name, put: GS.gift(e) }), got = GS.unpack(sent.put);
+  assert.deepEqual([got.label, got.once, got.mods[0].when, got.note], ['Shared Stratagem', true, e.mods[0].when, e.note]);
+  assert.ok(EF.hasSwitch(got));
+  // Didactic Strike: up to ten allies, in place of the one
+  const more = made('Investigator', 16, ['Shared Stratagem', 'Didactic Strike']), all = O.sharedStratagem(more);
+  assert.deepEqual([O.putsOf(all, 'success', more).length, O.buffsOf(all, more).map((x) => x.many)], [1, [true]]);
+  assert.match(O.conditionLabel(O.applyConds([], O.putsOf(all, 'success', more)[0].list, true).conditions[0]), /up to 10 allies/);
+});
+
 test('an investigator has the lead, the clue and the question, and Forensic Medicine heals more', () => {
   const ch = made('Investigator', 5, ['Battle Medicine'], { specials: ['Interrogation Methodology'] });
   for (const n of ['Pursue a Lead', 'Clue In', 'Pointed Question']) assert.ok(opt(ch, n), n);

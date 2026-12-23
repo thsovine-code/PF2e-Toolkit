@@ -1266,7 +1266,7 @@
               <div class="tchips">
                 <span v-for="c in (t.live ? t.gmConditions : [])" :key="'gm' + c.key" class="tchip gm" :class="{ dead: c.key === 'dead', dying: c.key === 'dying' }" :title="'Put on by the GM (already in its numbers): ' + conditionTip(c.key)">{{ conditionLabel(c) }}</span>
                 <span v-for="c in t.conditions.filter(x => x.key !== 'off-guard')" :key="c.key" class="tchip" :class="{ auto: c.auto, sent: c.sent }" v-hold="(e) => { e.preventDefault(); dropTargetCond(t, c); }"
-                  :title="conditionTip(c.key) + (c.until ? ' (' + (c.until.from ? c.until.from + ', ' : '') + untilText(c.until) + ')' : '') + (c.sent ? ' Sent to the GM.' : '') + ' Right-click or long-press to take it off.'">{{ conditionLabel(c) }}<em v-if="c.until"> &#9201;</em></span>
+                  :title="conditionTip(c.key, c.mods) + (c.until ? ' (' + (c.until.from ? c.until.from + ', ' : '') + untilText(c.until) + ')' : '') + (c.sent ? ' Sent to the GM.' : '') + ' Right-click or long-press to take it off.'">{{ conditionLabel(c) }}<em v-if="c.until"> &#9201;</em></span>
                 <button type="button" class="tchip og" v-if="!t.dead" :class="{ on: targetOffGuard(t) || gmOffGuard(t) }" :disabled="gmOffGuard(t)" :aria-pressed="targetOffGuard(t) || gmOffGuard(t)" @click="toggleOffGuard(t)"
                   :title="gmOffGuard(t) ? 'The GM has it off-guard to everyone' : 'Off-guard to you, flanked say: −2 AC for your rolls. Click to switch.'"><span class="sw" aria-hidden="true"></span>Off-guard to me</button>
               </div>
@@ -1670,6 +1670,7 @@
         <button v-else-if="exploring && !c.view.roll && !(actView(c) && actView(c).strikes.length) && (timeOf(c.o) || toldFor(c.o) !== null || (c.o.spell && c.o.spell.time))" class="btn small primary" :class="{ muted: c.view.status === 'blocked' }" @click="act()">{{ planning ? 'Plan' : c.o.spell ? 'Cast (' + c.o.spell.time + ')' : 'Do it' }}</button>
       </span>
     </div>
+    <div class="extras cl-rem" v-if="caseSwitch(c.o)"><button type="button" class="extra" :class="{ on: caseSwitch(c.o).on }" :aria-pressed="caseSwitch(c.o).on" :title="caseSwitch(c.o).tip" @click.stop="toggleCase()">In my investigation: free</button></div>
     <div class="extras fx-offers cl-rem" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
@@ -1832,6 +1833,8 @@
       <button v-for="a in [{ id: 'me', name: 'You' }].concat(allies)" :key="a.id" class="extra" :class="{ on: healFor === a.id }" :aria-pressed="healFor === a.id" @click.stop="pickHeal(a.id)">{{ a.name }}</button>
     </div>
 
+    <!-- Devise a Stratagem: free against a creature in one of your investigations, which only you can tell -->
+    <div class="extras" v-if="caseSwitch(c.o)"><button type="button" class="extra" :class="{ on: caseSwitch(c.o).on }" :aria-pressed="caseSwitch(c.o).on" :title="caseSwitch(c.o).tip" @click.stop="toggleCase()">In my investigation: free</button></div>
     <div class="extras fx-offers" v-if="c.view.offers && c.view.offers.length" role="group" aria-label="Effects you can switch on for this roll">
       <button v-for="f in c.view.offers" :key="f.id" class="extra" :class="{ on: f.on }" :aria-pressed="f.on" :title="offerTip(f)" @click.stop="toggleFx(f.id)">{{ offerText(f) }}</button>
     </div>
@@ -1894,10 +1897,10 @@
 <script src="src/gear.js?v=135b0ffc"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
 <script src="src/forms.js?v=e3d0d72c"></script>
-<script src="src/character.js?v=6b663f3e"></script>
+<script src="src/character.js?v=74076dd5"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
 <script src="src/shop.js?v=0e505447"></script>
-<script src="src/options.js?v=76dcbcfb"></script>
+<script src="src/options.js?v=6ea72990"></script>
 <script src="src/abilities.js?v=109f694c"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
@@ -1907,6 +1910,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=139ff869"></script>
+<script src="src/app.js?v=db3f3c38"></script>
 </body>
 </html>

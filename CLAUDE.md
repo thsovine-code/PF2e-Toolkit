@@ -112,6 +112,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     `weaponDamage` = damage that goes by the weapon's Strike (`weaponEntries`).
   - Alchemist: `vialStrike` (character.js) is the card 'strike:vial' (`strike.vial`, nothing to hold); `tracker.vialsUsed` and `turn.quickVials`, spent in `useVial` (not with `more.keepItems`), `adjustVials` by hand.
   - Investigator: `tracker.stratagem` = { d20, target? } (`setStratagem`, `dropStratagem`, `stratagemFits`, `stratagemGain`); app `strikeD20s` rolls a Strike with it. prefs.autoStratagem.
+    `tracker.onCase` = the target ids ('' for none picked) that are in an investigation (`onCase`, `setOnCase`, app `caseSwitch`): devising is free against those. `asItStands(o, at)` is a card with the cost it has now;
+    assess, use and planTurn go through it, and so do the app's cards. `e.stratagem` marks a Strike with the stratagem's d20, for `addShared` (Shared Stratagem's put and buff). A put's `name` is a penalty's own label.
   - Commander: every tactic is a card with `o.tactic` (`told`: the file names it); `tracker.folio` = the ids prepared, `inFolio` hides the rest from sections, counts and reminders.
   - Summoner: `eidolonActions` splits an eidolon's "Initial (1st)—Name ◆◆" abilities into cards 'eidolon:<slug>' by level. Cards with the trait eidolon, tandem or tactic make no Strike of yours (strikeActivity); `maps` = what they add to the penalty.
   - `vs: 'level'` = the DC of your level (`performDc`); `skill: false` = the text names a skill it asks no check of; {formulas} in `results` are worked out as the card is built.

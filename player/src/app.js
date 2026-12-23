@@ -966,7 +966,7 @@
         return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }))
           .concat(this.staffNow && this.staffNow.pool ? [{ name: this.staffNow.list.find((x) => x.prepared).name, pools: [Object.assign({ use: this.staffNow.pool }, this.staffNow.pool)] }] : []);
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), stratagem: this.tracker.stratagem, vialsUsed: this.tracker.vialsUsed, folio: this.tracker.folio, dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, picks: this.activityPick, countAmmo: !this.prefs.waveAmmo } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), stratagem: this.tracker.stratagem, onCase: this.tracker.onCase, vialsUsed: this.tracker.vialsUsed, folio: this.tracker.folio, dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, picks: this.activityPick, countAmmo: !this.prefs.waveAmmo } : null; },
       ctx() { return this.planPending || this.nextUp ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo, picks: this.activityPick }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -982,7 +982,7 @@
       allCards() {
         if (!this.character || !this.ctx) return [];
         // between turns a reaction is for now, and everything else for the next turn
-        return this.character.options.map((o) => ({ o, view: O.assess(o, this.nextUp && !this.planPending && o.cost === 'reaction' ? this.ctxNow : this.ctx) }));
+        return this.character.options.map((o) => { const at = this.nextUp && !this.planPending && o.cost === 'reaction' ? this.ctxNow : this.ctx; return { o: O.asItStands(o, at), view: O.assess(o, at) }; });
       },
       /** The ones to show: a used-up item's card goes (its line in Gear stays, to add more). */
       cards() {
@@ -993,7 +993,7 @@
       /** Every option as the turn really stands. */
       cardsNow() {
         if (!this.planPending && !this.nextUp) return this.allCards;
-        return this.character.options.map((o) => ({ o, view: O.assess(o, this.ctxNow) }));
+        return this.character.options.map((o) => ({ o: O.asItStands(o, this.ctxNow), view: O.assess(o, this.ctxNow) }));
       },
       /** The passives that do something when their moment comes, as cards. */
       moments() { return this.character ? this.character.passives.filter((o) => o.happens).map((o) => ({ o, view: { status: 'ready', reasons: [], checks: [], roll: null } })) : []; },
@@ -1412,7 +1412,8 @@
       signed(n) { return (n >= 0 ? '+' : '') + n; },
       cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; },
       conditionLabel(c) { return O.conditionLabel(c); },
-      conditionTip(key) { if (/^fx:/.test(key)) return 'Yours: your rolls count it. For the target\'s own rolls, tell the GM.'; const c = O.CONDITION_LIST.find((x) => x.key === key); return O.TARGET_CONDITION_TIPS[key] || (c ? c.tip : ''); },
+      /** mods: a penalty's own (O.penaltyOf). One that only counts sometimes isn't in your rolls. */
+      conditionTip(key, mods) { if (/^fx:/.test(key)) return mods && mods.every((m) => m.when) ? 'A reminder: your own rolls don\'t count it, and the GM isn\'t sent it.' : 'Yours: your rolls count it. For the target\'s own rolls, tell the GM.'; const c = O.CONDITION_LIST.find((x) => x.key === key); return O.TARGET_CONDITION_TIPS[key] || (c ? c.tip : ''); },
       traitTip(t) { return (this.character && this.character.traitInfo && this.character.traitInfo[t]) || ''; },
       /** Rules text in paragraphs, with "Critical Success", "Heightened (+1)" and the like picked out. */
       paragraphs(text) {
@@ -2621,6 +2622,17 @@
         if (act) this.addBuffs(e, act, null, degree);
         e.outcome = { label: out.label, text: out.text, applied: [], cls: degree.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), hit: out.hit, crit: out.crit, spec: out.spec || null,
           activity: (act ? O.activityOutcome(act, degree, this.character) : []).concat(e.carried ? O.carriedLine(this.optionOf(e.carried.id), e.carried.attack, degree, e.carried.rank) || [] : []) };
+        this.addShared(e, out.hit, degree);
+      },
+      /** A Strike with your stratagem's d20 that hit, with Shared Stratagem: its target is off-guard to an ally, as buttons beside the Strike's own. One that
+       * turns out a miss takes them away again, but for what was put on already. */
+      addShared(e, hit, degree) {
+        const o = O.sharedStratagem(this.character);
+        if (!o || !e.stratagem) return;
+        for (const [k, list] of [['puts', O.putsOf(o, degree, this.character)], ['buffs', O.buffsOf(o, this.character)]]) {
+          const had = (e[k] || []).filter((x) => x.from !== o.id || x.done), done = had.some((x) => x.from === o.id);
+          e[k] = hit && !done ? had.concat(list.map((x) => Object.assign({ from: o.id }, x))) : had;
+        }
       },
       /** Assurance's result for a card's skill, or null. */
       assuranceFor(o) {
@@ -3152,6 +3164,13 @@
         return b && b.form ? b.text : '';
       },
       variantsOf(o) { return o.variants && o.variants.length > 1 && !(o.costs && o.variants[0].actions) ? o.variants : null; },
+      /** Devise a Stratagem's switch: whether the creature you are fighting is part of an investigation of yours, which makes it free. null for another card. */
+      caseSwitch(o) {
+        if (!O.isDevise(o) || !this.tracker) return null;
+        const t = this.target, on = O.onCase(this.tracker), who = t ? t.name : 'the creature';
+        return { on, tip: 'On when you know ' + who + ' could help answer the question of one of your active investigations, or it is your Person of Interest: Devise a Stratagem is then a free action against it. ' + (t ? 'Kept for ' + t.name + ' until the encounter ends.' : 'Kept until the encounter ends, or you pick a target.') };
+      },
+      toggleCase() { this.setTracker(O.setOnCase(this.tracker, !O.onCase(this.tracker))); },
       guardText(o) { return O.guardText(o, this.character, this.tracker); },
       /** What a card gives, when it is dice: rolled here as it is given (a few points, so not at the table with Dice+). */
       rolledGive(g) { const n = Dice.roll(g.dice).total; return { name: g.name, text: n + (g.isTemp ? ' temporary HP (' : ' HP (') + g.dice + ').', [g.isTemp ? 'temp' : 'n']: n }; },
@@ -4329,6 +4348,7 @@
         // Rolled with a target picked: what the result does is put on that target.
         // (A healing check is on an ally: no target.)
         if (this.target && !roll.noDc && !heal && !(o && o.perform) && !this.manualDc() && (!rollOnly || hidden)) Object.assign(entry, { targetId: rollOnly ? null : this.target.id, targetName: this.target.name });
+        if (pre && pre.stratagem) entry.stratagem = true;      // for what a hit with it does (addShared)
         if (heal) entry.heal = { name: heal.name, wounded: heal.wounded, immune: heal.immune, tier: heal.tier };
         const e = this.addLog(entry);
         if (heal) this.healResult(e, degree);
@@ -4550,7 +4570,7 @@
       /** The d20s of Strikes; the first is your stratagem's, when it fits. first: that Strike's card. */
       strikeD20s(first, checks, done, opts) {
         if (!checks.length || !O.stratagemFits(first, this.tracker)) { this.withD20s(checks, done, opts); return; }
-        const n = { dice: [this.tracker.stratagem.d20], dicePlus: false }, rest = checks.slice(1);
+        const n = { dice: [this.tracker.stratagem.d20], dicePlus: false, stratagem: true }, rest = checks.slice(1);
         if (rest.length) this.withD20s(rest, (pre) => done([n].concat(pre || rest.map(() => null))), opts); else done([n]);
       },
       withD20s(checks, done, opts) {
