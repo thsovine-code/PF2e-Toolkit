@@ -47,7 +47,7 @@
   }
 
   /* Features whose dice the character's cards or switches already have, under another name or worked out on import. */
-  const COUNTED = { damage: ['harming hands', 'healing hands', 'precision', 'exploit vulnerability', 'thralls', 'sly striker', 'masterful hunter', 'masterful hunter (precision)'], healing: ['healing hands', 'medic dedication'] };
+  const COUNTED = { damage: ['sorcerous potency', 'unleash psyche', 'harming hands', 'healing hands', 'precision', 'exploit vulnerability', 'thralls', 'sly striker', 'masterful hunter', 'masterful hunter (precision)'], healing: ['sorcerous potency', 'healing hands', 'medic dedication'] };
   /* Actions whose effect the app keeps as a state of its own (options.js ON_USE). */
   const STATES = { condition: ['drop prone', 'stand'], bonus: ['raise a shield', 'aid', 'prepare to aid', 'rage', 'capture magic'] };
   const inList = (map, kind, name) => (map[kind] || []).includes(name);
@@ -64,12 +64,16 @@
     if (kind === 'healing' && (th.drain || th.heal || (th.lost && th.lost.heal) || o.temp || o.tap || o.regain || o.fast)) return true;
     // what an entry by hand gives (abilities.json): effects, Strike switches, attacks of its own, a check's damage
     if (kind === 'bonus' && (o.buff || o.penalties || (o.put || []).some((p) => p.penalty))) return true;
+    if (o.amps && kind === 'damage') return true;             // the psi cantrips' own cards do it
+    if (o.perRank && kind === 'healing' && o.perRank.gives) return true;
     if (o.perRank && o.perRank[kind === 'healing' ? 'heal' : kind]) return true;
     if (kind === 'damage' && o.buff && o.buff.some((b) => (b.mods || []).some((m) => /damage\b/.test(m)))) return true;
     if (kind === 'damage' && (o.extras || (o.hurts && !o.attacks))) return true;
     if (kind === 'damage' && o.attacks) return !ch || !ch.maths || (ch.options || []).some((x) => x.strike && x.strike.from === o.name);
     if (kind === 'healing' && (o.variants || []).some((v) => v.heal)) return true;
     if (kind === 'condition' && ((o.put || []).some((p) => !p.penalty) || o.strikeBy || o.gives)) return true;
+    // what one of its versions gives
+    if ((o.variants || []).some((v, i) => (v.put || v.buff || v.gives || v.results || v.save) && handles(Object.assign({}, O.pickedCard(o, { variant: i }), { variants: null }), ch, kind))) return true;
     if (o.by) return true;                                   // another card does it
     if (kind === 'healing' && o.gives) return true;
     if (kind === 'damage' && (o.extra || o.on || (o.choose && o.choose.some((x) => x.damage)))) return true;

@@ -859,6 +859,7 @@
             <div class="lv" v-if="e.total !== undefined"><span class="total">{{ e.total }}</span><span class="deg" v-if="e.degreeLabel">{{ e.degreeLabel }} vs {{ e.vsText ? e.vsText + (e.dcHidden ? '' : ' ' + e.dc) : 'DC ' + e.dc }}</span></div>
             <div class="ls" v-if="e.sub">{{ e.sub }}</div>
             <div class="ls reroll-note" v-if="e.rerollNote">{{ e.rerollNote }}</div>
+            <div class="ls" v-if="e.note">{{ e.note }}</div>
             <div class="ls save-up" v-for="(n, i) in e.saveNotes || []" :key="'su' + i">{{ n }}</div>
             <div class="ls quiet" v-if="e.turnSend">GM Aid: {{ e.sendNote }}</div>
             <div class="ls quiet dice-note" v-if="e.diceNote">Rolled here, not with Dice+: {{ e.diceNote }}</div>
@@ -1621,7 +1622,7 @@
       <select class="act-pick" :value="choiceOf(c.o).at" @change="setPick(c.o, { choice: Number($event.target.value) })" :aria-label="'Choice for ' + c.o.name"><option v-for="(x, i) in choiceOf(c.o).list" :key="i" :value="i">{{ x.label }}</option></select></p>
     <p class="meta" v-if="variantsOf(c.o)"><b>Choose</b>
       <select class="act-pick" :value="Math.min(Number(pickOf(c.o).variant) || 0, c.o.variants.length - 1)" @change="setPick(c.o, { variant: Number($event.target.value) })" :aria-label="'Version of ' + c.o.name"><option v-for="(v, i) in c.o.variants" :key="i" :value="i">{{ v.label }}</option></select></p>
-    <p class="meta" v-if="c.o.note"><b>Note</b> {{ c.o.note }}</p>
+    <p class="meta" v-if="noteText(c.o)"><b>Note</b> {{ noteText(c.o) }}</p>
     <p class="meta" v-if="c.o.types"><b>Damage type</b>
       <select class="act-pick" :value="pickOf(c.o).type || c.o.types[0]" @change="setPick(c.o, { type: $event.target.value })" :aria-label="'Damage type for ' + c.o.name"><option v-for="t in c.o.types" :key="t" :value="t">{{ t }}</option></select>
       <label v-if="c.o.boost"><input type="checkbox" :checked="!!pickOf(c.o).boost" @change="setPick(c.o, { boost: $event.target.checked })"> Boosted (d{{ c.o.boost }}s)</label></p>
@@ -1779,10 +1780,10 @@
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/gear.js?v=a20a303e"></script>
 <script src="src/staves.js?v=eaf2a497"></script>
-<script src="src/character.js?v=efe923b4"></script>
+<script src="src/character.js?v=ae9bef7e"></script>
 <script src="src/archives.js?v=4193e5cf"></script>
-<script src="src/options.js?v=6d9449e6"></script>
-<script src="src/abilities.js?v=11e6fb9f"></script>
+<script src="src/options.js?v=bf862038"></script>
+<script src="src/abilities.js?v=58f840e2"></script>
 <script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
@@ -1791,6 +1792,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=a6c196b6"></script>
+<script src="src/app.js?v=c386fa4c"></script>
 </body>
 </html>

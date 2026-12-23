@@ -264,7 +264,7 @@
       { key: 'autoHealRoll', label: 'Roll healing straight away', hint: 'For healing with no check: potions, spells, abilities. Off: a Roll healing button.' },
       { key: 'autoHealApply', label: 'Give the healing rolled', hint: 'To the ally picked in Allies or on the card, else to you when it is an item of yours or can only heal you. Off: buttons for you and your allies.' },
       { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
-      { key: 'autoStance', label: 'Keep track of my stance', hint: 'Using a stance puts you in it, with its bonuses and attacks, and ends the one before. Off: switch it on in States.' },
+      { key: 'autoStance', label: 'Keep track of my stance, or my unleashed psyche', hint: 'Using a stance puts you in it, with its bonuses and attacks, and ends the one before. Unleash Psyche is on for 2 rounds. Off: switch them on and off in States.' },
       { key: 'autoResults', label: 'Put a skill action\'s result on', hint: 'Prone from a Trip, frightened from Demoralize, on your target or on you, once the result is known. Off: a button.' },
       { key: 'autoLife', label: 'Dying and wounded follow my Hit Points', hint: 'Going down, being hit while down, and getting up again. The GM Aid keeps them itself while you are linked to it.' },
       { key: 'autoNextPlan', label: 'End turn clears This turn', hint: 'And shows your next turn, with every action back, to plan while the others act. Off: the steps stay on the bar until your next turn starts.', needs: 'planTurn' },
@@ -1417,7 +1417,7 @@
         const mends = O.healSpell(p, this.character, { castRank: at });
         if (mends) return Dice.merge(mends.heal) + ' healing';
         if (O.vitalKind(o) && this.vitalMode(o, step) === 'heal') return d.map((x) => Dice.merge(x.formula)).join(' + ') + ' healing';
-        if (o.spell) d = O.damageWith(d, O.damageStat(o), O.whoOf(this.character, this.shown)).damage;
+        if (o.spell) d = O.spellDamage(p, this.character, this.shown, at, d).damage;
         return d.map((x) => Dice.merge(x.formula) + (x.persistent ? ' persistent ' : ' ') + x.type).join(' + ');
       },
       /** What an ability rolls (abilities.json): "5d6 mental", "4d6 healing"; '' for a card with nothing to roll. */
@@ -2297,12 +2297,14 @@
           tr = O.afterStrike(tr, this.character, o, this.loadoutNow, roll && roll.degree ? ['success', 'criticalSuccess'].includes(roll.degree) : null);
         }
         // A spell attack: the damage at the rank it was cast, for the log's buttons.
-        if (roll && O.isSpellAttack(o)) Object.assign(roll, Object.assign({ spellId: o.id, attack: true }, this.spellDamageNow(o, castRank)));
+        if (roll && O.isSpellAttack(o)) Object.assign(roll, Object.assign({ spellId: o.id, attack: true }, this.spellDamageNow(rolled, castRank)));
         if (roll && roll.attack && roll.degree) this.attackResult(roll, o, roll.degree);
         if (roll && opts && opts.planKey) roll.planKey = opts.planKey;   // its This turn step shows the result once done
-        if (roll && !o.strike) this.addPuts(roll, o, roll.degree);
+        if (roll && !o.strike) this.addPuts(roll, rolled, roll.degree);
         if (roll && this.hasResult(o)) roll.cardId = o.id;
-        if (roll) this.addBuffs(roll, o, castRank, null);
+        if (roll) this.addBuffs(roll, rolled, castRank, null);
+        if (roll && rolled.variant) roll.sub += ' · ' + rolled.variant.label;
+        if (roll && rolled.gives) roll.riders = (roll.riders || []).concat(this.giveRows(rolled, castRank));
         // A skill action: what the result does, and on the player what it does to them.
         const act = O.skillAction(o);
         if (act && roll) {
@@ -2316,11 +2318,13 @@
         if (who.length && this.prefs.autoTreated) tr = O.treat(tr, o, this.character, who, took.start);
         if (roll) Object.assign(roll, took.entry, who.length ? { treat: { id: o.id, who, start: took.start, due: !this.prefs.autoTreated }, healMany: who.length > 1 } : null);
         this.setTracker(tr);
+        if (roll && rolled.variant && rolled.note) roll.note = this.noteText(o);
         if (roll && o.strike) this.noteShots(before, [o], [roll], useId);
         if (roll && roll.cardId && roll.degree) this.cardResult(roll, roll.degree);
         if (roll && o.perform) { roll.perform = o.id; if (roll.degree) this.performResult(roll, roll.degree); }
         const s = card.view.spell;
-        const spent = !s ? '' : !this.prefs.autoSlots && s.left > 0 ? ' · mark what it spends in the Spells panel' : s.kind === 'wand' && s.left <= 0 && card.view.status !== 'blocked' ? ' · overcharged: roll its flat check in the Spells tab' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : s.kind === 'staff' ? ' · ' + s.cost + ' charge' + (s.cost === 1 ? '' : 's') + (s.slot ? ' and a rank ' + s.rank + ' slot' : '') : ' · cast for the day';
+        const amped = rolled.variant && rolled.variant.amp;
+        const spent = amped ? (this.prefs.autoSlots ? ' · 1 Focus Point' : ' · mark its Focus Point in the Spells panel') : !s ? '' : before.turn.freeCast && !this.tracker.turn.freeCast && o.spell ? ' · from your bonded item, no slot' : !this.prefs.autoSlots && s.left > 0 ? ' · mark what it spends in the Spells panel' : s.kind === 'wand' && s.left <= 0 && card.view.status !== 'blocked' ? ' · overcharged: roll its flat check in the Spells tab' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : s.kind === 'staff' ? ' · ' + s.cost + ' charge' + (s.cost === 1 ? '' : 's') + (s.slot ? ' and a rank ' + s.rank + ' slot' : '') : ' · cast for the day';
         if (!roll) {
           const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent, planKey: (opts && opts.planKey) || null });
           Object.assign(e, took.entry);
@@ -2351,11 +2355,12 @@
           if (crash && crash.spell) e.sub += ' · ' + crash.spell.o.name + ', rank ' + crash.spell.rank + ', spent';
           if (o.item && !o.item.ammo) e.item = { key: o.item.key, name: o.name, use: useId };
           if (o.item && o.item.ammo) e.sub += ' · goes with your next shot, before your turn ends';
-          this.addPuts(e, o, null);
+          this.addPuts(e, rolled, null);
           this.addBuffs(e, rolled, castRank, null);
           if (rolled.variant) e.sub += ' · ' + rolled.variant.label;
+          if (rolled.variant && rolled.note) e.note = this.noteText(o);
           if (o.guard) e.sub += ' · ' + O.guardText(o, this.character, before);
-          if (o.gives) e.riders = (e.riders || []).concat(this.giveRows(o));
+          if (rolled.gives) e.riders = (e.riders || []).concat(this.giveRows(rolled, castRank));
           // Taking the stance: its damage and resistance, and what your study gives with it.
           if (this.tracker.states.cascade && O.cascadeTypes(o, before)) {
             e.sub += ' · ' + (this.tracker.cascadeType || 'force') + ' damage, resistance ' + O.cascadeResists(this.character, this.tracker) + ' to spells';
@@ -2383,7 +2388,7 @@
       /** A save spell's save and damage on its log entry (an ability's too): what each result does, and the damage to roll once for every target. */
       putSave(e, o, castRank, save, plain) {
         // plain, with no damage bonus: Harm and Heal in an area (the one roll heals as well), a Spellstrike's spell (the Strike has it)
-        const { damage, damageWhy } = plain ? { damage: O.spellEntries(o, castRank), damageWhy: '' } : this.spellDamageNow(o, castRank);
+        const { damage, damageWhy } = plain ? { damage: O.damageWith(O.spellEntries(o, castRank), O.damageStat(o), {}, O.spellPower(o, this.character, null, castRank)).damage, damageWhy: '' } : this.spellDamageNow(o, castRank);
         if (o.results) e.lines = o.results;      // the version used can have results of its own
         if (save.none && this.target && !this.target.dead) e.targetRoll = { id: this.target.id, name: this.target.name, degree: 'failure', told: true, sure: true };
         Object.assign(e, { spellId: o.id, castRank, save, damage, damageWhy, rollable: damage.some((d) => !d.persistent), targetId: this.target ? this.target.id : null, offTurnOk: o.cost === 'reaction' });
@@ -2392,7 +2397,7 @@
       },
       /** A spell's damage at the rank cast with what conditions and effects add, and what those are. */
       spellDamageNow(o, castRank) {
-        const r = O.damageWith(O.spellEntries(o, castRank), O.damageStat(o), O.whoOf(this.character, this.tracker));
+        const r = O.spellDamage(o, this.character, this.tracker, castRank);
         return { damage: r.damage, damageWhy: O.modLine(r.mods) };
       },
       /** The card with the DC of its save as it is now. */
@@ -2970,20 +2975,23 @@
       happen(o) {
         const picked = O.pickedCard(o, this.activityPick[o.id]), e = this.addLog({ title: o.name, sub: picked.variant ? picked.variant.label : undefined }), temp = O.tempOf(o, this.character), regain = O.regainOf(o, this.character, this.tracker);
         const mends = O.healSpell(picked, this.character, { castRank: this.castRank[o.id] }) || O.abilityHeal(picked);
-        e.riders = (temp ? [{ rider: true, title: 'Temporary HP', text: temp + ', for you.', n: 0, temp }] : []).concat(regain ? [{ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false }] : [], o.gives ? this.giveRows(o) : []);
+        e.riders = (temp ? [{ rider: true, title: 'Temporary HP', text: temp + ', for you.', n: 0, temp }] : []).concat(regain ? [{ rider: true, title: o.name, text: 'You regain ' + regain + ' HP.', n: regain, canHealMe: true, others: false }] : [], picked.gives ? this.giveRows(picked, this.castRank[o.id]) : []);
         if (mends) Object.assign(e, { canHealMe: mends.self, healMany: mends.many, healMine: mends.only, outcome: { label: 'Healing', cls: 'success', text: (mends.only ? 'You regain ' : 'The target regains ') + mends.heal + ' HP.', applied: [], heal: { formula: mends.heal } } });
         const rank = this.castRank[o.id], save = O.saveResults(this.withDcNow(picked), rank);
         if (save) this.putSave(e, picked, rank, save);
-        this.addPuts(e, o, null);
+        this.addPuts(e, picked, null);
         if (!o.later) this.addBuffs(e, picked, null, null);      // (a card with a later moment gave them when it was used)
         this.doForMe(e);
         this.flash(o.name + ' is in the rolls.');
       },
       variantsOf(o) { return o.variants && o.variants.length > 1 && !(o.costs && o.variants[0].actions) ? o.variants : null; },
       guardText(o) { return O.guardText(o, this.character, this.tracker); },
-      givesOf(o) { return O.givesOf(o, this.character); },
+      /** What a card gives, when it is dice: rolled here as it is given (a few points, so not at the table with Dice+). */
+      rolledGive(g) { const n = Dice.roll(g.dice).total; return { name: g.name, text: n + (g.isTemp ? ' temporary HP (' : ' HP (') + g.dice + ').', [g.isTemp ? 'temp' : 'n']: n }; },
+      noteText(o) { return O.noteText(o, this.character, this.activityPick[o.id], this.castRank[o.id]); },
+      givesOf(o) { return O.givesOf(O.pickedCard(o, this.activityPick[o.id]), this.character, this.shown, this.castRank[o.id]); },
       choiceOf(o) { return O.choiceOf(o, this.activityPick[o.id]); },
-      giveRows(o) { return O.givesOf(o, this.character).map((g) => ({ rider: true, title: g.name, text: g.text, n: g.n || 0, temp: g.temp, canHealMe: true, others: true })); },
+      giveRows(o, castRank) { return O.givesOf(o, this.character, this.tracker, castRank).map((g) => (g.dice ? this.rolledGive(g) : g)).map((g) => ({ rider: true, title: g.name, text: g.text, n: g.n || 0, temp: g.temp, canHealMe: true, others: true })); },
       putText(p) {
         const to = p.label ? ' (' + p.label + ')' : '';
         return p.state ? 'Gain panache' + to : p.extra ? 'Switch on ' + p.name + to : 'Put ' + this.condsText(p.list) + ' on ' + (p.me ? 'me' : this.target.name) + to;

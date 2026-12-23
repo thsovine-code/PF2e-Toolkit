@@ -91,7 +91,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - `guardText`, `givesOf`, `pickedCard` (types, boost). ALWAYS_EXTRAS: extras always on. strike-extras.js reads `st.weaponGroup`.
   - Dazzled, blinded and deafened are in EXTRA_CONDITIONS (the GM Aid doesn't know them).
 - Ability framework, part 7: all 29 classes, stage by stage (options.js, character.js; BUILD 31 and up; tests in every-class.test.js, which plays every card of every class at levels 1, 10 and 20,
-  front-line.test.js for Monk, Barbarian, Champion, Guardian, and divine.test.js for Cleric, Druid, Oracle, Animist). `helpers.js` `made(cls, level, feats, more)` makes up a character: use it, never a real export, for a class with no demo.
+  arcane.test.js for Sorcerer, Wizard, Witch, Psychic, front-line.test.js for Monk, Barbarian, Champion, Guardian, and divine.test.js for Cleric, Druid, Oracle, Animist). `helpers.js` `made(cls, level, feats, more)` makes up a character: use it, never a real export, for a class with no demo.
   - More keys by hand (`_about` says what each is): `buff`, `attacks`, `extras`, `variants`, `cast`, `results`, `hurts`, `sure`, `later`, `leaves`, `note`, `addTraits`, and for the report `mentions` (kinds the text only
     speaks of) and `misses` ({ kind: why it stays by hand }). **Never use `mentions` to hide something the card does.**
   - Stances: `states['stance:<card id>']`, `setStance` / `stanceOf` / `stanceBlock`; bonuses are ordinary effects (`buffsOf`, key 'card-<name>'). Switch: prefs.autoStance (`more.keepStance`).
@@ -101,6 +101,9 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - A penalty on a target that is no condition: `penalty` in a put, or `penalties` by a save's result. It is kept among the target's conditions as { key: 'fx:<card>', label, mods, until } (`penaltyOf`), counted by
     `targetMods` in `targetDc` / `targetSave`, and never sent to the GM Aid (`unsentConds`).
   - `perRank`: versions by the rank of the spell it is used with. `strike.needs`: the effect key a form's attack asks for.
+  - `spellDamage(o, ch, tracker, castRank)` is a spell's damage as cast now: always use it, not `damageWith`, so `spellPower` (Sorcerous Potency, the psyche) is in it; healing gets it in `vitalCast` / `healSpell`.
+  - `amps` on a conscious mind ({ cantrip: version or list }) becomes `amp: true` variants on that cantrip's card (character.js); `ampOf` is its Focus Point. A variant can have its own put, buff, gives, penalties and note.
+  - `states.psyche` with `tracker.psycheTurns`; `turn.freeCast` (Drain Bonded Item). `gives` can be dice, rolled as they are given (`rolledGive`); `noteText` works out a note's {formulas}.
   - `o.happens`: a passive or a `later` card with an "It happens" button (app `happen`, `nowOf`); app `moments` lists those passives with the reactions.
 - Exploration, parts 1 to 5 (options.js, BUILD 29; tests in modes, clock, activities, initiative and party-clock.test.js). All its tracker fields are optional.
   - Mode: `tracker.mode` ('exploration' | 'encounter'; app `exploring`). `O.modeStep` follows the table (app `followTable`), `startEncounter`, `beforeTurn` (round 0: the first turn is still to come),

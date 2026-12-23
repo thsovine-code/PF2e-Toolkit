@@ -372,10 +372,26 @@
     return /^0/.test(formula) ? null : { formula, type: h.type };
   }
   /** What a card can give, one or the other (a sip or a drain of the chalice): [{ name, temp } | { name, n }]. */
-  function givesOf(o, ch) {
-    return ((o && ch && o.gives) || []).filter((g) => !g.level || ch.level >= g.level).map((g) => { const n = worth(g.temp || g.heal, amountVars(o, ch)); return Object.assign({ name: g.label, text: n + (g.temp ? ' temporary HP.' : ' HP.') }, g.temp ? { temp: n } : { n }); }).filter((g) => g.temp || g.n);      // (half of level 1 is none)
+  function givesOf(o, ch, tracker, castRank) {
+    const vars = o && ch ? amountVars(o, ch, tracker, (o.variant && o.variant.rank) || castRank) : null;
+    return ((o && ch && o.gives) || []).filter((g) => !g.level || ch.level >= g.level).map((g) => {
+      const dice = /\)?d\d/.test(g.temp || g.heal) ? tidyDice(SP.fillIn(g.temp || g.heal, vars)) : '';
+      if (dice) return Object.assign({ name: g.label, text: dice + (g.temp ? ' temporary HP.' : ' HP.'), dice, isTemp: !!g.temp }, /^0d/.test(dice) ? null : { n: 1 });      // rolled as it is given (app giveRows)
+      const n = worth(g.temp || g.heal, vars); return Object.assign({ name: g.label, text: n + (g.temp ? ' temporary HP.' : ' HP.') }, g.temp ? { temp: n } : { n }); }).filter((g) => g.temp || g.n);      // (half of level 1 is none)
   }
   /** The version of a card being used: by the number of actions, where that decides (a spell of 1 to 3 actions), else the one picked on it. */
+  /** A card's line of its own (abilities.json note), of the version picked, with its {formulas} worked out. */
+  function noteText(o, ch, pick, castRank) {
+    const note = o && ((o.variants ? variantOf(o, pick) : null) || {}).note || (o && o.note) || '';
+    return note && ch ? note.replace(/\{([^}]+)\}/g, (x, f) => worth(f, amountVars(o, ch, null, castRank))) : note;
+  }
+  /** The Focus Point an amped psi cantrip takes: { need, left }, or null for anything else. */
+  function ampOf(o, ch, spells, pick) {
+    const v = o && o.variants && pick ? variantOf(o, pick) : null;
+    if (!v || !v.amp || !ch) return null;
+    const pool = focusPool(ch, spells);
+    return { pool, left: pool ? Math.max(0, pool.max - pool.used) : 0 };
+  }
   function variantOf(o, pick, actions) {
     const list = (o && o.variants) || [], byCost = list.find((v) => v.actions && v.actions === actions);
     return byCost || list[Math.min(list.length - 1, Math.max(0, Number(pick && pick.variant) || 0))] || null;
@@ -387,7 +403,7 @@
     if (v) {
       // a spell's own formulas stay with its rank (spellEntries reads cast); an ability's are worked out already
       const of = o.spell ? 'spell' : 'ability', save = v.save === undefined ? (o[of] || {}).save : v.save;
-      return Object.assign({}, o, { variant: v, cast: o.spell && v.heal ? null : o.spell && v.damage ? v.damage : o.cast, [of]: Object.assign({}, o[of], { save }, o.spell ? null : v.heal ? { heal: v.heal, damage: [] } : { damage: v.damage || o.ability.damage }) }, v.results ? { results: v.results } : null);
+      return Object.assign({}, o, { variant: v, cast: o.spell && v.heal ? null : o.spell && v.damage ? v.damage : o.cast, [of]: Object.assign({}, o[of], { save }, o.spell ? null : v.heal ? { heal: v.heal, damage: [] } : { damage: v.damage || o.ability.damage }) }, v.results ? { results: v.results } : null, ...['put', 'buff', 'gives', 'penalties', 'note'].map((k) => (v[k] ? { [k]: v[k] } : null)));
     }
     if (!o || !o.types || !o.ability) return o;
     const p = pick || {}, type = o.types.includes(p.type) ? p.type : o.types[0];
@@ -542,8 +558,22 @@
 
   /** A roll's damage with what conditions and effects add to it: { damage, mods }. It goes on the first part's flat number
    * (persistent damage gets none), so a critical hit doubles it with the rest. */
-  function damageWith(entries, target, who) {
-    const list = entries || [], r = statWith(0, target, who), at = list.findIndex((d) => !d.persistent);
+  /* What a class adds to a spell's own damage or healing, as status bonuses of statWith: Sorcerous Potency (a slot's rank), and an unleashed
+   * psyche (twice the rank, damage only). healing: it is healing that is asked about. */
+  const fromSlot = (o) => !!(o && o.spell && !o.spell.cantrip && !o.staff && !o.wand && !o.traits.includes('focus') && !['focus', 'innate'].includes(o.spell.type));
+  function spellPower(o, ch, tracker, castRank, healing) {
+    if (!o || !o.spell || !ch) return [];
+    const rank = Number(castRank) || Number(o.spell.castRank) || Number(o.spell.rank) || 1, out = [];
+    if (fromSlot(o) && has1(ch, 'sorcerous potency')) out.push({ type: 'status', value: rank, label: 'Sorcerous Potency' });
+    if (!healing && tracker && tracker.states && tracker.states.psyche && o.spell.type !== 'innate' && !o.wand) out.push({ type: 'status', value: 2 * rank, label: 'Unleashed psyche' });
+    return out;
+  }
+  /** A spell's damage as cast now: its dice at that rank, with your conditions, effects and class in it: { damage, mods }. */
+  function spellDamage(o, ch, tracker, castRank, entries) {
+    return damageWith(entries || spellEntries(o, castRank), damageStat(o), whoOf(ch, tracker), spellPower(o, ch, tracker, castRank));
+  }
+  function damageWith(entries, target, who, more) {
+    const list = entries || [], r = statWith(0, target, who, more), at = list.findIndex((d) => !d.persistent);
     if (at < 0 || !r.delta) return { damage: list, mods: at < 0 ? [] : r.mods };
     return { damage: list.map((d, i) => (i === at ? Object.assign({}, d, { formula: plusFlat(d.formula, r.delta) }) : d)), mods: r.mods };
   }
@@ -952,7 +982,7 @@
     'battle medicine': { wounded: false, immune: 'The patient is immune to your Battle Medicine for 1 day.' }
   };
   const RANK_ORDER = ['U', 'T', 'E', 'M', 'L'];
-  const has1 = (ch, name) => !!ch && ch.options.concat(ch.passives || []).some((x) => C.key(x.name) === name);
+  const has1 = (ch, name) => !!ch && (ch.options || []).concat(ch.passives || []).some((x) => C.key(x.name) === name);
   /** A healing check's average healing at a DC with a check bonus: crits and successes heal, a critical failure hurts. */
   function healAverage(bonus, tier) {
     let sum = 0;
@@ -1313,8 +1343,9 @@
   }
   /** "(2+@rank)d6+4" at a rank: "5d6+4". */
   function plainDice(formula, rank) {
-    return SP.fillIn(formula, { rank }).replace(/[\s()]/g, '').replace(/\+-/g, '-').replace(/[+-]0$/, '');
+    return tidyDice(SP.fillIn(formula, { rank }));
   }
+  function tidyDice(t) { return String(t).replace(/[\s()]/g, '').replace(/\+-/g, '-').replace(/[+-]0$/, ''); }
   /** A spell's damage, cast at castRank (a higher slot heightens it). Its own by hand (o.cast) where the list has none. */
   function spellEntries(o, castRank) {
     const s = o && (o.spell || o.ability);
@@ -1344,7 +1375,7 @@
     const both = actions === 3, mode = p.mode === 'heal' || p.mode === 'harm' ? p.mode : kind;
     // the shared rules give the added healing under Heal only; Harm heals by the same numbers
     const v = SU.version(null, { name: 'Heal', time: o.spell.time, castRank: rank }, actions), invert = kind === 'harm' && has1(ch, 'invert harm');
-    const dice = spellEntries(o, p.castRank).map((d) => d.formula).join('+'), plus = v.plus || 0;
+    const dice = spellEntries(o, p.castRank).map((d) => d.formula).join('+'), plus = (v.plus || 0) + powerOf(o, ch, p.castRank);
     const area = both ? (kind === 'harm' && has1(ch, 'overwhelming harm') ? '30- or 60-foot emanation' : v.area) : '';
     return { kind, mode, actions, rank, both, where: area || VITAL_RANGE[actions] || '',
       heals: kind === 'heal' ? 'living' : invert ? 'undead or living' : 'undead', harms: kind === 'heal' ? 'undead' : 'living',
@@ -1359,7 +1390,12 @@
    * targets), self (it can be you), only (it is always you) }. Null for Harm and Heal (vitalCast), a spell with a save,
    * and one whose text doesn't restore its dice as Hit Points in one go.
    */
+  const powerOf = (o, ch, castRank) => spellPower(o, ch, null, castRank, true).reduce((n, m) => n + m.value, 0);      // to healing
   function healSpell(o, ch, opts) {
+    const h = healSpellBase(o, ch, opts), n = h ? powerOf(o, ch, opts && opts.castRank) : 0;
+    return n ? Object.assign(h, { heal: plusFlat(h.heal, n) }) : h;
+  }
+  function healSpellBase(o, ch, opts) {
     const s = o && o.spell, p = opts || {}, key = o ? SP.nameKey(o.name) : '';
     // a spell with versions: the one that heals says how much, one that harms heals nobody (Lay on Hands on an undead creature)
     if (s && o.variant && o.variant.heal) return { heal: plainDice(o.variant.heal, Number(p.castRank) || Number(s.castRank) || Number(s.rank) || 1), many: false, self: true, only: false };
@@ -1400,7 +1436,7 @@
     const s = o && (o.spell || o.ability);
     if (s && !s.save && o.sure && (o.cast || s.damage || []).length) {
       // damage with no save and no attack roll: it lands, so there is one result, and it is that
-      return { none: true, basic: false, statistic: '', dc: null, onSuccess: 'none', results: [{ degree: 'failure', label: 'Damage', share: 1, text: lineOf(o, 'failure', castRank) }] };
+      return { none: true, basic: false, statistic: '', dc: null, onSuccess: 'none', results: [{ degree: 'failure', label: 'Damage', share: 1, text: o.variant && !o.results ? '' : lineOf(o, 'failure', castRank) }] };      // (a version's own damage: the text's save lines are the first cast's)
     }
     if (!s || !s.save || isSpellAttack(o)) return null;
     // The text names the dice of the spell's lowest rank, so its result lines are read against those, not the heightened ones.
@@ -1413,7 +1449,7 @@
     return {
       basic, statistic: s.save.statistic, dc: s.dc, onSuccess: SP.persistentOnSuccess(sp),
       results: DEGREES.map((d) => {
-        const own = lineOf(o, d, castRank);
+        const own = lineOf(o, d, castRank) || (d === 'criticalSuccess' && o.results && o.results.success && /unaffected/i.test(o.results.success) ? o.results.success : '');
         const share = scale ? scale[d] : null;
         // an item whose text has one sentence for the save: that sentence, for the ones who failed it
         const said = o.item && s.said ? (/fail/i.test(d) || d === 'failure' ? s.said : 'It avoids the effect, unless its text says otherwise.') : 'See the spell.';
@@ -1859,6 +1895,7 @@
     const sh = (ch.shields && ch.shields[0]) || ch.shield;
     if (sh) out.push({ key: 'shieldRaised', label: 'Shield raised', tip: 'A shield in hand (or a buckler with that hand free of weapons): its bonus to AC until your next turn.' });
     if (names.has('panache') || /panache/i.test(text)) out.push({ key: 'panache', label: 'Panache', tip: 'Finishers need it; using one ends it.' });
+    if (names.has('unleash psyche')) out.push({ key: 'psyche', label: 'Psyche unleashed', tip: 'Your spells deal twice their rank more damage, and you can use psyche actions, for 2 rounds or until you are knocked out.' });
     if (names.has('rage') || /raging/i.test(text)) out.push({ key: 'rage', label: 'Raging', tip: 'Rage lasts a minute or until you are knocked out.' });
     for (const o of ch.options || []) if (isStance(o)) out.push({ key: stanceKey(o), stance: true, label: o.name, tip: 'The stance you are in: one at a time, until the encounter ends, you leave it, or you are knocked out.' });
     if (names.has('arcane cascade')) out.push({ key: 'cascade', label: 'Arcane Cascade', tip: 'The stance: extra damage on your melee Strikes and resistance to spells, until the encounter ends or you are knocked out.' });
@@ -2235,6 +2272,8 @@
     if (t.includes('press')) { if (!turn.attacks) reasons.push('Press: make an attack first.'); else unlockedBy = unlockedBy || 'You have attacked this turn.'; }
     if (t.includes('open') && turn.attacks > 0) reasons.push('Open: only before your first attack.');
     if (t.includes('finisher')) { if (!states.panache) reasons.push('Finisher: you need panache.'); else unlockedBy = unlockedBy || 'You have panache.'; }
+    if (t.includes('psyche')) { if (!states.psyche) reasons.push('Your psyche isn\'t unleashed.'); else unlockedBy = unlockedBy || 'Your psyche is unleashed.'; }
+    if (name === 'unleash psyche') { if (states.psyche) reasons.push('Your psyche is unleashed already.'); else if (has(conds, 'stupefied')) reasons.push('You are stupefied.'); }
     if (t.includes('stance') && states[stanceKey(o)]) reasons.push('You are in this stance already.');
     else if (t.includes('stance')) checks.push('Stance: one at a time, in an encounter.');
     const sb = stanceBlock(o, ctx.character, states, ctx.effects || []);
@@ -2313,7 +2352,8 @@
       const info = (ctx.spellUse || spellUse(ctx.character, ctx.spells)).byOption[o.id];
       if (info) {
         spell = spellLeft(info, (ctx.castRank || {})[o.id]);
-        if (spell.left <= 0) {
+        if (turn.freeCast && spell.kind !== 'focus' && fromSlot(o) && !turn.ended) unlockedBy = unlockedBy || 'Your bonded item casts it, for no slot, if you prepared it and cast it today.';
+        else if (spell.left <= 0) {
           if (spell.kind === 'slots') {
             const higher = info.pools.find((p) => p.rank > spell.rank && leftIn(p) > 0);
             if (higher) checks.push('No rank ' + spell.rank + ' slots left. A rank ' + higher.rank + ' slot works only for a signature spell.');
@@ -2323,6 +2363,9 @@
         }
       }
     }
+
+    const amp = ampOf(o, ctx.character, ctx.spells, (ctx.picks || {})[o.id]);
+    if (amp && !amp.left) reasons.push('No Focus Points left to amp it: pick it without the amp.');
 
     const from = SV.casting(o, ctx.character, Object.assign({}, ctx, { held: ctx.held || defaultLoadout(ctx.character) }));
     if (from) { reasons.push(...from.reasons); checks.push(...from.checks); spell = from.spell; }
@@ -2342,6 +2385,8 @@
     'stand': (tr) => { tr.conditions = removeCondition(tr.conditions, 'prone'); },   // takes the off-guard prone brought with it
     'drop prone': (tr) => { tr.conditions = addCondition(tr.conditions, 'prone'); },
     'rage': (tr) => { tr.states.rage = true; },
+    'unleash psyche': (tr, x) => { if (x.keep) return; tr.states.psyche = true; tr.psycheTurns = 2; },
+    'drain bonded item': (tr) => { tr.turn.freeCast = true; },
     'prepare to aid': (tr) => { tr.states.aidReady = true; },
     'aid': (tr) => { tr.states.aidReady = false; },
     'uplifting overture': (tr) => { tr.states.aidReady = true; },      // counts as having prepared to Aid
@@ -2377,7 +2422,10 @@
     const tr = JSON.parse(JSON.stringify(tracker));
     const ch = more && more.character;
     const slots = !(more && more.keepSlots);      // keepSlots, keepItems: the player counts those (Settings, Automation)
-    if (slots && ch && o.spell && !o.spell.cantrip) {
+    const amp = ch && ampOf(o, ch, tr.spells, more.thrallPick);
+    if (slots && amp && amp.left) tr.spells = adjustSpell(tr, amp.pool, 1).spells;
+    if (tr.turn.freeCast && fromSlot(o)) delete tr.turn.freeCast;      // the bonded item's: no slot
+    else if (slots && ch && o.spell && !o.spell.cantrip) {
       const info = spellUse(ch, tr.spells).byOption[o.id];
       const next = info && spendSpell(tr.spells, info, more.castRank);
       if (next && info.kind === 'focus') countFocus(tr, 1, (focusPool(ch, tr.spells) || {}).used);
@@ -2441,7 +2489,7 @@
     }
     if (weapons.length) turn.struck = (turn.struck || []).concat(weapons.map((w) => ({ id: w.id, name: w.name, target: tr.targetId || null, by: o.id })));
     const fx = ON_USE[C.key(o.name)];
-    if (fx) fx(tr, { o, ch, pick: more && more.thrallPick });
+    if (fx) fx(tr, { o, ch, pick: more && more.thrallPick, keep: !!(more && more.keepStance) });
     if (o.leaves && o.leaves !== 'stance') tr.states[o.leaves] = false;
     if (ch && o.leaves === 'stance' && !more.keepStance) { const st = setStance(tr, ch, null); tr.states = Object.assign(st.states, { cascade: false }); tr.effects = st.effects; }
     if (ch && isStance(o) && !more.keepStance) { const st = setStance(tr, ch, o); tr.states = st.states; tr.effects = st.effects; }
@@ -2699,6 +2747,10 @@
     tr.extras = dropSwitches(tr, had).extras;
     notes.push(...t.notes, ...ef.notes);
     tickTargets(tr, 'start', notes);
+    if (tr.psycheTurns > 0 && --tr.psycheTurns === 0) {
+      delete tr.psycheTurns;
+      if (tr.states.psyche) { tr.states.psyche = false; notes.push('Your psyche subsides: you are stupefied 1 for 2 rounds (its button is on Unleash Psyche in the rolls).'); }
+    }
     if (tr.fast && --tr.fast.left <= 0) delete tr.fast;      // a Hymn of Healing: 4 rounds at most
     tr.uses = resetUses(tr.uses, character, 'turn');
     tr.round = (Number.isInteger(tr.round) ? tr.round : 1) + 1;      // 0: initiative is rolled, and this is the first turn
@@ -2769,8 +2821,8 @@
     tr.turn = freshTurn();
     tr.extras = supportOff(tr.extras);
     tr.round = 1;
-    delete tr.panacheEnds;
-    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, rage: false, aidReady: false, spellstrikeSpent: false, cascade: false });
+    delete tr.panacheEnds; delete tr.psycheTurns;
+    tr.states = Object.assign({}, tr.states, { shieldRaised: false, panache: false, psyche: false, rage: false, aidReady: false, spellstrikeSpent: false, cascade: false });
     for (const k of Object.keys(tr.states)) if (/^stance:/.test(k)) tr.states[k] = false;
     delete tr.cascadeType; delete tr.cascadeUp; delete tr.fast;
     tr.uses = resetUses(tr.uses, character, 'encounter');
@@ -3439,7 +3491,7 @@
   const STATUS_ORDER = { unlocked: 0, ready: 1, check: 2, blocked: 3 };
   function rank(list) { return list.slice().sort((a, b) => STATUS_ORDER[a.view.status] - STATUS_ORDER[b.view.status]); }
 
-  return { hurtsOf, extraOn, dropSwitches, buffsOf, isStance, stanceKey, stanceOf, setStance, variantOf, lineOf, applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
+  return { hurtsOf, spellPower, spellDamage, noteText, ampOf, extraOn, dropSwitches, buffsOf, isStance, stanceKey, stanceOf, setStance, variantOf, lineOf, applyPut, gainPanache, bravado, guardText, givesOf, pickedCard, choiceOf, resultLine, EF, statWith, modLine, whoOf, offersFor, addEffect, removeEffect, toggleEffect, spendEffects, spellDc, classDc, damageWith, damageStat, effectReport, cardEffect, rollTargets, hasFeat, shieldMods, turnStart, petStatus, petTurn, commandOf, companionOf, PET_ACTIONS, skillChoices, EXTRA_CONDITIONS, CONDITION_LIST, TARGET_ONLY_CONDITIONS, TARGET_CONDITION_TIPS, addCondition, removeCondition, setConditionValue, conditionLabel, actionPool,
     UNTIL_CHOICES, untilFor, untilText, setUntil, isMyTurn, tick, frequencyOf, REQUIREMENT_RULES,
     timeText, clockOf, clockPeriod, timeEnds, passTime, usesBack, addTime, windBack, clearClock, partyTime, partyDue, doingNow,
     activityTime, openTime, shareable, closeTime, fitTime, spendActivity, patientKey, patientsMax, treat, treatedNow, untreat, refocusGain,

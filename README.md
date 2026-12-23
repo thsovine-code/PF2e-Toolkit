@@ -487,6 +487,14 @@ attack that belongs to a stance says which one to enter first.
 - A form's attacks (Untamed Claws, the Tentacle) are cards of their own, which remind you when the form isn't on you.
 - Extra weapon damage after a spell (Prayer-Touched Weapon, Bespell Strikes, Weapon Surge) is a switch on your Strikes.
 
+**Sorcerer, Wizard, Witch and Psychic.**
+- **Sorcerous Potency** is in the damage and healing of what you cast from a slot.
+- **Blood magic:** your bloodline is with Reactions & free actions. After a spell that brings it out, pick the spell's rank and press *It happens*: the damage to roll, and the
+  bonus or penalty to put on, wait in the rolls. A witch's familiar works the same way when you cast or Sustain a hex.
+- **Drain Bonded Item** makes the next prepared spell you cast this turn cost no slot, also one you have already cast.
+- **Psi cantrips** have an *Amped* version in their list. It shows the amped numbers and spends a Focus Point as you cast it.
+- **Unleash Psyche** switches on Psyche unleashed in States: twice the spell's rank more damage, and your psyche actions open up. It ends by itself after 2 rounds. Stupefied afterwards is a button.
+
 **Arcane Cascade (Magus).** Using it, or the switch in States, puts you in the stance: your melee Strikes get its damage by themselves,
 until the encounter ends. If you cast a spell first that turn, the card has a list for the damage type. The log says the resistance
 to spells it gives.
