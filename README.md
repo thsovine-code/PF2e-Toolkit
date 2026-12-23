@@ -121,8 +121,8 @@ The rules it applies:
   - **End encounter** takes off every timed condition. Conditions without a timer stay until you take them off.
 - **States:** Shield raised (AC goes up by the shield's bonus), Panache, Raging. Only the ones your character can have
   are offered.
-- **Frequency:** "once per round" comes back on your next turn, "once per minute / 10 minutes" when the encounter ends,
-  "once per hour / day" at daily preparations.
+- **Frequency:** "once per round" comes back on your next turn and "once per minute" when the encounter ends. "Once per 10
+  minutes" and "once per hour" come back with the exploration clock (see Exploration), "once per day" at daily preparations.
 
 **Gear.** The Gear tab lists everything the character carries: in hand, worn, carried, and in each bag. It is what the
 import says, with your changes over it:
@@ -265,7 +265,10 @@ Seek, Recall Knowledge and the other skill actions aimed at someone know what ea
   average with your bonus as it stands, and the best of them (★) is picked until you choose another.
 - The roll goes to Dice+ as "Battle Medicine (Medicine, DC 20)". The log and the roll highlight show the result, and
   **Roll healing 2d8+10** rolls the healing (with Dice+ when it is on, as "Battle Medicine healing"). It tumbles green
-  under the check, "HP healed". Nobody is targeted: give the HP to whoever you treated (your own: type +20 in Hit points).
+  under the check, "HP healed". Give it to whoever you treated with the buttons under it.
+- While exploring, pick **who** is treated on the card: you, your allies in the room, or a name you type. The page remembers
+  when each can be treated again: Treat Wounds an hour from its start (10 minutes with Continual Recovery), Battle Medicine
+  the next day. Ward Medic lets you pick more than one.
 - A critical failure has a button for the 1d8 the patient takes. Neither counts as damage you dealt this turn.
 - Battle Medicine leaves the wounded condition; Treat Wounds removes it. Feats that change them (Risky Surgery, Mortal
   Healing) show as reminders on the card.
@@ -526,8 +529,8 @@ over a number to see what is in it.
 - **One-use bonuses** (Guidance, Aid) count only when you say so: a **+1 Guidance** switch sits on every card it fits, and
   beside your saves. Switch it on, and the next roll it helps uses it up. Leave it off, and it stays until its time runs
   out. A bonus for some rolls only ("against fear") has the same switch, but stays afterwards.
-- **Time:** rounds and minutes count down as your turns start (a minute is 10 of them); outside a fight nothing counts
-  down. The same effect again starts its time over. **End encounter** ends what lasts under 10 minutes; Heroism, an elixir
+- **Time:** rounds and minutes count down as your turns start (a minute is 10 of them); outside a fight they run down
+  with the exploration clock. The same effect again starts its time over. **End encounter** ends what lasts under 10 minutes; Heroism, an elixir
   or Mystic Armor stay, and so does anything set to last until you remove it. **New day** ends the rest.
 - **Item bonuses** only add what is above what your gear gives. The app works out that part at import: a JSON export says
   it, a PDF's is worked out from its totals, runes and armor. Where a PDF can be read two ways (some skills from about
@@ -553,8 +556,8 @@ over a number to see what is in it.
   this encounter** (or Bring it back), and the rules text (or, with Line cards, the whole card).
   Shift+right-click still opens the browser's own menu.
 - **Offense** holds your Strikes first, then the other attacks and maneuvers (Trip, Grapple, Feint...).
-- **Exploration & downtime** goes away while an encounter is live in Owlbear (someone's turn in Owlbear's turn order,
-  or the GM Aid's live targets in Targets). A search still finds those cards. Without the Owlbear link it always shows.
+- **Exploration** and **Downtime** are sections of their own in Exploration mode, and out of the way in an encounter. A
+  search still finds those cards.
 - **Aid** needs an action on your turn first: **Prepare to Aid** (1 action, under Other actions) opens the Aid reaction
   until your next turn or until you use it. Aid's card has a **Roll with** list of every skill you're trained in, best
   first: the GM says which check fits, usually against DC 15. Escape has the same list, for Athletics or Acrobatics.
@@ -758,7 +761,8 @@ Vicious Swing, Double Slice, Flurry of Blows and Spellstrike aren't switches: th
 
 **Spells.** The Spells panel shows what's left of the day's magic:
 - A spontaneous caster's slots for each rank (the counts come from Pathbuilder).
-- Focus Points, with a **Refocus** button (10 minutes, one point back).
+- Focus Points, with a **Refocus** button (10 minutes, one point back, or more with a feat that says so). While exploring it
+  moves the clock.
 - Click a full pip to spend it by hand, or a spent one to get it back.
 - Where Pathbuilder gave no count, set it with − and +. The Focus pool can be resized the same way.
 
@@ -778,6 +782,26 @@ Each spell card says what it draws on:
   rank to the damage, for that one Strike.
 - **New day** brings every slot, Focus Point and daily spell back. **End encounter** doesn't.
 
+**Exploration.** The switch at the top left changes between **Encounter** (turns and actions) and **Exploration** (time in blocks
+of 10 minutes). Linked to Owlbear, the page switches by itself when an encounter starts or ends; the switch always wins.
+- **The clock** adds up the time spent exploring. It is a total, not a time of day. **+** and **−** add or take back 10 minutes, 30
+  minutes or an hour, and you can say what the time was for. **Start over**, or a new day, sets it to nothing.
+  - Durations run down with it, all at once. It asks before ending an effect of 10 minutes or more: end it, or keep it.
+    − gives the time back, and brings back what that time ended.
+  - Time you add is open: activities fill it, 10 minutes each. With none open, an activity moves the clock itself.
+  - What takes less than 10 minutes doesn't move it.
+- **This exploration** is a bar like This turn: activities go in it first, with the time each will take and what that would
+  end, and are done from there. Two can share the same 10 minutes. The 10-minute activities you can do sit under it as chips,
+  after any you pinned. Settings turn off the bar or the chips.
+- **The GM says how long:** activities with no set time have a box for the minutes. It starts at 10, or at the rules' usual time
+  (2 hours to Gather Information).
+- **While you travel** lists what you do on the way: Search, Scout, Defend, Avoid Notice and the rest. Pick one (two with a feat that
+  allows it). **Stop to** has the activities you stop for.
+- **Roll initiative** uses what you were doing: Avoid Notice rolls Stealth, Scout gives its bonus (you too), and Defend raises the
+  shield in your hand until your first turn. You can pick another skill, and switch on an ally's Scout or a feat that only counts
+  sometimes. It starts the encounter, with your first turn still to come.
+- Each thing the app does by itself here has a switch in Settings, Automation.
+
 **Turn buttons.**
 - **End turn:** press it when your turn is over. Frightened drops by 1 and timers that run "until your turn ends" are
   counted, before the others act. It lights up (gold) once every action is spent and nothing planned is left.
@@ -787,7 +811,8 @@ Each spell card says what it draws on:
   encounter's first turn always starts, even when its round number matches the last turn you had. Without a
   turn order, it starts the first time you use a card (not a reaction) after End turn. If you skip End turn, it is
   done for you when the next turn starts.
-- **End encounter:** per-minute uses come back; panache, rage, timed conditions and effects under 10 minutes end.
+- **End encounter:** per-minute uses come back; panache, rage, and timed conditions and effects under 10 minutes end. The page
+  goes to Exploration. When the GM ends the fight in Owlbear, the page lists what would end and waits for you to say so.
 - **New day:** every use comes back, HP goes to full, and effects end (except those that last until you remove them).
 - **Undo** (Ctrl+Z) takes back the last change. A spent action pip can be clicked to give it back.
 
@@ -889,6 +914,12 @@ small companion extension in the room. When the GM runs the PF2e GM Aid's Owlbea
   turn, and none otherwise. Turn it off to keep just the heads-up. **Enemy turn border** (Settings, on by default): a
   thin red border while an enemy creature of the GM Aid's live encounter takes its turn.
 
+- **The GM's exploration clock.** With the GM Aid linked, the GM runs the clock once they first add time. Each 10 minutes comes to
+  you as a block to fill: 30 minutes is three activities. Do more than you were given and the clock says how far ahead you
+  are; the next time the GM adds covers that first. Undo doesn't undo the GM's time. The GM sees what you do while
+  travelling, what filled the time and what you plan, and gets the initiative you roll. Settings, Automation has a switch
+  for each. Without the link, your own clock works as before.
+
 **Linking.** In Owlbear, click the Bone Ledger extension's button, then **Open Bone Ledger**. The page opens linked,
 and stays linked in that browser. For another device, **Copy** the link there, or paste it in Settings, Owlbear Rodeo.
 **Unlink** is in Settings too. The header's **Owlbear** chip shows the link: green when linked, amber when waiting.
@@ -898,7 +929,8 @@ changes are written over). For players to send damage: "Damage from players' Bon
 waits in a box at the bottom of the GM Aid, with Apply, Apply as sent, and ×) or **Apply at once** (logged, and Undo
 takes it back). It is Off by default. "Conditions from players' Bone Ledger" works the same way for conditions (Off by
 default). "Share PCs' conditions and effects" (on by default) and healing and effects for allies (applied at once by
-default; Ask me or Off instead) are there too, and need the GM Aid's bridge version 19. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
+default; Ask me or Off instead) are there too, and need the GM Aid's bridge version 19. "Share the exploration clock" and
+"Take initiative from players" (both on by default) need version 20. "Players end their own turn" (on by default) lets End turn pass the turn; it needs "Show PCs in the
 encounter tracker" on, and the live encounter as the open tab. Either way the GM's Owlbear gets a notice for each.
 Encounters must be marked live (the tab's menu, Make live in Owlbear) for
 players to see their creatures. In Owlbear: the Bone Ledger extension enabled in the room, and players able to change
@@ -956,7 +988,7 @@ without the Necromancer and other newer classes.)
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
 - Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept.
-- Effects, still to come: effects on enemies (Bane), distance checks, and timers for immunities (Demoralize's 10 minutes).
+- Effects, still to come: effects on enemies (Bane), distance checks, and timers for enemies' immunities (Demoralize's 10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.
 - A single-file build for sharing with players who won't run a server.
 - Pointing the GM Aid at `shared/` instead of its own copies.

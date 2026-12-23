@@ -41,8 +41,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   card object: `{ id, name, cost: 1|2|3|'reaction'|'free'|null, costs?, traits, trigger, requirements, frequency, text,
   source, group, skill, trainedOnly, strike?, spell? }`. Groups: strike, offense, companion, feat, spell, defense, move,
   reaction, skill, utility, exploration, passive. The app's `GROUPS` are its sections: a section's `has` lists the card groups it
-  shows, in order (Offense is strike then offense; `sectionOf(group)`). `liveEncounter` (Owlbear turn order or a live
-  target) hides the exploration section and tab (a search still finds them).
+  shows, in order (Offense is strike then offense; `sectionOf(group)`). The exploration and
+  downtime sections are `EXPLORE_GROUPS`, in Exploration mode (a search always finds them). `liveEncounter`: Owlbear's turn order or a live target.
 - Ability framework, part 1: `player/src/abilities.js` (`BLAbilities`, on top of character.js and options.js). `does(text)` reads
   what a text does ({ damage, healing, condition, bonus, spell }: the sentence); `handles(o, ch, kind)` asks the engine
   whether the app does it (**when a feature starts doing a kind of thing, make handles say so**, and the mark goes);
@@ -90,6 +90,18 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - Panache: `gainPanache(tracker, brief)`, `tracker.panacheEnds`; character.js gives the style's actions the bravado trait (BRAVADO).
   - `guardText`, `givesOf`, `pickedCard` (types, boost). ALWAYS_EXTRAS: extras always on. strike-extras.js reads `st.weaponGroup`.
   - Dazzled, blinded and deafened are in EXTRA_CONDITIONS (the GM Aid doesn't know them).
+- Exploration, parts 1 to 5 (options.js, BUILD 29; tests in modes, clock, activities, initiative and party-clock.test.js). All its tracker fields are optional.
+  - Mode: `tracker.mode` ('exploration' | 'encounter'; app `exploring`). `O.modeStep` follows the table (app `followTable`), `startEncounter`, `beforeTurn` (round 0: the first turn is still to come),
+    `tracker.endAsk` (the offer to end, app `endAsk`).
+  - Clock: `tracker.clock` = { total, at, log: [{ min, what }] } by `clockOf`. `at` is every minute ever counted and never starts over: `usedAt`, `treated` and `gmClock` measure by it. Log entries with no `what` are open time, which
+    activities fill (`openTime`, `fitTime`, `spendActivity`). `addTime` / `windBack` take { durations, uses, keep, skip }; `clockGone` is what added time ended, for windBack. `until.ahead`: rounds run down here that the GM Aid
+    hasn't counted (gm-sync.js `merge`).
+  - Activities: `activityTime`, `toldTime` (the GM says how long; app `timeTold`), `minutesOf`, `isDowntime`, `activityChips`. `tracker.explorePlan` and `planExplore` are This exploration, as `plan` and `planTurn` are This turn.
+    `treat` / `treatedNow` (`tracker.treated`), `patientsMax`.
+  - Travelling: `ch.tactics` (names in core-actions.json `_tactics`), `tracker.ongoing`, `initiative(tracker, ch)`, `initiativeBonuses`, `scoutBonus`, `tracker.init`. App: `rollInitiative`, `setInit`.
+  - The GM's clock (GM Aid bridge 20, its `src/party-clock.js`): pc-sync.js `EXPLORE` (on the PC's token: { clock: { id, at, total, ran }, init }) and `DOING` (what the player does, or initiative). `O.partyTime` takes it in against
+    `tracker.gmClock` ({ id, at, total, ran, ahead }), `partyDue` says what it would do, `doingNow` is what is sent. `ran`: the GM Aid ran the effects down too, so `skip` leaves those to the sync. In syncFromRoom the clock goes before
+    `syncGm`; taken later (`followParty`: an Undo, an answer), it needs `late`. App: `gmRuns`, `gmAhead`, `sendDoing`, `sendInit`.
 - Conditions from a save: `saveConditions(o, degree, castRank)` reads them from the result's line (`putOnTarget`; app `saveCondsOf`,
   `putSaveConds`), for every save spell and ability. Persistent damage can't go to the GM Aid: its damage message has none.
 - Level and rank formulas in texts: character.js puts the level in with `Ref.textAt` (BUILD 12). A spell's `o.text` keeps
