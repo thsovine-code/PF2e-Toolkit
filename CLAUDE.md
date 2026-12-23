@@ -115,7 +115,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   - Commander: every tactic is a card with `o.tactic` (`told`: the file names it); `tracker.folio` = the ids prepared, `inFolio` hides the rest from sections, counts and reminders.
   - Summoner: `eidolonActions` splits an eidolon's "Initial (1st)—Name ◆◆" abilities into cards 'eidolon:<slug>' by level. Cards with the trait eidolon, tandem or tactic make no Strike of yours (strikeActivity); `maps` = what they add to the penalty.
   - `vs: 'level'` = the DC of your level (`performDc`); `skill: false` = the text names a skill it asks no check of; {formulas} in `results` are worked out as the card is built.
-  - The nine classes done first, again (BUILD 36; tests in rest.test.js): `grants` for champion causes and gunslinger ways. A version's `actions` (1-3) makes a spell's numbers go by the actions used (Force Barrage). `makes` counts for the
+  - The nine classes done first, again (BUILD 36, 37; tests in rest.test.js): `grants` for champion causes and gunslinger ways. A version's `actions` (1-3) makes a spell's numbers go by the actions used (Force Barrage). `makes` counts for the
     penalty too (attackCount). `textLines` also reads free actions with the trigger "You roll initiative", as switches (`atInit`). A `choose` list with `dice` says itself whether there is an extra die (Vital Shot).
   - `o.happens`: a passive or a `later` card with an "It happens" button (app `happen`, `nowOf`); app `moments` lists those passives with the reactions.
 - Exploration, parts 1 to 5 (options.js, BUILD 29; tests in modes, clock, activities, initiative and party-clock.test.js). All its tracker fields are optional.

@@ -83,3 +83,8 @@ test('spells of 1 to 3 actions deal what that many actions deal', () => {
   assert.equal(O.saveResults(ibex, 5), null);
   assert.equal(O.givesOf(ibex, ch, null, 5)[0].temp, 16);
 });
+
+test('a card that only names a skill rolls none by itself', () => {
+  assert.equal(opt(made('Oracle', 2, ['Meddling Futures']), 'Meddling Futures').skill, null);
+  assert.equal(opt(made('Sorcerer', 1, ['Tap into Blood']), 'Tap into Blood').skill, null);
+});

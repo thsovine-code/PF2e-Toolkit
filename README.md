@@ -310,7 +310,8 @@ and using it puts the target's results in the log, with the damage to roll and s
 - The DC is your spell DC, your class DC or the higher of the two, as the ability says. With a Pathbuilder PDF, which gives
   no class DC, or an ability that uses another class's DC, the badge shows the save alone: ask the GM.
 - An ability that heals a set amount (Nudge the Scales, Rallying Banner) has its healing to roll and give, like a spell.
-- Abilities with a choice of damage, or damage on top of a Strike, are still done by hand and marked so.
+- An ability with a choice of damage has a list for it, and most damage on top of a Strike is a switch on your Strikes. What the app
+  can't work out is marked *By hand*.
 
 **Feats that add to Harm and Heal.** With **Sap Life**, a Harm that does damage offers "Heal me" for the spell's rank: click it
 if a living creature was hurt. With **Communal Healing**, a Heal on one creature offers the spell's rank to another: you, or
@@ -1061,20 +1062,15 @@ without the Necromancer and other newer classes.)
 
 - Spells, still to come:
   - Signature spells, marked by hand.
-  - Staff charges (staff spells now count as once a day each).
   - Prepared casters swapping what they prepared.
-- Hands, still to come: Quick Draw (draw and Strike in one action), reloading crossbows and firearms, and items other
-  than weapons and shields (a staff, a wand, a healer's toolkit).
+- Hands, still to come: Quick Draw (draw and Strike in one action), and reloading crossbows and firearms.
 - Strike extras, still to come:
   - Extra damage added by hand (the shared module supports it; the screen has no form for it yet).
-  - Devise a Stratagem's planned d20.
 - Targets, still to come:
-  - Strike activity effects (Brutish Shove's off-guard) and persistent bleed (knife, dart, crossbow critical
-    specialization) on the target.
-  - A save spell's conditions ("If the target critically fails, it is also stunned 1" sits outside its result lines).
+  - Persistent bleed (knife, dart, crossbow critical specialization) on the target.
   - Resistances and weaknesses, and the target's Athletics DC for Escape.
   - Picking creatures from the GM Aid's data instead of typing their numbers (live through Owlbear now).
-- Owlbear, still to come: conditions on live enemies sent to the GM Aid for the GM to accept.
+- Abilities, still to come: battle forms, your eidolon's own Strikes, conditions put on allies, and healing that goes by the damage dealt.
 - Effects, still to come: effects on enemies (Bane), distance checks, and timers for enemies' immunities (Demoralize's 10 minutes).
 - Reminders the other way round: a feat's own card listing the actions it changes.
 - A single-file build for sharing with players who won't run a server.
