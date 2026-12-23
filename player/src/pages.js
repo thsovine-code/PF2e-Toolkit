@@ -58,6 +58,8 @@
     const kinds = SHARED.filter((s) => lists.some((l) => l.kind === s.key) || (s.key === 'item' && hasItems));
     return own.length + kinds.length ? [{ key: 'all', label: 'All' }].concat(own, kinds) : [];
   }
+  /** Whether a spell fits a search (q: lower case): its name, a trait or its text. */
+  const fits = (o, q) => !q || o.name.toLowerCase().includes(q) || (o.traits || []).some((t) => t.includes(q)) || String(o.text || '').toLowerCase().includes(q);
   const inTab = (list, tab) => tab === 'all' || tab === list.key || tab === list.kind;
 
   const ABOUT_CASTING = /\b(?:when(?:ever)?|if|each time|the first time|after|before) you (?:next )?(?:cast|sustain|refocus)|\byour spells\b|\bspell attack|\bspell DC|\bspell slots?\b|\bfocus (?:points?|pool)\b|\brefocus|\bcast a spell\b|next action is to cast/i;
@@ -98,5 +100,5 @@
     return PASSIVE_GROUPS.map((g) => ({ key: g.key, label: g.label, list: ((ch && ch.passives) || []).filter((o) => passiveGroup(o) === g.key && fits(o)) })).filter((g) => g.list.length);
   }
 
-  return { withRanks, setRank, skillRows, RANKS, RANK_NAME, spellLists, spellTabs, inTab, spellFeats, isShape, about, attributes, traitsOf, passives };
+  return { withRanks, setRank, skillRows, RANKS, RANK_NAME, spellLists, spellTabs, inTab, fits, spellFeats, isShape, about, attributes, traitsOf, passives };
 });

@@ -343,6 +343,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - Gear recalculation, part 6: importing again (tests in gear-reimport.test.js). `G.carry(tracker, the character before, the new one)` comes first (addCharacter, before differences and settle): it moves the layer's keys, bags,
   hands and `turn.ammo` to the new file's items, matched by `pairs` (same name and place, same name, then the same weapon or armor under its runes, the most alike first). An orphan whose key another item has now ends in '~'
   until settle. Weapon cards are `strike:s<n>`, their place in the file, so what is in hand needs it as well. A 'gone' row also comes for an item with the player's runes.
+- The major tabs (tests in pages.test.js): `prefs.page` ('actions' | 'gear' | 'spells' | 'skills' | 'details', app `page`, `MAIN_TABS`); `prefs.view` is only the Actions tab's own row. Passives have no tab
+  there: `sections` lists them only for a search. `player/src/pages.js` (`BLPages`, `PG`, pure) works out what Spells, Skills and Details show; their computeds are empty while their tab is closed.
+  - `tracker.skillRanks`: ranks the player gave where the file (a PDF) doesn't tell, put on the app's `character` by `PG.withRanks` (`gearedCharacter` is the one before that).
+  - Another price: `G.buy(..., price)` in copper, `G.costAt` (a percentage), `G.readMoney`; app `catalog.price`, `catalog.percent`.
+- Staves and wands (BUILD 30; tests in staves.test.js): `player/src/staves.js` (`BLStaves`, `SV`; the page loads it after gear.js and before character.js). Cards are `o.staff` / `o.wand` = { key: the item's }, ids
+  'staff:<item key>:<rank>:<spell>', no `spell.ci`, so `spellUse` leaves them out: `SV.casting` is what assess and use go by. Charges and castings are in `tracker.spells.used` under 'staff:<key>' and 'wand:<key>'
+  (a night's rest clears them); `tracker.staff` = { key, slot }, `tracker.wands` = { key: { spell, rank, broken, over } }. A staff's list is read from its item text (`readStaff`), at import or into `gearBook` (`staff`);
+  a wand's spell record is in `gearBook` as 'spell:<name>' (`C.withWands`). Not for a Spellstrike (`carriedSpells`).
 - Automation (the user asked, 22 December 2026): **whatever the app does by itself gets a switch on Settings' Automation page** (`SETTINGS_PAGES` 'automation', prefs `auto...`), so a
   player picks what to do by hand. Off, the app still says what to do, with a button where it can. Damage, healing and effects start off; counts and bookkeeping start on.
   `more.keepSlots` / `keepItems` (use, planTurn), `doForMe`, `giveHealed`, `e.outcome.waits` + `putResult`, `lifeAfter`. No switch yet: thrall counts, the automatic turn start.

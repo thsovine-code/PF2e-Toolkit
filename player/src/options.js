@@ -4,9 +4,9 @@
  * spends actions, counts attacks for the multiple attack penalty, and resets at the start of a turn, an encounter's end
  * and a new day. No screen in it, so it is tested in Node. Works in Node (require) and in the browser (window.BLOptions). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'), require('./recalc'));
-  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables, root.BLRecalc);
-})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U, RC) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/rules'), require('./character'), require('../../shared/src/strike-extras'), require('../../shared/src/spell-use'), require('../../shared/src/skill-actions'), require('../../shared/src/spells'), require('../../shared/src/damage-text'), require('../../shared/src/effects'), require('./gear'), require('./consumables'), require('./recalc'), require('./staves'));
+  else root.BLOptions = factory(root.PF2ERules, root.BLCharacter, root.PF2EStrikeExtras, root.PF2ESpellUse, root.PF2ESkillActions, root.PF2ESpells, root.PF2EDamageText, root.PF2EEffects, root.BLGear, root.BLConsumables, root.BLRecalc, root.BLStaves);
+})(typeof self !== 'undefined' ? self : this, function (R, C, SE, SU, SA, SP, DT, EF, G, U, RC, SV) {
   /* Conditions that change what a player can do but carry no numbers, so the shared rules do not list them.
    * Numbers for the rest (frightened, clumsy, prone's -2 to attacks...) come from R.CONDITIONS. */
   const EXTRA_CONDITIONS = {
@@ -1844,7 +1844,7 @@
     if (!c || !ch) return [];
     const use = spellUse(ch, spells), out = [];
     for (const s of ch.options || []) {
-      if (!s.spell || s.strike || s.pet) continue;
+      if (!s.spell || s.strike || s.pet || s.staff || s.wand) continue;      // your own spells only
       const attack = isSpellAttack(s), cantrip = !!s.spell.cantrip;
       if (!(attack || (s.spell.save && s.spell.save.statistic)) || MAKES_STRIKES.test(s.text || '')) continue;
       if (!((typeof s.cost === 'number' && s.cost <= 2) || (s.costs || []).some((n) => n <= 2))) continue;
@@ -2180,6 +2180,9 @@
       }
     }
 
+    const from = SV.casting(o, ctx.character, Object.assign({}, ctx, { held: ctx.held || defaultLoadout(ctx.character) }));
+    if (from) { reasons.push(...from.reasons); checks.push(...from.checks); spell = from.spell; }
+
     const cmd = commandOf(o, ctx.character), cp = cmd && petTurn(turn, cmd);
     if (cp && cp.mature) reasons.push(petName(ctx.character, cmd) + ' used its one action without a command: no command this round.');
     else if (cp && cp.commands) reasons.push(petName(ctx.character, cmd) + ' has been commanded this turn: once per turn.');
@@ -2235,6 +2238,7 @@
       if (next && info.kind === 'focus') countFocus(tr, 1, (focusPool(ch, tr.spells) || {}).used);
       if (next) tr.spells = next;
     }
+    if (slots && ch && (o.staff || o.wand)) SV.spend(tr, o, ch);
     // the spell a Spellstrike carries is cast with it (more.spell: { id, rank })
     const carried = ch && more.spell && (ch.options || []).find((x) => x.id === more.spell.id);
     if (slots && carried && !carried.spell.cantrip) {
@@ -2244,7 +2248,7 @@
     }
     // what was cast, for what follows it this turn (Arcane Cascade's damage type, Sustaining Steel)
     const casts = [o.spell && { s: o, rank: more && more.castRank }, carried && carriesSpell(o) && { s: carried, rank: more.spell.rank }].filter(Boolean);
-    if (casts.length) tr.turn.casts = (tr.turn.casts || []).concat(casts.map(({ s, rank }) => ({ name: s.name, rank: Number(rank) || Number(s.spell.castRank) || Number(s.spell.rank) || 1, slot: !s.spell.cantrip && !s.traits.includes('focus'),
+    if (casts.length) tr.turn.casts = (tr.turn.casts || []).concat(casts.map(({ s, rank }) => ({ name: s.name, rank: Number(rank) || Number(s.spell.castRank) || Number(s.spell.rank) || 1, slot: !s.spell.cantrip && !s.traits.includes('focus') && !s.staff && !s.wand,
       types: [...new Set(spellEntries(s, rank).map((d) => damageType(d.type)).filter((t) => t && t !== 'untyped'))] })));
     // a composition ends your last one, unless it is harmonized (then only the last harmonized one)
     if (isComposition(o)) {
@@ -2381,7 +2385,7 @@
   function contextOf(tracker, ch, castRank, skillPick) {
     const held = tracker.held || defaultLoadout(ch);
     return { character: ch, conditions: tracker.conditions, effects: tracker.effects || [], states: tracker.states, turn: turnOf(tracker), exploring: exploring(tracker), uses: tracker.uses, held, targetId: tracker.targetId || null, thralls: thrallsOf(tracker),
-      dropped: tracker.dropped || [], gear: tracker.gear, spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
+      dropped: tracker.dropped || [], gear: tracker.gear, staff: tracker.staff, wands: tracker.wands, spells: tracker.spells, spellUse: spellUse(ch, tracker.spells), castRank: castRank || {}, skillPick: skillPick || {} };
   }
   /** A change of what is held, as a This turn step plans it: { what: draw|stow|drop|regrip, id, hands? }. */
   function handChange(tracker, ch, hand, free) {

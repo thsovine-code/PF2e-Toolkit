@@ -5,6 +5,7 @@
   const G = window.BLGear;
   const AR = window.BLArchives;
   const PG = window.BLPages;
+  const SV = window.BLStaves;
   const RC = window.BLRecalc;
   const C = window.BLCharacter, O = window.BLOptions, R = window.PF2ERules, Dice = window.PF2EDice, SP = window.PF2ESpells;
   const RD = window.PF2ERemoteDice;
@@ -259,7 +260,7 @@
       { key: 'autoItemCount', label: 'Count items as I use them', hint: 'A potion, a talisman, a bomb or a special arrow comes off its count in Gear as it is used. Its line in the rolls can put it back.' },
       { key: 'waveAmmo', label: 'Don\'t count ordinary ammunition', hint: 'Arrows, bolts, sling bullets and rounds never run out. Off: each shot takes one, and you need some left to shoot. Special ammunition is counted either way.' },
       { key: 'autoItemDraw', label: 'Draw an item when I use it', hint: 'One button draws it and uses it, for the actions of both. Off: draw it first, then use it.' },
-      { key: 'autoSlots', label: 'Spend spell slots and Focus Points as I cast', hint: 'Off: click them in the Spells panel.' },
+      { key: 'autoSlots', label: 'Spend spell slots, Focus Points, staff charges and wands as I cast', hint: 'Off: click them in the Spells panel.' },
       { key: 'autoHealRoll', label: 'Roll healing straight away', hint: 'For healing with no check: potions, spells, abilities. Off: a Roll healing button.' },
       { key: 'autoHealApply', label: 'Give the healing rolled', hint: 'To the ally picked in Allies or on the card, else to you when it is an item of yours or can only heal you. Off: buttons for you and your allies.' },
       { key: 'autoFx', label: 'Put a listed effect on me when I use its card', hint: 'A mutagen, Heroism, a parry. Not while an ally is picked. Bonuses read from an item\'s text always wait for you to check them.' },
@@ -386,6 +387,7 @@
         gmPending: null,
         gmSilent: false,       // the last change got no answer: said once, tried again with the next
         gearSearch: '',        // the Gear tab's own search
+        spellNames: [],        // every spell's name, for the one in a wand (loaded when asked for)
         spellSearch: '',       // and the Spells and Details tabs' own
         detailSearch: '',
         mainTabs: MAIN_TABS,
@@ -410,11 +412,12 @@
       baseCharacter() { return this.activeId ? this.characters[this.activeId] || null : null; },
       /** And as the player has it: its gear, and the skill ranks its file didn't tell. */
       character() {
-        const ch = this.gearedCharacter, ranks = ch && this.trackers[this.activeId] && this.trackers[this.activeId].skillRanks;
-        if (!ranks) return ch;
-        const sig = JSON.stringify(ranks), was = this._ranked;
-        if (!was || was.of !== ch || was.sig !== sig) this._ranked = { of: ch, sig, ch: PG.withRanks(ch, ranks) };
-        return this._ranked.ch;
+        const ch = this.gearedCharacter, t = ch && this.trackers[this.activeId], ranks = t && t.skillRanks, wands = t && t.wands;
+        if (!ranks && !wands) return ch;
+        // (a wand's card goes by its item, so how many are left counts)
+        const book = this.gearBook, sig = JSON.stringify([ranks, wands && SV.wands(ch, t).map((w) => [w.key, w.spell, w.rank])]), was = this._mine;
+        if (!was || was.of !== ch || was.sig !== sig || was.book !== book) this._mine = { of: ch, sig, book, ch: PG.withRanks(wands ? C.withWands(ch, t, book) : ch, ranks) };
+        return this._mine.ch;
       },
       /** With what the player added to its gear: the same object until one of those changes, as most of the screen is worked out from it. */
       gearedCharacter() {
@@ -432,7 +435,7 @@
       },
       /** The added items, of every character, whose record isn't kept or is from an older version. */
       bookWants() {
-        const names = new Set(Object.values(this.trackers).flatMap((t) => ((t && t.gear && t.gear.added) || []).map((a) => a.name)));
+        const names = new Set(Object.values(this.trackers).flatMap((t) => ((t && t.gear && t.gear.added) || []).map((a) => a.name).concat(Object.values((t && t.wands) || {}).filter((w) => w.spell).map((w) => 'spell:' + w.spell))));
         return [...names].filter((n) => !this.gearBook[n] || this.gearBook[n].build !== C.BUILD).join('\n');
       },
       shelves() { return G.SHELVES; },
@@ -878,9 +881,10 @@
       spellUse() { return this.character && this.tracker ? O.spellUse(this.character, this.tracker.spells) : { tracked: [], byOption: {} }; },
       /** The castings with something to count, for the Spells panel: [{ name, pools: [{ key, kind, rank, max, used, guess, use }] }]. */
       spellPanels() {
-        return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }));
+        return this.spellUse.tracked.filter((en) => (en.pools || []).length).map((en) => ({ name: en.name, pools: en.pools.map((p) => Object.assign({ use: p }, p)) }))
+          .concat(this.staffNow && this.staffNow.pool ? [{ name: this.staffNow.list.find((x) => x.prepared).name, pools: [Object.assign({ use: this.staffNow.pool }, this.staffNow.pool)] }] : []);
       },
-      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
+      ctxNow() { return this.tracker ? { character: this.character, conditions: this.tracker.conditions, effects: this.tracker.effects || [], states: this.tracker.states, turn: O.turnOf(this.tracker), exploring: this.exploring, uses: this.tracker.uses, held: this.heldNow, targetId: this.tracker.targetId || null, thralls: O.thrallsOf(this.tracker), dropped: this.tracker.dropped || [], gear: this.tracker.gear, staff: this.tracker.staff, wands: this.tracker.wands, spells: this.tracker.spells, spellUse: this.spellUse, castRank: this.castRank, skillPick: this.skillPick, countAmmo: !this.prefs.waveAmmo } : null; },
       ctx() { return this.planPending ? Object.assign(O.contextOf(this.shown, this.character, this.castRank, this.skillPick), { countAmmo: !this.prefs.waveAmmo }) : this.ctxNow; },
       /** The two hands, for the picture at the top of the Hands panel: what each holds, or nothing. */
       handSlots() {
@@ -901,7 +905,7 @@
       cards() {
         const none = new Set(((this.gearView && this.gearView.items) || []).filter((i) => !i.n).map((i) => i.key));
         const bombs = new Set(((this.gearView && this.gearView.items) || []).filter((i) => !i.n && i.card).map((i) => i.card));
-        return this.allCards.filter((c) => (c.o.item ? !none.has(c.o.item.key) : !(c.o.strike && c.o.strike.bomb && bombs.has(c.o.id))));
+        return this.allCards.filter((c) => (c.o.staff || c.o.wand ? !none.has((c.o.staff || c.o.wand).key) : c.o.item ? !none.has(c.o.item.key) : !(c.o.strike && c.o.strike.bomb && bombs.has(c.o.id))));
       },
       /** Every option as the turn really stands. */
       cardsNow() {
@@ -1125,20 +1129,25 @@
           cards: this.open['skill:' + r.key] ? O.sortCards(this.cards.filter((c) => c.o.group !== 'companion' && !c.o.strike && !c.o.spell && this.usesSkill(c, r)), 'alpha', false) : [] }));
       },
       spellLists() { return this.character && this.tracker ? PG.spellLists(this.character, this.tracker) : []; },
-      spellTabs() { return PG.spellTabs(this.spellLists, false); },
+      spellTabs() { return PG.spellTabs(this.spellLists, !!(this.staffNow && this.staffNow.list.length) || this.wandsNow.length > 0); },
       spellTab() { return this.spellTabs.some((t) => t.key === this.prefs.spellTab) ? this.prefs.spellTab : 'all'; },
+      staffNow() { return this.character && this.tracker ? SV.staves(this.character, this.tracker) : null; },
+      wandsNow() { return this.character && this.tracker ? SV.wands(this.character, this.tracker) : []; },
+      /** The Spells tab's staves and wands, each with its charges or its spell. */
+      staffPage() {
+        if (this.page !== 'spells' || !['all', 'item'].includes(this.spellTab)) return [];
+        const q = this.spellSearch.trim().toLowerCase(), st = this.staffNow;
+        const of = (what, x) => Object.assign({}, x, { key: what + ':' + x.key, item: x.key, what, subs: this.byRank(this.cards.filter((c) => c.o[what] && c.o[what].key === x.key && PG.fits(c.o, q))) });
+        return st.list.map((x) => Object.assign(of('staff', x), { pool: st.pool && Object.assign({ use: st.pool }, st.pool), spontaneous: st.spontaneous, slot: st.slot }))
+          .concat(this.wandsNow.map((x) => of('wand', x))).filter((l) => l.subs.length || !q);
+      },
       /** The Spells tab: each list with its slots and its spells by rank. */
       spellPage() {
         if (this.page !== 'spells') return [];
-        const q = this.spellSearch.trim().toLowerCase(), fits = (o) => !q || o.name.toLowerCase().includes(q) || o.traits.some((t) => t.includes(q)) || String(o.text || '').toLowerCase().includes(q);
+        const q = this.spellSearch.trim().toLowerCase();
         return this.spellLists.filter((l) => PG.inTab(l, this.spellTab)).map((l) => {
-          const en = this.spellUse.tracked[l.ci] || {}, ranks = new Map();
-          for (const c of O.sortCards(this.cards.filter((x) => x.o.spell && x.o.spell.ci === l.ci && fits(x.o)), 'alpha', false)) {
-            const r = O.spellRankOf(c.o);
-            if (!ranks.has(r.key)) ranks.set(r.key, Object.assign({ cards: [] }, r));
-            ranks.get(r.key).cards.push(c);
-          }
-          return Object.assign({}, l, { pools: (en.pools || []).map((p) => Object.assign({ use: p }, p)), subs: [...ranks.values()].sort((a, b) => a.order - b.order) });
+          const en = this.spellUse.tracked[l.ci] || {};
+          return Object.assign({}, l, { pools: (en.pools || []).map((p) => Object.assign({ use: p }, p)), subs: this.byRank(this.cards.filter((x) => x.o.spell && x.o.spell.ci === l.ci && PG.fits(x.o, q))) });
         }).filter((l) => l.subs.length || !q);
       },
       /** What your feats do with spells, above the lists: the ones to use, as cards, and the ones to remember. */
@@ -1400,6 +1409,7 @@
       spellCount(v) {
         if (!v.spell) return '';
         const s = v.spell, n = s.left + '/' + s.max;
+        if (s.kind === 'staff') return 'Costs ' + s.cost + ' of the staff\'s charges' + (s.slot ? ' and a rank ' + s.rank + ' slot' : '') + ' · ' + n + ' left';
         return s.kind === 'slots' ? 'Rank ' + s.rank + ' slots ' + n + (s.guess ? ' (a guess: set it in the Spells panel)' : '')
           : s.kind === 'focus' ? 'Focus Points ' + n
           : s.max > 1 ? 'Prepared ' + s.max + ' times · ' + s.left + ' left' : s.left ? 'Once a day · not cast yet' : 'Once a day · cast';
@@ -2283,7 +2293,7 @@
         if (roll && roll.cardId && roll.degree) this.cardResult(roll, roll.degree);
         if (roll && o.perform) { roll.perform = o.id; if (roll.degree) this.performResult(roll, roll.degree); }
         const s = card.view.spell;
-        const spent = !s ? '' : !this.prefs.autoSlots && s.left > 0 ? ' · mark what it spends in the Spells panel' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : ' · cast for the day';
+        const spent = !s ? '' : !this.prefs.autoSlots && s.left > 0 ? ' · mark what it spends in the Spells panel' : s.kind === 'wand' && s.left <= 0 && card.view.status !== 'blocked' ? ' · overcharged: roll its flat check in the Spells tab' : s.left <= 0 ? ' · nothing left to spend' : s.kind === 'slots' ? ' · rank ' + s.rank + ' slot' : s.kind === 'focus' ? ' · 1 Focus Point' : s.kind === 'staff' ? ' · ' + s.cost + ' charge' + (s.cost === 1 ? '' : 's') + (s.slot ? ' and a rank ' + s.rank + ' slot' : '') : ' · cast for the day';
         if (!roll) {
           const e = this.addLog({ title: o.name + (castRank ? ' (rank ' + castRank + ')' : ''), sub: this.glyph(actions || o.cost) + ' used' + spent, planKey: (opts && opts.planKey) || null });
           Object.assign(e, took.entry);
@@ -3832,6 +3842,46 @@
       usesSkill(c, r) {
         const o = c.o, all = [o.skill].concat(o.alt || [], o.choice || []);
         return all.includes(r.key) || (r.lore && all.includes('lore')) || (!!c.view.roll && c.view.roll.skill === r.key);
+      },
+      /** Spell cards by rank: [{ key, label, order, cards }]. */
+      byRank(cards) {
+        const ranks = new Map();
+        for (const c of O.sortCards(cards, 'alpha', false)) {
+          const r = O.spellRankOf(c.o);
+          if (!ranks.has(r.key)) ranks.set(r.key, Object.assign({ cards: [] }, r));
+          ranks.get(r.key).cards.push(c);
+        }
+        return [...ranks.values()].sort((a, b) => a.order - b.order);
+      },
+      prepareStaff(l) { this.setTracker(SV.prepare(this.tracker, l.item)); },
+      payStaffSlot(on) { this.setTracker(SV.paySlot(this.tracker, on)); },
+      mendWand(l) { this.setTracker(SV.mendWand(this.tracker, l.item)); },
+      wandBack(l) { this.setTracker(O.adjustSpell(this.tracker, { key: l.key, max: l.n + 1, used: l.used }, -1)); },
+      async loadSpellNames() {
+        if (this.spellNames.length) return;
+        try { this.spellNames = (await loadLibs()).spells.filter((s) => !s.cantrip && !(s.traits || []).includes('focus')).map((s) => s.name).sort(); } catch (e) { this.flash('Could not load the spell list (' + e.message + ').'); }
+      },
+      /** The spell typed for a wand. It has to be a spell the rules data has, of the wand's rank or lower. */
+      async setWandSpell(l, ev) {
+        const el = ev.target, text = el.value.trim();
+        if (!text) { this.setTracker(SV.setWand(this.tracker, l.item, null)); return; }
+        const back = (why) => { el.value = l.spell; this.flash(why); };
+        let libs;
+        try { libs = await loadLibs(); } catch (e) { back('Could not load the spell list (' + e.message + ').'); return; }
+        const sp = libs.spells.find((s) => s.name.toLowerCase() === text.toLowerCase()), rank = l.fixed || (sp && sp.rank);
+        if (!sp || sp.cantrip || (sp.traits || []).includes('focus')) { back('No spell by that name that a wand can hold.'); return; }
+        if (sp.rank > rank) { back(sp.name + ' is rank ' + sp.rank + ': too high for this wand.'); return; }
+        this.gearBook = Object.assign({}, this.gearBook, { ['spell:' + sp.name]: C.bookEntry('spell:' + sp.name, libs) });
+        this.setTracker(SV.setWand(this.tracker, l.item, sp.name, rank));
+      },
+      /** The flat check an overcharged wand owes. */
+      wandCheck(l) {
+        this.withD20s([{ label: 'Overcharge ' + l.name + ' (DC 10)', bonus: 0 }], (pre) => {
+          const e = this.rollCheck('Overcharge: ' + l.name, { bonus: 0, base: 0, mods: [], skill: null, noDc: true }, null, false, null, false, pre && pre[0]);
+          const res = SV.overcharged(this.tracker, this.character, l.item, e.natural);
+          this.setTracker(res.broken ? res.tracker : O.setGearCount(res.tracker, this.character, l.item, l.n - 1));
+          this.flash(l.name + (res.broken ? ' is broken: it can be repaired.' : ' is destroyed.'));
+        }, { ok: true, hl: true });
       },
       setSkillRank(r, v) { this.setTracker(PG.setRank(this.tracker, r.key, v)); },
       rankWord(r) { return r ? PG.RANK_NAME[r] : 'Trained or better: the file doesn\'t say how far'; },

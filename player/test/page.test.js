@@ -97,7 +97,7 @@ test('page: the header (and the Settings panel in it) stays above the bar in lay
 });
 
 test('page: effects have their section, their switches on every card style, the add window and the log\'s button', () => {
-  assert.match(html, /<script src="\.\.\/shared\/src\/effects\.js[^"]*"><\/script>\s*<script src="src\/consumables\.js[^"]*"><\/script>\s*<script src="src\/recalc\.js[^"]*"><\/script>\s*<script src="src\/character\.js/);
+  assert.match(html, /<script src="\.\.\/shared\/src\/effects\.js[^"]*"><\/script>\s*<script src="src\/consumables\.js[^"]*"><\/script>\s*<script src="src\/recalc\.js[^"]*"><\/script>\s*<script src="src\/gear\.js[^"]*"><\/script>\s*<script src="src\/staves\.js[^"]*"><\/script>\s*<script src="src\/character\.js/);
   assert.match(html, /<div class="cchips fx-chips"/);
   assert.equal((html.match(/v-if="c\.view\.offers && c\.view\.offers\.length"/g) || []).length, 3, 'full, line and row');
   assert.match(html, /v-for="f in statOffers"/);

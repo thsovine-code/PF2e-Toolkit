@@ -124,6 +124,29 @@ The rules it applies:
 - **Frequency:** "once per round" comes back on your next turn and "once per minute" when the encounter ends. "Once per 10
   minutes" and "once per hour" come back with the exploration clock (see Exploration), "once per day" at daily preparations.
 
+**The five tabs** sit above the cards. This turn, the reactions and the rolls stay where they are on all of them.
+
+- **Actions** has every card, with its own row of tabs and filters. A search there goes through everything, your passive abilities too.
+- **Gear** is what you carry (below).
+- **Spells** shows your spells as rows, with a tab for each list you cast from, then innate spells, staves and wands, focus spells and
+  rituals. Each list has its DC, attack and slots. **With your spells** at the top holds the feats you use with a spell (spellshapes and
+  the like) and the features to remember; what a feat says about one spell is a chip on that spell's row.
+- **Skills** lists Perception, every skill and your Lores: pips and a letter for the proficiency (U, T, E, M, L), and the modifier as it is
+  now. Click the modifier to roll it. That costs no action, and is checked against the DC typed at the top. The name opens the actions
+  that use the skill. A PDF doesn't say how far a skill is trained (**T+**): open it to set the rank yourself.
+- **Details** has your attributes, class DC, Speeds, languages, senses and resistances, and all your passive abilities.
+
+**Staves and wands** (Spells, Staves & wands). They use your own spell DC and attack, and have to be in hand. A spell from one has to be on
+your spell list: the app doesn't check that.
+
+- **A staff** in your gear brings the spells on its list. The first one you carry counts as prepared, with charges equal to your highest rank
+  of slot; **Prepare this staff** changes it. A spell costs charges equal to its rank, a cantrip none. A spontaneous caster can switch on
+  **Pay 1 charge and a slot**. Use + for the charges a prepared caster adds by giving up a slot. **New day** brings them back.
+- **A wand** needs to be told its spell once: type it in. It is cast once a day. Casting it again is an overcharge, and a button rolls the DC
+  10 flat check that breaks the wand or destroys it.
+- Pathbuilder's own "Other Spells (Staves etc)" list stays below, uncounted: the file doesn't say which item each is from.
+- Settings, Automation has the switch that spends charges and wands with your slots.
+
 **Gear.** The Gear tab lists everything the character carries: in hand, worn, carried, and in each bag. It is what the
 import says, with your changes over it:
 
@@ -154,6 +177,8 @@ import says, with your changes over it:
 - **Add items** opens the whole item list: search by name, kind or trait, and narrow it by kind, level or common only. A name
   opens its text. **Add** puts it in your gear for free; **Buy** takes the price off your coins too, making change from a
   bigger coin. Arrows and the like are sold by the ten. More of something you have joins it.
+- **Paying another price:** type over the price beside Buy (3 gp 5 sp, or 3.5 for gold): it is for all you buy of it at once, and works for
+  items with no list price. **Pay … % of the price** at the top does it for the whole window: 90 for a tenth off, 120 for a markup.
 - **Paste an Archives of Nethys link** in that same search box (2e.aonprd.com, an item's own page) and the window shows the item, with
   every version that page covers, to add or buy like any other. Where the Archives have an old and a remastered page, it says which
   one the link is for and which one the items here are. About 5,200 of the 6,006 items can be found this way. For a link it can't

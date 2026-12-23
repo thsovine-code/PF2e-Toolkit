@@ -700,6 +700,33 @@
               <div class="rem-text" v-for="o in spellFeats.notes.filter((x) => open['note:' + x.id])" :key="'t' + o.id"><b>{{ o.name }}</b>
                 <p v-for="(p, i) in paragraphs(textOf(o))" :key="i" :class="{ table: p.table }"><b v-if="p.head">{{ p.head }}</b> {{ p.body }}</p></div>
             </section>
+            <section v-for="l in staffPage" :key="l.key" class="spell-list">
+              <h2>{{ l.name }} <span class="quiet list-nums">{{ l.what === 'staff' ? (l.prepared ? 'Prepared staff' : 'Not prepared today') : l.rank ? 'Wand, rank ' + l.rank : 'Wand' }}</span></h2>
+              <div class="list-pools" v-if="l.what === 'staff'">
+                <template v-if="l.prepared">
+                  <div class="pool"><span class="plabel">Charges</span>
+                    <span class="pips"><button v-for="i in l.pool.max" :key="i" class="spip" :class="{ spent: i - 1 >= l.pool.max - l.pool.used }" @click="tapPool(l.pool, i - 1)" :title="i - 1 >= l.pool.max - l.pool.used ? 'Spent: click to get it back' : 'Click to spend one'" :aria-label="'Charge ' + i + (i - 1 >= l.pool.max - l.pool.used ? ', spent' : '')"></button></span>
+                    <span class="pcount">{{ l.pool.max - l.pool.used }}/{{ l.pool.max }}</span>
+                    <span class="resize"><button class="mini" @click="resizePool(l.pool, -1)" title="One fewer">&minus;</button><button class="mini" @click="resizePool(l.pool, 1)" title="One more: a prepared caster can give up a slot at daily preparations for as many charges as its rank">+</button></span></div>
+                  <button v-if="l.spontaneous" class="extra" :class="{ on: l.slot }" :aria-pressed="l.slot" @click="payStaffSlot(!l.slot)" title="A spontaneous caster can cast from the staff for 1 charge and a slot of the spell's rank">Pay 1 charge and a slot</button>
+                </template>
+                <button v-else class="btn small" @click="prepareStaff(l)" title="At daily preparations: one staff a day, with charges equal to your highest rank of spell slot">Prepare this staff</button>
+              </div>
+              <div class="list-pools" v-else>
+                <label class="wand-pick">Spell <input type="text" list="wand-spells" :value="l.spell" @focus="loadSpellNames()" @change="setWandSpell(l, $event)" placeholder="Which spell is in it?"></label>
+                <span class="quiet" v-if="l.spell && !l.broken">{{ l.used > l.n ? 'Overcharged today' : l.used === l.n ? 'Cast today' : l.n > 1 ? (l.n - l.used) + ' of ' + l.n + ' left today' : 'Not cast today' }}</span>
+                <span class="gwarn" v-if="l.broken">Broken</span>
+                <button class="btn small" v-if="l.broken" @click="mendWand(l)">Repaired</button>
+                <button class="btn small primary" v-if="l.over" @click="wandCheck(l)" title="10 or more: it breaks. Less: it is destroyed.">Overcharge check, DC 10</button>
+                <button class="mini-btn" v-if="l.used && !l.over" @click="wandBack(l)" title="Take back a casting">Take one back</button>
+              </div>
+              <div v-for="sub in l.subs" :key="sub.key" class="rank-group">
+                <h3 class="rank-head" v-if="l.what === 'staff'">{{ sub.label }} <span class="n">{{ sub.cards.length }}</span></h3>
+                <div class="rows"><option-card v-for="c in sub.cards" :key="c.o.id" :c="c" :row="true"></option-card></div>
+              </div>
+            </section>
+            <p class="quiet" v-if="staffPage.length">A spell from a staff or wand has to be on your own spell list. It uses your spell DC and attack.</p>
+            <datalist id="wand-spells"><option v-for="n in spellNames" :key="n" :value="n"></option></datalist>
             <section v-for="l in spellPage" :key="l.ci" class="spell-list">
               <h2>{{ l.name }} <span class="quiet list-nums">{{ [l.tradition && cap(l.tradition), l.dc && 'DC ' + l.dc.value, l.attack && signed(l.attack.value) + ' attack'].filter(Boolean).join(' \u00b7 ') }}</span></h2>
               <div class="list-pools" v-if="l.pools.length">
@@ -719,7 +746,7 @@
                 <div class="rows"><option-card v-for="c in sub.cards" :key="c.o.id" :c="c" :row="true"></option-card></div>
               </div>
             </section>
-            <p class="quiet empty-search" v-if="!spellPage.length">Nothing matches.</p>
+            <p class="quiet empty-search" v-if="!spellPage.length && !staffPage.length">Nothing matches.</p>
           </template>
         </section>
 
@@ -1322,7 +1349,7 @@
           <div v-for="en in spellPanels" :key="en.name" class="spell-entry">
             <div class="ename">{{ en.name }}</div>
             <div v-for="p in en.pools" :key="p.key" class="pool">
-              <span class="plabel">{{ p.kind === 'focus' ? 'Focus' : 'Rank ' + p.rank }}</span>
+              <span class="plabel">{{ p.kind === 'focus' ? 'Focus' : p.kind === 'staff' ? 'Charges' : 'Rank ' + p.rank }}</span>
               <span class="pips">
                 <button v-for="i in p.max" :key="i" class="spip" :class="{ spent: i - 1 >= p.max - p.used, focus: p.kind === 'focus' }"
                   @click="tapPool(p, i - 1)" :title="i - 1 >= p.max - p.used ? 'Spent: click to get it back' : 'Click to spend one'"></button>
@@ -1741,12 +1768,13 @@
 <script src="../shared/src/effects.js?v=d85f0329"></script>
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
-<script src="src/character.js?v=cb236f92"></script>
-<script src="src/archives.js?v=4193e5cf"></script>
 <script src="src/gear.js?v=a20a303e"></script>
-<script src="src/options.js?v=15ca0147"></script>
+<script src="src/staves.js?v=eaf2a497"></script>
+<script src="src/character.js?v=f7596ccc"></script>
+<script src="src/archives.js?v=4193e5cf"></script>
+<script src="src/options.js?v=c3c34dc3"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
-<script src="src/pages.js?v=d7f3c833"></script>
+<script src="src/pages.js?v=8b2b0ead"></script>
 <script src="src/link-config.js?v=7437412d"></script>
 <script src="src/link.js?v=e58938a2"></script>
 <script src="../shared/src/pc-sync.js?v=e4718d0d"></script>
@@ -1754,6 +1782,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=6f0150dd"></script>
+<script src="src/app.js?v=53ef9290"></script>
 </body>
 </html>

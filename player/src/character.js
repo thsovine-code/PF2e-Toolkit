@@ -3,9 +3,9 @@
  * requirements, frequency and rules text taken from the shared reference lists. No screen in it, so it is tested in Node.
  * Works in Node (require) and in the browser (window.BLCharacter). */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'), require('./recalc'));
-  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables, root.BLRecalc);
-})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U, RC) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../../shared/src/pathbuilder'), require('../../shared/src/reference'), require('../../shared/src/spells'), require('../../shared/src/combat'), require('../../shared/src/thralls'), require('./consumables'), require('./recalc'), require('./staves'));
+  else root.BLCharacter = factory(root.PF2EPathbuilder, root.PF2EReference, root.PF2ESpells, root.PF2ECombat, root.PF2EThralls, root.BLConsumables, root.BLRecalc, root.BLStaves);
+})(typeof self !== 'undefined' ? self : this, function (PB, Ref, SP, CB, TH, U, RC, SV) {
   const key = (s) => String(s || '').toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ').trim();
   const slug = (s) => key(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -543,15 +543,49 @@
     c.item.byHand = true;
     return c;
   }
+  /** A spell's card. c: the casting it is of ({ name, type, tradition, dc, attack }), ci its place among the sheet's (null for a staff's or a wand's spell).
+   * seen: the character's feats and features by key (biggerDice). */
+  function spellCard(sp, c, ci, seen, lookup) {
+    const time = String(sp.time || '').trim().toLowerCase();
+    const range = /^([123]) (?:to|or) ([123])$/.exec(time);
+    const cost = /^[123]$/.test(time) ? Number(time) : range ? Number(range[1]) : time === 'reaction' ? 'reaction' : /^free/.test(time) ? 'free' : null;
+    const parts = splitText(sp.text);
+    // Heightening counts up from the spell's own rank. sp.rank is the slot it is prepared in ("Harm (H+2)" in a rank
+    // 3 slot), with the dice still those of the lowest rank.
+    const rec = lookup ? lookup(sp.name) : null;
+    const base = biggerDice(SP.nameKey(sp.name), seen, { rank: (rec && rec.rank) || sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null });
+    return { id: 'spell:' + ci + ':' + slug(sp.name), name: sp.name, cost, costs: range ? Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => Number(range[1]) + i) : null,
+      traits: (sp.traits || []).map(key), trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text,
+      source: c.name + ' · ' + (sp.cantrip ? 'Cantrip ' + sp.castRank : (c.type === 'focus' ? 'Focus ' : 'Rank ') + (sp.castRank || sp.rank)), group: 'spell', skill: null, trainedOnly: false,
+      spell: { ci, entry: c.name, type: c.type, tradition: c.tradition, rank: sp.rank, castRank: sp.castRank, cantrip: !!sp.cantrip, dc: c.dc, attack: c.attack, save: sp.save,
+        damage: SP.damageAt(base, sp.castRank || sp.rank), range: sp.range, area: sp.area, target: SP.atRank(sp.target, sp.castRank), duration: sp.duration, time: sp.time,
+        // for working out the damage in a higher slot
+        base } };
+  }
+  /* ---------- Spells from staves and wands (staves.js) ---------- */
+  const spellOf = (rec, rank, castRank) => Object.assign({ traits: [], time: '', range: '', area: '', save: null, damage: {}, text: '' }, JSON.parse(JSON.stringify(rec)), { rank, cantrip: !rank, castRank });
+  /** The cards of an item's spells: spells is [{ rank (0: cantrip), sp: the spell's record }]. They use your own DC and attack. what: 'staff' or 'wand'. */
+  function itemSpells(i, what, spells, ch) {
+    const own = SV.ownCasting(ch.sheet) || {}, seen = new Set((ch.options || []).concat(ch.passives || []).map((o) => key(o.name)));
+    const c = { name: i.name, type: 'item', tradition: own.tradition || '', dc: Number.isFinite(own.dc) ? own.dc : null, attack: Number.isFinite(own.attack) ? own.attack : null };
+    return spells.map(({ rank, sp }) => Object.assign(spellCard(spellOf(sp, rank, rank || Math.max(1, Math.ceil(ch.level / 2))), c, null, seen, () => sp), { id: what + ':' + i.key + ':' + rank + ':' + slug(sp.name), [what]: { key: i.key } }));
+  }
+  const staffSpells = (rec, lookup) => (lookup ? SV.readStaff(rec, lookup).map((x) => ({ rank: x.rank, sp: lookup(x.name) })) : []);
+  /** The character with the cards of the spells its wands hold (tracker.wands), whose records are in book as 'spell:<name>'. */
+  function withWands(ch, tracker, book) {
+    const cards = [].concat(...SV.wands(ch, tracker).filter((w) => w.spell && w.rank).map((w) => { const e = (book || {})['spell:' + w.spell]; return e && e.spell ? itemSpells(w, 'wand', [{ rank: w.rank, sp: e.spell }], ch) : []; }));
+    return cards.length ? Object.assign({}, ch, { options: ch.options.concat(cards) }) : ch;
+  }
   /* ---------- Items added from the catalogue ----------
    * They are the player's, in the tracker (gear.js, added), and the lists are too big to load each time the page opens. So the page keeps what
    * it needs of each: its record, what was written by hand for it, and its traits' texts. */
   /** { build, rec, hand, traits, runes, plain } for an item by its name; rec is null when the list has none by it. */
   function bookEntry(name, libs) {
+    if (/^spell:/.test(name)) return { build: BUILD, spell: SP.find(libsOf(libs).spells, name.slice(6)) || null };      // the spell in a wand (withWands)
     const L = libsOf(libs), rec = L.gear ? L.gear.get(key(name)) || itemRecord(L.gear, name) : null, traits = {}, tl = libs && libs.traits ? L.asLib(libs.traits) : null;
     for (const t of rec && tl ? (rec.traits || []).map(key) : []) { const r = traitText(tl, t); if (r) traits[t] = r; }
-    const hand = rec && libs.abilities && libs.abilities[rec.name];
-    return Object.assign({ build: BUILD, rec }, runesFor(name, rec, L.gear), hand ? { hand } : null, { traits });
+    const hand = rec && libs.abilities && libs.abilities[rec.name], staff = staffSpells(rec, L.lookupSpell);
+    return Object.assign({ build: BUILD, rec }, runesFor(name, rec, L.gear), hand ? { hand } : null, staff.length ? { staff } : null, { traits });
   }
   /** The character with those items among its gear (none of each: the counts are the tracker's) and their cards among its own. An item whose
    * book entry isn't there yet is only its name. The character it was given is left alone.
@@ -573,6 +607,7 @@
       Object.assign(traitInfo, e.traits);
       const c = rec && itemCard(i, { abilities: e.hand ? { [rec.name]: e.hand } : {} });
       if (c) cards.push(c);
+      if (e.staff) cards.push(...itemSpells(i, 'staff', e.staff, ch));
       if (rec && rec.kind === 'shield') {
         i.shield = { ac: Number(rec.ac) || 0, hardness: rec.hardness || null, hp: rec.hp || null, speedPenalty: Number(rec.speedPenalty) || 0 };
         if (!auto || !((layer.items || {})[a.key] || {}).n) continue;
@@ -723,24 +758,10 @@
     // A spell prepared twice is one card; the engine counts both copies.
     (sheet.spellcasting || []).forEach((c, ci) => {
       for (const sp of c.spells || []) {
-        const time = String(sp.time || '').trim().toLowerCase();
-        const range = /^([123]) (?:to|or) ([123])$/.exec(time);
-        const cost = /^[123]$/.test(time) ? Number(time) : range ? Number(range[1]) : time === 'reaction' ? 'reaction' : /^free/.test(time) ? 'free' : null;
-        const parts = splitText(sp.text);
-        // Heightening counts up from the spell's own rank. sp.rank is the slot it is prepared in ("Harm (H+2)" in a rank
-        // 3 slot), with the dice still those of the lowest rank.
-        const rec = L.lookupSpell ? L.lookupSpell(sp.name) : null;
-        const base = biggerDice(SP.nameKey(sp.name), seen, { rank: (rec && rec.rank) || sp.rank, damage: sp.damage || {}, heighten: sp.heighten || null });
         const k = 'spell:' + key(c.name) + ':' + key(sp.name);
         if (seen.has(k)) continue;
         seen.add(k);
-        options.push({ id: 'spell:' + ci + ':' + slug(sp.name), name: sp.name, cost, costs: range ? Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, i) => Number(range[1]) + i) : null,
-          traits: (sp.traits || []).map(key), trigger: parts.trigger, requirements: parts.requirements, frequency: parts.frequency, text: parts.text,
-          source: c.name + ' · ' + (sp.cantrip ? 'Cantrip ' + sp.castRank : (c.type === 'focus' ? 'Focus ' : 'Rank ') + (sp.castRank || sp.rank)), group: 'spell', skill: null, trainedOnly: false,
-          spell: { ci, entry: c.name, type: c.type, tradition: c.tradition, rank: sp.rank, castRank: sp.castRank, cantrip: !!sp.cantrip, dc: c.dc, attack: c.attack, save: sp.save,
-            damage: SP.damageAt(base, sp.castRank || sp.rank), range: sp.range, area: sp.area, target: SP.atRank(sp.target, sp.castRank), duration: sp.duration, time: sp.time,
-            // for working out the damage in a higher slot
-            base } });
+        options.push(spellCard(sp, c, ci, seen, L.lookupSpell));
       }
     });
     // Thrall Charge is a cantrip whose damage is a thrall's Strike: thralls.js has its dice and attack. destroy: what
@@ -792,6 +813,8 @@
     for (const i of carried.items) {
       const c = itemCard(i, L.raw);
       if (c) options.push(c);
+      const spells = staffSpells({ text: i.text }, L.lookupSpell);
+      if (spells.length) options.push(...itemSpells(i, 'staff', spells, { sheet, level: conv.level, options, passives }));
       // a bomb among the equipment, which Pathbuilder gives no attack: thrown with your own numbers (a PDF doesn't give the proficiency)
       const rec = !i.card && itemRecord(gear, i.name);
       if (rec && U.isBomb(rec) && !own) { const s = bombStrike(i, rec, build.proficiencies, sheet, conv.level); options.push(s); i.card = s.id; }
@@ -890,7 +913,7 @@
 
   /* What version of this file built a character. Raise it when a change here adds or fixes something on the built
    * character (weapon groups, class DC, Assurance...): the app then builds saved characters again from their file. */
-  const BUILD = 29;
+  const BUILD = 30;
 
   /* ---------- Item bonuses already in the sheet's numbers ----------
    * Pathbuilder's totals include what the character's gear gives. An item bonus from an effect (a mutagen, an elixir)
@@ -1124,5 +1147,5 @@
     return best;
   }
 
-  return { BUILD, bookEntry, withGear, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
+  return { BUILD, bookEntry, withGear, withWands, abilityEntry, handFor, itemBonusIn, itemBonusesOf, key, slug, costOf, splitText, granted, groupFor, skillIn, shieldOf, shieldsOf, handsFor, gearRecord, splitTop, pcRecords, pcLibrary, buildCharacter, characterFromPdf, companionFromPdf, attachCompanions, petOf, reminders, saveUpgrades, readSaveUpgrade, classOf, choiceNamed, sentenceAbout, skillBonus, isTrained, bestSkill, skillRank, SKILLS, SKILL_ABILITY };
 });
