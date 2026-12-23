@@ -2,6 +2,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const A = require('../src/archives');
+const G = require('../src/gear');
+const GEAR = require('../../shared/data/reference/gear.json');
+const PAGES = require('../../shared/data/reference/archives.json');
+const find = (link) => A.find(PAGES, GEAR, A.read(link));
 
 test('archives: an item link gives its page and number, however it is written', () => {
   const is = (text, page, id) => assert.deepEqual(A.read(text), { page, id }, text);
@@ -32,4 +36,32 @@ test('archives: the search link carries the name and nothing else', () => {
   assert.equal(A.searchUrl('Healing Potion (Minor)'), 'https://2e.aonprd.com/Search.aspx?q=Healing%20Potion%20(Minor)');
   const u = new URL(A.searchUrl('A&B #1? +1 "x"'));
   assert.deepEqual([u.host, u.searchParams.get('q'), u.hash], ['2e.aonprd.com', 'A&B #1? +1 "x"', '']);
+});
+
+test('archives: a page\'s link gives every version of its item, the lowest first, ready for the catalogue', () => {
+  const f = find('https://2e.aonprd.com/Equipment.aspx?ID=2943');
+  assert.deepEqual(f.rows.map((r) => r.name), ['Minor', 'Lesser', 'Moderate', 'Greater', 'Major'].map((g) => 'Healing Potion (' + g + ')'));
+  assert.equal(G.costOf(f.rows[0], 1), 400);
+  assert.deepEqual([f.side, f.says], ['new', 'This link is for the remastered version. The items here are that version too.']);
+});
+
+test('archives: an old page\'s link says so, also where the item has a new name', () => {
+  const old = find('https://2e.aonprd.com/Equipment.aspx?ID=249');
+  assert.ok(old.rows.every((r) => /^Spacious Pouch/.test(r.name)));
+  assert.equal(old.says, 'This link is for the old version. The items here are the remastered version.');
+  assert.deepEqual(find('https://2e.aonprd.com/Weapons.aspx?ID=8').rows.map((r) => r.name), ['Morningstar']);
+});
+
+test('archives: which version is only said when there are two, and a mix is left to each item', () => {
+  const gear = [{ name: 'New Lamp', remaster: true }, { name: 'Old Lamp' }, { name: 'Bell', remaster: true }], list = { items: [['New Lamp', 'Equipment 2'], ['Old Lamp', 'Equipment 1'], ['Bell', 'Equipment 3']], pages: { 'Equipment 1': [1], 'Equipment 2': [0], 'Equipment 3': [2] }, linked: { 'Equipment 1': [0] }, old: ['Equipment 1'], new: ['Equipment 2'] };
+  const says = (id) => A.find(list, gear, { page: 'Equipment', id }).says;
+  assert.match(says(1), /old version\. Each item here says/);
+  assert.match(says(2), /remastered version\. The item here is that version too/);
+  assert.equal(says(3), '');
+  assert.match(A.find(Object.assign({}, list, { new: ['Equipment 1'], old: [], linked: {} }), gear, { page: 'Equipment', id: 1 }).says, /remastered version\. The item here is the old version/);
+});
+
+test('archives: a page the list doesn\'t know gives nothing', () => {
+  for (const u of ['Equipment.aspx?ID=5139', 'Equipment.aspx?ID=2797', 'Shields.aspx?ID=2943']) assert.equal(find('https://2e.aonprd.com/' + u), null, u);
+  assert.equal(A.find({ items: [['Gone', 'Equipment 1']], pages: { 'Equipment 1': [0] } }, GEAR, { page: 'Equipment', id: 1 }), null);
 });

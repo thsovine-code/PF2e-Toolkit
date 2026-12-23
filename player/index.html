@@ -9,7 +9,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=20fada29">
+<link rel="stylesheet" href="src/styles.css?v=e1127f9a">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -230,25 +230,32 @@
         <span class="quiet">{{ gearView.coinsKnown ? 'You have ' + ['pp', 'gp', 'sp', 'cp'].filter((k) => gearView.coins[k]).map((k) => gearView.coins[k] + ' ' + k).join(', ') : '' }}</span>
         <button class="mini" @click="catalog = null" aria-label="Close" title="Close">&times;</button></div>
       <input type="search" class="fx-search" v-model="catalog.search" @input="catalog.shown = 40" placeholder="Search (healing, bomb, rope) or paste an Archives of Nethys link" aria-label="Search every item, or paste an Archives of Nethys link">
-      <div class="cat-filters">
+      <div class="cat-filters" v-if="!catalogLink">
         <select v-model="catalog.kind" @change="catalog.shown = 40" aria-label="Kind of item"><option v-for="k in shelves" :key="k.key" :value="k.key">{{ k.label }}</option></select>
         <label>Up to level <input type="number" min="0" max="28" inputmode="numeric" v-model="catalog.level" placeholder="any"></label>
         <label><input type="checkbox" v-model="catalog.common"> Common only</label>
-        <span class="quiet cat-n" v-if="catalog.ready && !catalogLink" aria-live="polite">{{ catalogFound.length }} item{{ catalogFound.length === 1 ? '' : 's' }}</span>
+        <span class="quiet cat-n" v-if="catalog.ready" aria-live="polite">{{ catalogFound.length }} item{{ catalogFound.length === 1 ? '' : 's' }}</span>
       </div>
       <p class="gwarn" v-if="catalog.error">{{ catalog.error }}</p>
+      <p class="quiet" v-else-if="!catalog.ready">Loading the item list&hellip;</p>
+      <p class="cat-link gwarn" v-else-if="catalogLink && catalogLink.page && catalog.pages === 'failed'" role="alert">Could not load the list of Archives pages. <button class="mini-btn" @click="readPages()">Try again</button></p>
+      <p class="quiet" v-else-if="catalogLink && catalogLink.page && catalog.pages !== 'ready'">Looking up the link&hellip;</p>
+      <div class="cat-link" v-else-if="linkFound" role="status">
+        <p><b>{{ linkFound.rows.length === 1 ? 'The item on that page' : linkFound.rows.length + ' items on that page: pick one' }}</b></p>
+        <p class="link-says" v-if="linkFound.says">{{ linkFound.says }}</p>
+      </div>
       <div class="cat-link" v-else-if="catalogLink" role="status">
         <p class="gwarn">{{ catalogLink.error || 'The app can\'t match this link to an item (Archives ' + catalogLink.page + ' ' + catalogLink.id + ').' }}</p>
         <p class="quiet">Nothing was added. You can look for the item by its name.</p>
         <button class="btn small" @click="searchInstead()">Search by name</button>
       </div>
-      <p class="quiet" v-else-if="!catalog.ready">Loading the item list&hellip;</p>
       <p class="quiet" v-else-if="!catalogRows.length">Nothing matches.</p>
       <ul class="cat-list" v-if="catalogRows.length">
         <li v-for="x in catalogRows" :key="x.r.name">
           <div class="cat-what">
             <button type="button" class="gi-name" @click="catalog.open = catalog.open === x.r.name ? '' : x.r.name" :aria-expanded="catalog.open === x.r.name">{{ x.r.name }}</button>
             <span class="gi-tag plain" v-if="x.have">You have {{ x.have }}</span>
+            <span class="gi-tag plain" v-if="linkFound && linkFound.side">{{ x.r.remaster ? 'Remastered' : 'Old version' }}</span>
             <div class="quiet">{{ [x.r.level ? 'level ' + x.r.level : '', x.r.rarity, x.r.price || 'no price'].filter(Boolean).join(' \u00b7 ') }}</div>
           </div>
           <span class="cat-btns">
@@ -1644,7 +1651,7 @@
 <script src="src/consumables.js?v=3f7303fa"></script>
 <script src="src/recalc.js?v=fbca9a56"></script>
 <script src="src/character.js?v=cb236f92"></script>
-<script src="src/archives.js?v=0bf167dc"></script>
+<script src="src/archives.js?v=f9427bcb"></script>
 <script src="src/gear.js?v=83b8031e"></script>
 <script src="src/options.js?v=15ca0147"></script>
 <script src="src/abilities.js?v=9a9b8670"></script>
@@ -1655,6 +1662,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=c631935e"></script>
+<script src="src/app.js?v=862ac39b"></script>
 </body>
 </html>

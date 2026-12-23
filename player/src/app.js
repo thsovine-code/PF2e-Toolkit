@@ -109,6 +109,12 @@
   }
 
   const CATALOG = { list: [] };      // the gear list, kept out of Vue: thousands of items it needn't watch
+  let pagesPromise = null;
+  /** Which items are on which page of the Archives of Nethys, fetched once and only when a link is pasted. */
+  function loadPages() {
+    if (!pagesPromise) pagesPromise = fetch(DATA + 'reference/archives.json').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((list) => { CATALOG.pages = list; }).catch((e) => { pagesPromise = null; throw e; });
+    return pagesPromise;
+  }
   function readStore() { return PRELOAD.store; }
 
   /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
@@ -408,9 +414,11 @@
       },
       shelves() { return G.SHELVES; },
       /** The catalogue window's list: what fits its search, and as many of it as are shown. */
-      catalogFound() { return this.catalog && this.catalog.ready && !this.catalogLink ? G.browse(CATALOG.list, this.catalog) : []; },
+      catalogFound() { return !this.catalog || !this.catalog.ready ? [] : !this.catalogLink ? G.browse(CATALOG.list, this.catalog) : this.linkFound ? this.linkFound.rows : []; },
       /** What the search is when a link was pasted in it: { page, id } or { error }; null for words. */
       catalogLink() { return this.catalog ? AR.read(this.catalog.search) : null; },
+      /** What the pasted link leads to (AR.find), once both lists are here; null for nothing. */
+      linkFound() { const l = this.catalogLink; return l && l.page && this.catalog.ready && this.catalog.pages === 'ready' ? AR.find(CATALOG.pages, CATALOG.list, l) : null; },
       catalogRows() {
         const cat = this.catalog, coins = this.gearView && this.gearView.coins;
         if (!cat || !coins) return [];
@@ -1123,6 +1131,7 @@
     },
     watch: {
       bookWants() { this.fillBook(); },
+      catalogLink(l) { if (l && l.page) this.readPages(); },
       prefs: { deep: true, handler() { this.save(); } },
       turnKey() { this.autoTurn(); },
       settingsTab(t) { if (t === 'saving') this.refreshStoreInfo(); },
@@ -3016,12 +3025,19 @@
       },
       /* ---------- The catalogue ---------- */
       async openCatalog() {
-        this.catalog = { search: this.gearSearch.trim(), kind: '', level: '', common: false, shown: 40, n: {}, open: '', ready: false, error: '' };
+        this.catalog = { search: this.gearSearch.trim(), kind: '', level: '', common: false, shown: 40, n: {}, open: '', ready: false, error: '', pages: '' };
         this.$nextTick(() => { const el = document.querySelector('.cat-box .fx-search'); if (el) el.focus(); });
         try {
           CATALOG.list = (await loadLibs()).gear;
           if (this.catalog) this.catalog.ready = true;
         } catch (e) { if (this.catalog) this.catalog.error = 'Could not load the item list (' + e.message + '). Close this and try again.'; }
+      },
+      /** Gets the list of Archives pages for a pasted link. catalog.pages: 'loading', 'ready' or 'failed'. */
+      async readPages() {
+        const cat = this.catalog;
+        if (!cat || cat.pages === 'loading' || cat.pages === 'ready') return;
+        cat.pages = 'loading';
+        try { await loadPages(); cat.pages = 'ready'; } catch (e) { cat.pages = 'failed'; }
       },
       /** Adds the row's item to your gear, paid for from your coins or not. */
       async addGear(row, paid) {

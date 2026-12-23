@@ -33,5 +33,21 @@
   /** The Archives' search for a name. */
   const searchUrl = (name) => SITE + 'Search.aspx?q=' + encodeURIComponent(String(name || '').trim());
 
-  return { PAGES, read, searchUrl };
+  /**
+   * What a link read above leads to: { rows, side, says }, or null when the list has nothing for it. list: archives.json (import-archives.js);
+   * gear: our items. rows are their records, lowest level first. side: 'old' or 'new' when the Archives have the page in two versions, '' when
+   * the list doesn't know of another. says: which version the link is for, and which one the items here are.
+   */
+  function find(list, gear, link) {
+    const at = link.page + ' ' + link.id, own = (list.pages || {})[at] || [], other = (list.linked || {})[at] || [];
+    const names = new Set(own.concat(other).map((i) => (list.items[i] || [])[0])), rows = gear.filter((r) => names.has(r.name));
+    if (!rows.length) return null;
+    rows.sort((a, b) => (a.level || 0) - (b.level || 0) || (a.name < b.name ? -1 : 1));
+    const side = (list.old || []).includes(at) ? 'old' : (list.new || []).includes(at) ? 'new' : '', n = rows.filter((r) => r.remaster).length, is = rows.length > 1 ? 'items here are' : 'item here is';
+    const says = !side ? '' : 'This link is for the ' + (side === 'old' ? 'old' : 'remastered') + ' version. '
+      + (n && n < rows.length ? 'Each item here says which one it is.' : 'The ' + is + ((side === 'new') === !!n ? ' that version too.' : n ? ' the remastered version.' : ' the old version.'));
+    return { rows, side, says };
+  }
+
+  return { PAGES, read, find, searchUrl };
 });
