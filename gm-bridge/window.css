@@ -1,0 +1,81 @@
+/* The GM Aid's window in Owlbear, in the colours of the encounter it follows. A copy of the GM Aid's obr-bridge/bridge.css
+ * (its colours are the app's own themes): change both. The page's data-theme picks a set, and without one, or with one not
+ * known here, it is Midnight. */
+:root {
+  color-scheme: dark; font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --bg: #141920; --panel: #1c222c; --field: #12171e; --ink: #e4e8ef; --ink-soft: #bac4d4; --line: #343d4b;
+  --accent: #4db6c0; --accent-soft: #1f3b42; --good: #5cc08a; --warn: #e2b660; --bad: #ef7b7f;
+  --scroll-thumb: #3b6283; --scroll-track: #151c26;
+}
+:root[data-theme="ember"] {
+  --bg: #1a1512; --panel: #231c17; --field: #15100d; --ink: #efe6dc; --ink-soft: #cfc1b0; --line: #4a3b2e;
+  --accent: #e0913a; --accent-soft: #4a3319; --scroll-thumb: #6b4f33; --scroll-track: #17110d;
+}
+:root[data-theme="frost"] {
+  --bg: #101820; --panel: #172430; --field: #0d141b; --ink: #e6f1f8; --ink-soft: #b9cedc; --line: #2f4659;
+  --accent: #6fc3e8; --accent-soft: #183a4d; --scroll-thumb: #3b7394; --scroll-track: #0e161d;
+}
+:root[data-theme="verdant"] {
+  --bg: #121a15; --panel: #19241d; --field: #0e1511; --ink: #e4eee6; --ink-soft: #b7ccbd; --line: #34493b;
+  --accent: #7cc77e; --accent-soft: #1f3d25; --scroll-thumb: #3f6b49; --scroll-track: #0f1712;
+}
+:root[data-theme="crimson"] {
+  --bg: #1a1215; --panel: #241a1e; --field: #150d10; --ink: #f0e4e7; --ink-soft: #d3bdc4; --line: #4b343b;
+  --accent: #d9627a; --accent-soft: #4a1f2b; --scroll-thumb: #7a3a4a; --scroll-track: #170f12;
+}
+:root[data-theme="parchment"] {
+  color-scheme: light;
+  --bg: #e9e1d1; --panel: #f6f0e3; --field: #fffaf0; --ink: #2a2118; --ink-soft: #5a4c3b; --line: #cdbf9f;
+  --accent: #2f7f86; --accent-soft: #cfe5e3; --good: #2d7a4e; --warn: #8f6210; --bad: #b3343a;
+  --scroll-thumb: #b8a67c; --scroll-track: #e2d8c2;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--ink); scrollbar-width: thin; scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
+body { margin: 0; }
+h1, h2, p, ul { margin: 0; padding: 0; }
+h1, h2 { font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif; font-weight: bold; }
+h1 { font-size: 16px; }
+.muted { color: var(--ink-soft); font-size: 12px; }
+p.ok { color: var(--good); }
+p.wait { color: var(--warn); }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ----- the window: a head that stays in view, then a card for each group of settings ----- */
+header { position: sticky; top: 0; z-index: 1; padding: 10px 12px 8px; background: var(--panel); border-bottom: 2px solid var(--accent); }
+.title { display: flex; align-items: center; gap: 8px; }
+.title h1 { flex: 1; }
+.mark { flex: none; width: 20px; height: 20px; background: var(--accent); mask: url("icon.svg") center / contain no-repeat; }
+#status { font-size: 12px; font-weight: 600; }
+#status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+#scene { margin-top: 3px; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+#scene.live { color: var(--ink); }
+#detail { margin-top: 3px; font-size: 12px; }
+#again { margin-top: 8px; padding: 4px 12px; font: inherit; color: inherit; background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; }
+#again:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#again:disabled { opacity: 0.5; cursor: default; }
+#foot { padding: 0 14px 12px; }
+.group { margin: 10px 10px 0; padding: 0 10px 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.group:last-child { margin-bottom: 10px; }
+.group h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 0 5px; font-size: 13px; color: var(--accent); }
+.count { font: 11px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink-soft); }
+.row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 3px 0; border-top: 1px solid var(--line); list-style: none; }
+.row.sub { padding-left: 12px; }
+.row.off { color: var(--ink-soft); }
+.name { flex: 1; min-width: 0; }
+.why { display: block; font-size: 11px; color: var(--warn); }
+.value { font-size: 12px; color: var(--ink-soft); text-align: right; }
+.row.on > .value:last-child { color: var(--accent); font-weight: 600; }
+.row.wait > .value:last-child { color: var(--warn); font-weight: 600; }
+
+/* The app's switch, drawn and not a control: nothing to click or tab to. On: filled, knob right. Off: hollow, knob left.
+ * Waiting: a dashed edge with the knob between the two, so it doesn't rest on colour alone. */
+.switch { position: relative; flex: none; width: 28px; height: 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.switch::before { content: ""; position: absolute; top: 2px; left: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ink-soft); }
+.row.off .switch::before { background: transparent; border: 1px solid var(--ink-soft); }
+.row.on .switch { background: var(--accent-soft); border-color: var(--accent); }
+.row.on .switch::before { left: 15px; background: var(--accent); }
+.row.wait .switch { border: 1px dashed var(--warn); }
+.row.wait .switch::before { left: 8px; background: var(--warn); }
+/* The link is down: the last settings heard, faded, since nothing is being sent. */
+.stale #groups { opacity: 0.5; filter: grayscale(0.6); }

@@ -1123,6 +1123,23 @@ instead (with both on there are two strips). From this computer only you see it.
 plays an Owlbear room without one. Open it twice in one browser, as the GM and with `?role=PLAYER`, and the two are in one room.
 Tried in a real Owlbear room by the GM on 23 December 2026, when it only read; not yet with the changes above, nor by players.
 
+## The GM Aid's front door
+
+The PF2e GM Aid's bridge runs from the GM's own computer. While Owlbear was given that address, it sent every player's
+browser there too, and each player was asked whether owlbear.rodeo may reach their local network. `gm-bridge/` is a small
+extension hosted here to add instead. For the GM it has Owlbear open the bridge from their computer, and all the bridge does is as
+before. A player's copy asks Owlbear who they are and stops: nothing of theirs is reached or asked for.
+
+- The GM adds `https://thsovine-code.github.io/PF2e-Toolkit/gm-bridge/manifest.json` in Owlbear (the GM Aid's Owlbear settings
+  have a **Copy** button for it), turns it on in the room, and takes out the old one with `localhost` in its address. It
+  needs the GM Aid's bridge version 30.
+- The GM's own browser may still ask once. Allow it.
+- Players have its button in Owlbear's bar too; its window only says that it is for the GM.
+- The GM Aid can be started after Owlbear. The first time in a browser, press **Look again** in the extension's window once it
+  is running; after that it is found by itself, within about 20 seconds.
+
+Checked on 23 December 2026 in Chrome with a stand-in for Owlbear's page. Not yet in a real Owlbear room.
+
 ## Shared core
 
 Copied on 16 December 2026 from the experimental GM Aid (`pf2e-gm-aid-experimental`): `src/` modules, their tests

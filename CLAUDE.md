@@ -11,7 +11,7 @@ back to them.
 ## Commands
 
 ```powershell
-npm test           # node --test over shared/test, player/test, relay/test and strip/test. Must stay green.
+npm test           # node --test over shared/test, player/test, relay/test, strip/test and gm-bridge/test. Must stay green.
 npm run serve      # player/serve.js: static server for the toolkit folder, http://localhost:8770/player/
 npm run relay      # relay/dev-server.js: the Owlbear link's relay on ws://localhost:8771
 npm run stamp      # player/stamp.js: version stamps (?v=<hash>) on the pages' own scripts and stylesheets
@@ -661,6 +661,13 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     can't move a panel, so any change of size or place opens it again with the same id. No `color-scheme` in strip.css, or the panel may not be see-through.
   - `strip/dev-room.html` is its stand-in room (?role=PLAYER; two tabs of it are one room; "GM Aid runs the turns" plays the putting back). Later steps, only when the user asks: health bars on the tokens and adding to the
     order (in place of Stat Bubbles and Initiative Tracker), taking in the companion.
+- The GM Aid's front door (`gm-bridge/`, tests in gm-bridge/test/door.test.js; GM Aid bridge 30): the extension the room has in place of the GM Aid's own on localhost, which made every player's browser ask about their local network. Hosted with the rest, so
+  a push to `main` publishes it. **Nothing a player's copy loads or asks for may name localhost** (a test checks that the address is in door.js alone).
+  - `door.js` (`GMAidDoor`, Owlbear passed in): `start` (background.html) has Owlbear open `http://localhost:41749/obr/door.html` as a 0x0 popover, for a GM only. It can't fetch or frame localhost itself: Chrome wants the permission handed on by Owlbear's page, and
+    Owlbear's manifests can't ask for that. The page Owlbear opens is the GM Aid's real bridge (its background.html under a new name, so an older GM Aid's isn't opened for ever). `watch` is the window.
+  - They talk on the broadcast `com.pf2e-gm-aid/door`, always 'LOCAL' and only from this tab's own connection; the messages are in door.js's header. The GM Aid's side is `answerDoor` and `oneToATab` (one bridge if the room has both extensions) in its obr-bridge/bridge.js.
+  - Opened again and again only where the app has answered before (localStorage `pf2e-gm-aid.door`): closing it while the browser is asking takes the question away, and a few of those make a browser refuse by itself. Else it is once, and the window's Look again.
+  - `window.css` and the drawing in `pages.js` are copies of the GM Aid's `obr-bridge/bridge.css` and `popover.js`: change both. The browser pane blocks localhost inside a public page, so an end-to-end check needs a real Chrome.
 - Favorites strip (prefs.favStrip, needs planTurn: `favStripOn`): `O.favoriteChips(cards, ids)` (pinned order, no
   reactions or costless cards) in `.fav-strip` at This turn's bottom left; `favAct(c, n, ev)` (a `costs` spell opens
   `favPick` over the chip, `favPickLeft`), arrows from `favScroll` (`favScrollCheck`, `watchFavRow` ResizeObserver,

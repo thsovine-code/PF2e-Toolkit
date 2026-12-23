@@ -2,7 +2,7 @@
  * strip.html is the strip it opens over the map, asks.html what players ask the GM for; window.html (the extension's button) has
  * the settings. The others only show what the background page tells them and ask it for changes, over a BroadcastChannel: they
  * share an origin inside the Owlbear tab. */
-import { createOwlbear } from '../player/owlbear/obr-client.js?v=a0c40369';
+import { createOwlbear } from '../player/owlbear/obr-client.js?v=c98f8265';
 
 // On this computer the stand-in room (dev-room.html, same origin) may play Owlbear too.
 const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);

@@ -1,0 +1,16 @@
+{
+  "name": "PF2e GM Aid Bridge",
+  "version": "0.2.0",
+  "manifest_version": 1,
+  "author": "PF2e GM Aid",
+  "description": "Links the PF2e GM Aid desktop app on the GM's computer to this room. Players need nothing for it.",
+  "icon": "/PF2e-Toolkit/gm-bridge/icon.svg",
+  "background_url": "/PF2e-Toolkit/gm-bridge/background.html",
+  "action": {
+    "title": "PF2e GM Aid",
+    "icon": "/PF2e-Toolkit/gm-bridge/icon.svg",
+    "popover": "/PF2e-Toolkit/gm-bridge/window.html",
+    "width": 320,
+    "height": 260
+  }
+}

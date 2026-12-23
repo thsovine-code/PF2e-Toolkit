@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <title>PF2e GM Aid</title>
+  <link rel="stylesheet" href="window.css?v=dcd7ce45">
+</head>
+<!-- The extension's button in Owlbear: whether the GM Aid is linked, the encounter it follows and the settings in force, in
+     that encounter's colours. It only shows them; they are changed in the app. -->
+<body data-mode="window">
+  <main id="window">
+    <header>
+      <div class="title"><span class="mark" aria-hidden="true"></span><h1>PF2e GM Aid</h1><p id="status" role="status" aria-live="polite">Starting...</p></div>
+      <p id="scene" hidden></p>
+      <p id="detail" hidden></p>
+      <button id="again" type="button" hidden>Look again</button>
+    </header>
+    <div id="groups"></div>
+    <p id="foot" class="muted" hidden>View only. Change these in the app's settings.</p>
+  </main>
+  <script src="door.js?v=9864626c"></script>
+  <script type="module" src="pages.js?v=7b14a0e8"></script>
+</body>
+</html>

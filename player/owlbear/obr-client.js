@@ -1,7 +1,7 @@
 /* A small client for the messages an Owlbear Rodeo extension exchanges with Owlbear, used in place of the
  * @owlbear-rodeo/sdk package so the companion runs no code from anywhere else. It follows the message names and shapes
- * of that package's version 3.1.0 (MIT licence, Owlbear Rodeo) and covers only what the companion and the strip use. A trimmed copy
- * of the PF2e GM Aid bridge's client (obr-bridge/obr-client.js).
+ * of that package's version 3.1.0 (MIT licence, Owlbear Rodeo) and covers only what the companion, the strip and the GM Aid's
+ * front door (gm-bridge) use. A trimmed copy of the PF2e GM Aid bridge's client (obr-bridge/obr-client.js).
  * Owlbear opens the page with ?obrref=<base64 "origin roomId">, then posts OBR_READY with a ref that every request
  * carries. A request posts { id, data, ref, nonce } to the parent; the answer comes back as <id>_RESPONSE<nonce> (or
  * _ERROR<nonce>). Messages are only taken from the parent window, and only when it is Owlbear Rodeo itself. */
@@ -117,7 +117,9 @@ export function createOwlbear(origins) {
     },
     // The extension's own window (its button's), and what is kept for the whole room.
     action: {
-      setHeight: (height) => call('OBR_ACTION_SET_HEIGHT', { height })
+      setHeight: (height) => call('OBR_ACTION_SET_HEIGHT', { height }),
+      isOpen: () => call('OBR_ACTION_GET_IS_OPEN', {}).then((r) => r.isOpen),
+      onOpenChange: (cb) => subscribe('OBR_ACTION_IS_OPEN_SUBSCRIBE', 'OBR_ACTION_IS_OPEN_EVENT_CHANGE', 'OBR_ACTION_IS_OPEN_UNSUBSCRIBE', (d) => d.isOpen, cb)
     },
     room: {
       getMetadata: () => call('OBR_ROOM_GET_METADATA', {}).then((r) => r.metadata || {}),

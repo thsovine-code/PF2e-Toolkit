@@ -2,7 +2,7 @@
  * companion (companion-core.js); popover.html (the extension's button) shows how the link stands and the link that
  * opens the Bone Ledger. The two talk over a BroadcastChannel: they share an origin inside the Owlbear tab.
  * The channel code is kept in this browser for each room, so the same Bone Ledger link works every session. */
-import { createOwlbear } from './obr-client.js?v=a0c40369';
+import { createOwlbear } from './obr-client.js?v=c98f8265';
 
 const OB = window.BLOwlbear, LK = window.BLLink, CORE = window.BLCompanion;
 const RELAY = (window.BL_LINK_CONFIG && window.BL_LINK_CONFIG.relay) || '';

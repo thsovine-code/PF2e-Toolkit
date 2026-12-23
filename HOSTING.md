@@ -73,7 +73,7 @@ The relay only needs deploying again if `relay/` itself changes, or to change `A
 1. **The GM adds the extension:** in Owlbear, the profile page, **Extensions**, **Add Extension** (the + button), and
    paste `https://USERNAME.github.io/REPO/player/owlbear/manifest.json`.
 2. **In the room:** the extensions menu (puzzle-piece icon), turn on **Bone Ledger**, along with **Stat Bubbles for
-   D&D** and **Initiative Tracker**, and the GM Aid's bridge on the GM's computer.
+   D&D** and **Initiative Tracker**, and the GM Aid's bridge (below).
 3. **Each player:** the Bone Ledger icon at the top left of the room, **Open Bone Ledger**. Their Bone Ledger opens in
    a new tab, linked. (If nothing opens, **Copy** the link and paste it in a new tab.)
 4. In the GM Aid, keep **Take HP changes made in Owlbear** on, and make sure players can change their own tokens.
@@ -88,6 +88,10 @@ makes both read it fresh. Then reload the room.
 **The overhead strip** (the turn order as portraits; README, "Overhead strip") is an extension of its own in the same
 repository, added the same way: `https://USERNAME.github.io/REPO/strip/manifest.json`. It needs no relay. Its manifest names
 its four files as whole paths too (`/PF2e-Toolkit/strip/...`), to be changed if the repository is renamed or the site moves.
+
+**The GM Aid's bridge** (README, "The GM Aid's front door") is added the same way:
+`https://USERNAME.github.io/REPO/gm-bridge/manifest.json`. Its manifest has whole paths as well, and the GM Aid shows this
+address in its Owlbear settings (`DOOR` in its `src/obr-link.js`), so change both if the site moves.
 
 ## Later updates
 
