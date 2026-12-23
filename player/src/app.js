@@ -1373,6 +1373,7 @@
       this.fillBook();
       this.startLink();
       if (navigator.storage && navigator.storage.persisted) navigator.storage.persisted().then((v) => { this.storeInfo.persisted = v; }, () => {});
+      this.watchBars();
       this.watchFoot();
       this.watchFavRow();
       document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; });
@@ -1399,7 +1400,7 @@
       });
     },
     /* The bottom bar comes and goes with the character: its height is watched again when it does. */
-    updated() { this.watchFoot(); this.watchFavRow(); },
+    updated() { this.watchBars(); this.watchFoot(); this.watchFavRow(); },
     methods: {
       sectionOf,
       /** Whether a section's tab shows: it has cards, and belongs to the mode. */
@@ -2073,6 +2074,20 @@
       },
       unhideGear() { const all = Object.assign({}, this.prefs.hiddenGear || {}); delete all[this.activeId]; this.prefs.hiddenGear = all; },
       defaultOf(key) { return DEFAULT_PREFS[key]; },
+      /* ---------- The header and the turn bar, which stay on screen: their heights, as --top-h and --turn-h, so each thing
+       * that sticks does so just under the one above, however many rows the header takes ---------- */
+      watchBars() {
+        const els = [this.$refs.head || null, this.$refs.turnbar || null];
+        if (typeof ResizeObserver === 'undefined' || (this._barEls && els.every((el, i) => el === this._barEls[i]))) return;
+        if (this._barRO) this._barRO.disconnect();
+        this._barEls = els;
+        // rounded down: a part of a pixel under the bar above, rather than a gap the page shows through
+        const set = () => ['--top-h', '--turn-h'].forEach((name, i) =>
+          document.documentElement.style.setProperty(name, (els[i] ? Math.floor(els[i].getBoundingClientRect().height) : 0) + 'px'));
+        this._barRO = new ResizeObserver(set);
+        els.forEach((el) => { if (el) this._barRO.observe(el); });
+        set();
+      },
       /* ---------- The bottom bar (Settings → Layout): its height, as --foot-h, so the page leaves room for it ---------- */
       watchFoot() {
         const el = this.$refs.foot || null;

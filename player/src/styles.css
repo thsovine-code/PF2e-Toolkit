@@ -107,8 +107,8 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .welcome p { color: var(--bone-dim); }
 .welcome-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
 
-/* ---------- Turn bar ---------- */
-.turnbar { position: sticky; top: 61px; z-index: 15; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 18px; background: var(--surface); border-bottom: 1px solid var(--surface-line); }
+/* ---------- Turn bar ---------- (just under the header: --top-h is its height, from app.js watchBars) */
+.turnbar { position: sticky; top: var(--top-h, 61px); z-index: 15; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 18px; background: var(--surface); border-bottom: 1px solid var(--surface-line); }
 /* Encounter or Exploration, first in the bar; and the offer to end an encounter that was left (a row of its own). */
 .mode-pick button { padding: 6px 12px; }
 .turnbar .pips { flex-wrap: nowrap; }
@@ -188,7 +188,7 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 ::-webkit-scrollbar-thumb { background: var(--surface-line); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--bone-faint); }
 ::-webkit-scrollbar-corner { background: transparent; }
-.side, .log { position: sticky; top: 120px; max-height: calc(100vh - 136px - var(--foot-h, 0px)); overflow-y: auto; overflow-x: hidden; }
+.side, .log { position: sticky; top: calc(var(--top-h, 61px) + var(--turn-h, 51px) + 8px); max-height: calc(100vh - var(--top-h, 61px) - var(--turn-h, 51px) - 24px - var(--foot-h, 0px)); overflow-y: auto; overflow-x: hidden; }
 .panel { background: var(--surface); border: 1px solid var(--surface-line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
 .panel h4, .log h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--bone-faint); font-family: var(--font-body); margin-bottom: 8px; }
 .hp-big { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; font-family: var(--font-mono); }

@@ -9,14 +9,14 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=aac3c0a9">
+<link rel="stylesheet" href="src/styles.css?v=01fd866f">
 </head>
 <body>
 <div id="app" v-cloak>
   <!-- this character's portrait, faint behind everything (Settings → Portrait); the picture is the --portrait variable -->
   <div class="portrait-bg" v-if="portraitUrl" aria-hidden="true"></div>
 
-  <header class="top">
+  <header class="top" ref="head">
     <div class="brand">Bone Ledger</div>
     <div class="who" v-if="character">
       <h1>{{ character.name }}</h1>
@@ -432,7 +432,7 @@
   <template v-else>
     <!-- Owlbear's turn order (linked): a border round the page when you're next (yellow) or it's your turn (white). -->
     <div class="turn-frame" v-if="turnFrame" :class="turnFrame" aria-hidden="true"></div>
-    <section class="turnbar" :class="{ exploring }">
+    <section class="turnbar" ref="turnbar" :class="{ exploring }">
       <div class="seg mode-pick" role="group" aria-label="Pace of play">
         <button type="button" :class="{ on: !exploring }" :aria-pressed="!exploring" @click="setMode('encounter')" title="Turns, actions and rounds">Encounter</button>
         <button type="button" :class="{ on: exploring }" :aria-pressed="exploring" @click="setMode('exploration')" title="Between fights: no actions to count, and the cards for exploring">Exploration</button>
@@ -1887,6 +1887,6 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=3e98dbb3"></script>
+<script src="src/app.js?v=e3cd7d4a"></script>
 </body>
 </html>

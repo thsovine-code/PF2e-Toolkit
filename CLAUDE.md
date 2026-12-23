@@ -429,6 +429,8 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 - Hands panel: `shownGear` drops what `prefs.hiddenGear[activeId]` hides (`hideGear` on right-click, `unhideGear`),
   unless it is in hand. `.hands-head` holds the title and hand slots (one line in the bar). `prefs.footMin`
   (`.foot-bar.min`, the ▾ `.foot-min` button) hides all but `.hands-head`, and shows `.foot-hp-mini`.
+- `watchBars` (mounted, updated) keeps the heights of the header and the turn bar in `--top-h` and `--turn-h`: the turn bar and the sticky
+  columns stick under them. Use those, never a fixed offset (the header wraps on narrower windows). Order: header 30, turn bar 15, the Top bar 14.
 - option-card's `line` prop: one line whatever the card style (the Reactions column's cards).
 - `moveSpeed(o)`: how far a move action goes (actions.json's distances, the sheet's Speeds), on line cards and in the
   card header (`.dist`); conditions from `ctx` (encumbered −10, immobile 0 ft), `speedNote`/`distCut` colour it.

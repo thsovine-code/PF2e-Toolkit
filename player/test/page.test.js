@@ -98,6 +98,14 @@ test('page: the header (and the Settings panel in it) and the sticky turn bar st
   assert.ok(z('header.top') > z('.turnbar'), 'the header is above the turn bar');
 });
 
+test('page: the turn bar and the side columns stick under the header, however tall it is', () => {
+  assert.match(html, /<header class="top" ref="head">/);
+  assert.match(html, /<section class="turnbar" ref="turnbar"/);
+  assert.match(app, /updated\(\) \{ this\.watchBars\(\);/);
+  assert.match(css, /\n\.turnbar \{ position: sticky; top: var\(--top-h, 61px\);/);
+  assert.match(css, /\n\.side, \.log \{ position: sticky; top: calc\(var\(--top-h, 61px\) \+ var\(--turn-h, 51px\) \+ 8px\);/);
+});
+
 test('page: effects have their section, their switches on every card style, the add window and the log\'s button', () => {
   assert.match(html, /<script src="\.\.\/shared\/src\/effects\.js[^"]*"><\/script>\s*<script src="src\/consumables\.js[^"]*"><\/script>\s*<script src="src\/recalc\.js[^"]*"><\/script>\s*<script src="src\/gear\.js[^"]*"><\/script>\s*<script src="src\/staves\.js[^"]*"><\/script>\s*<script src="src\/forms\.js[^"]*"><\/script>\s*<script src="src\/character\.js/);
   assert.match(html, /<div class="cchips fx-chips"/);
