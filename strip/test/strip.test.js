@@ -319,6 +319,13 @@ test('strip: the GM\'s choice of bars is the room\'s', async (t) => {
   assert.strictEqual(player.last().view.tiles[1].hurt, null);
 });
 
+test('Owlbear takes both extensions: it refuses a description of more than 128 characters', () => {
+  for (const f of ['../manifest.json', '../../player/owlbear/manifest.json']) {
+    const n = JSON.parse(fs.readFileSync(path.join(__dirname, f), 'utf8')).description.length;
+    assert.ok(n > 0 && n <= 128, f + ' has ' + n);
+  }
+});
+
 test('strip: the manifest\'s paths are whole paths from the site root, to files that exist', () => {
   const m = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
   for (const p of [m.icon, m.background_url, m.action.icon, m.action.popover]) {

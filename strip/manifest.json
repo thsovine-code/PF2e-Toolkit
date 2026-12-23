@@ -1,9 +1,9 @@
 {
   "name": "Overhead Strip (test)",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "manifest_version": 1,
   "author": "PF2e Toolkit",
-  "description": "The turn order across the top of the map as portraits, with how hurt each one is; change Hit Points, names and initiative from there.",
+  "description": "The turn order across the top of the map as portraits. Change Hit Points, names and initiative from there.",
   "icon": "/PF2e-Toolkit/strip/icon.svg",
   "background_url": "/PF2e-Toolkit/strip/background.html",
   "action": {
