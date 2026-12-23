@@ -1,0 +1,14 @@
+/* The strip's window in Owlbear, in the Bone Ledger companion's colours. */
+:root { color-scheme: dark; accent-color: #c9a45c; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: 12px 14px; font: 14px/1.4 system-ui, sans-serif; color: #e8e2d4; background: #1e1c24; }
+h1 { margin: 0 0 6px; font: 600 16px Georgia, serif; color: #c9a45c; }
+p { margin: 6px 0; }
+.small { font-size: 12px; }
+.muted { color: #9c96a8; }
+.warn { color: #e0913a; }
+.check { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.slide { display: flex; justify-content: space-between; margin-top: 10px; }
+output { color: #9c96a8; }
+input[type="range"] { width: 100%; margin: 4px 0; }
+#error:empty { display: none; }

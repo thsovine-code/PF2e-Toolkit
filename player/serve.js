@@ -9,9 +9,9 @@ const PORT = Number(process.argv[2]) || Number(process.env.PORT) || 8770;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2' };
 
-/* Owlbear Rodeo reads the companion extension's manifest and icon from its own site, so those two say any site may
+/* Owlbear Rodeo reads an extension's manifest and icon (the companion's, the strip's) from its own site, so those say any site may
  * read them; Chromium browsers also ask first whether a public site may reach this computer (OPTIONS). */
-const OPEN = new Set(['/player/owlbear/manifest.json', '/player/owlbear/icon.svg']);
+const OPEN = new Set(['/player/owlbear/manifest.json', '/player/owlbear/icon.svg', '/strip/manifest.json', '/strip/icon.svg']);
 const OPEN_HEADERS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Private-Network': 'true' };
 
 http.createServer((req, res) => {
@@ -30,7 +30,9 @@ http.createServer((req, res) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     // Owlbear puts the manifest's paths straight after the site's address, so they are written from the hosted site's
     // root (/PF2e-Toolkit/player/owlbear/...). Here the toolkit folder is the root: the same files are /player/owlbear/.
+    // (The strip's the same: /PF2e-Toolkit/strip/... is /strip/ here.)
     if (url === '/player/owlbear/manifest.json') data = Buffer.from(String(data).replace(/"\/[^"]*\/player\/owlbear\//g, '"/player/owlbear/'));
+    if (url === '/strip/manifest.json') data = Buffer.from(String(data).replace(/"\/[^"]*\/strip\//g, '"/strip/'));
     res.writeHead(200, Object.assign({ 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' }, OPEN.has(url) ? OPEN_HEADERS : {}));
     res.end(data);
   });

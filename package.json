@@ -4,7 +4,7 @@
   "private": true,
   "description": "Shared Pathfinder 2e rules core plus the Bone Ledger player app (rebuild).",
   "scripts": {
-    "test": "node --test \"shared/test/*.test.js\" \"player/test/*.test.js\" \"relay/test/*.test.js\"",
+    "test": "node --test \"shared/test/*.test.js\" \"player/test/*.test.js\" \"relay/test/*.test.js\" \"strip/test/*.test.js\"",
     "serve": "node player/serve.js",
     "relay": "node relay/dev-server.js",
     "import-spells": "node shared/scripts/import-spells.js",

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'">
+  <title>Overhead strip</title>
+  <link rel="stylesheet" href="window.css?v=cbe06ae0">
+</head>
+<!-- The extension's button in Owlbear: settings for your own screen, and what the strip is doing. -->
+<body data-mode="window">
+  <h1>Overhead strip</h1>
+  <p id="says" class="muted" role="status">Starting...</p>
+  <p id="error" class="warn" role="alert"></p>
+  <label class="check"><input id="on" type="checkbox"> Show the strip</label>
+  <label class="slide" for="size">Portrait size <output id="size-says" for="size"></output></label>
+  <input id="size" type="range" min="40" max="110" step="2">
+  <label class="slide" for="top">Distance from the top <output id="top-says" for="top"></output></label>
+  <input id="top" type="range" min="0" max="400" step="4">
+  <label class="check" id="as-player-row" hidden><input id="as-player" type="checkbox"> Show me what players see</label>
+  <p class="muted small">These are for your screen only. This is a test version: it reads the tokens and changes nothing.</p>
+  <script type="module" src="strip.js?v=f8096f03"></script>
+</body>
+</html>

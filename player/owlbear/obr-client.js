@@ -1,6 +1,6 @@
 /* A small client for the messages an Owlbear Rodeo extension exchanges with Owlbear, used in place of the
  * @owlbear-rodeo/sdk package so the companion runs no code from anywhere else. It follows the message names and shapes
- * of that package's version 3.1.0 (MIT licence, Owlbear Rodeo) and covers only what the companion uses. A trimmed copy
+ * of that package's version 3.1.0 (MIT licence, Owlbear Rodeo) and covers only what the companion and the strip use. A trimmed copy
  * of the PF2e GM Aid bridge's client (obr-bridge/obr-client.js).
  * Owlbear opens the page with ?obrref=<base64 "origin roomId">, then posts OBR_READY with a ref that every request
  * carries. A request posts { id, data, ref, nonce } to the parent; the answer comes back as <id>_RESPONSE<nonce> (or
@@ -69,6 +69,8 @@ export function createOwlbear(origins) {
     return () => { try { send(unsubscribeId, {}); } catch (e) { /* gone */ } off(eventId, handler); };
   }
 
+  const absolute = (url) => new URL(url, window.location.href).href;
+
   return {
     available,
     roomId,
@@ -97,6 +99,14 @@ export function createOwlbear(origins) {
     scene: {
       isReady: () => call('OBR_SCENE_IS_READY', {}).then((r) => r.ready),
       onReadyChange: (cb) => subscribe('OBR_SCENE_READY_SUBSCRIBE', 'OBR_SCENE_EVENT_READY_CHANGE', 'OBR_SCENE_READY_UNSUBSCRIBE', (d) => d.ready, cb)
+    },
+    // A page of the extension's own over the map (the overhead strip's), and the map's width to place it by.
+    popover: {
+      open: (popover) => call('OBR_POPOVER_OPEN', Object.assign({}, popover, { url: absolute(popover.url) })),
+      close: (id) => call('OBR_POPOVER_CLOSE', { id })
+    },
+    viewport: {
+      getWidth: () => call('OBR_VIEWPORT_GET_WIDTH', {}).then((r) => r.width)
     },
     items: {
       getAll: () => call('OBR_SCENE_ITEMS_GET_ALL_ITEMS', {}).then((r) => r.items || []),

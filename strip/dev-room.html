@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Overhead strip: stand-in Owlbear room</title>
+  <link rel="stylesheet" href="dev-room.css?v=43fe45aa">
+</head>
+<!-- Plays an Owlbear room on this computer (npm run serve, then /strip/dev-room.html), to try the strip without one:
+     a map, some tokens as the GM Aid and Owlbear's trackers leave them, and the strip's three pages. -->
+<body>
+  <div id="map"><span id="clicks">Click the map: 0</span></div>
+  <aside>
+    <div class="buttons">
+      <button id="next" type="button">Next turn</button>
+      <button id="hurt" type="button">Hurt the active one</button>
+      <button id="kill" type="button">Kill the active one</button>
+      <button id="hide" type="button">Hide / show the Spy</button>
+      <button id="crowd" type="button">12 more / fewer</button>
+      <button id="move" type="button">Move every token</button>
+      <button id="fight" type="button">End / start the order</button>
+      <button id="plain" type="button">Without / with the GM Aid</button>
+      <button id="role" type="button">Be a player / the GM</button>
+    </div>
+    <iframe id="window" title="The extension's window"></iframe>
+    <p id="log"></p>
+  </aside>
+  <iframe id="background" title="Background page" hidden></iframe>
+  <script src="dev-room.js?v=18d0b73d"></script>
+</body>
+</html>

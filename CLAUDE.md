@@ -11,7 +11,7 @@ back to them.
 ## Commands
 
 ```powershell
-npm test           # node --test over shared/test, player/test and relay/test. Must stay green.
+npm test           # node --test over shared/test, player/test, relay/test and strip/test. Must stay green.
 npm run serve      # player/serve.js: static server for the toolkit folder, http://localhost:8770/player/
 npm run relay      # relay/dev-server.js: the Owlbear link's relay on ws://localhost:8771
 npm run stamp      # player/stamp.js: version stamps (?v=<hash>) on the pages' own scripts and stylesheets
@@ -646,6 +646,11 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
     22) wins over the order worked out here. `OB.turnInfo(tokens, myTokenId)` from Owlbear's Initiative Tracker metadata
     (`rodeo.owlbear.initiative-tracker/metadata`, which `roomTokens` also sends for unlinked tokens). app.js `turn`,
     `reactionTime` (reactions section first, `react-now`), `.turn-frame` (prefs.turnBorder), the tab title.
+- The overhead strip (`strip/`, tests in strip/test/strip.test.js): an Owlbear extension of its own, a read-only test version of the GM Aid's portrait strip. It writes nothing to
+  tokens and never contacts the relay. `strip-core.js` (`OverheadStrip`, on `BLOwlbear`) has `view(items, gm)` (the tiles; what a player may not see never leaves it), `layout` (the panel's size: it takes the
+  map's clicks, so no bigger than its tiles) and `start` (the background page). `strip.js` wires its three pages (background, the panel over the map, the settings window) over a BroadcastChannel; it uses the companion's
+  `obr-client.js`, which has `popover` and `viewport` for it. Owlbear can't move a panel, so any change of size or place opens it again with the same id. No `color-scheme` in strip.css, or the panel may not be see-through.
+  `strip/dev-room.html` is its stand-in room (?role=PLAYER). Later steps, only when the user asks: HP and initiative of its own in place of Stat Bubbles and Initiative Tracker, bridge data, taking in the companion.
 - Favorites strip (prefs.favStrip, needs planTurn: `favStripOn`): `O.favoriteChips(cards, ids)` (pinned order, no
   reactions or costless cards) in `.fav-strip` at This turn's bottom left; `favAct(c, n, ev)` (a `costs` spell opens
   `favPick` over the chip, `favPickLeft`), arrows from `favScroll` (`favScrollCheck`, `watchFavRow` ResizeObserver,

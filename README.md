@@ -1079,6 +1079,25 @@ joins those paths straight onto the site's address; see `HOSTING.md` if the site
 on 18 December 2026: the extension loads from GitHub Pages and **Open Bone Ledger** opens a linked tab. Not checked
 yet: that players get the extension when the GM turns it on in the room.
 
+### Overhead strip (test version)
+
+`strip/` is a small Owlbear extension of its own: the turn order across the top of the map as portraits, after the GM
+Aid's strip. It only reads what is on the tokens already, so it works with the GM Aid and the Bone Ledger as they are, and
+with only Owlbear's Initiative Tracker and Stat Bubbles.
+
+- Each portrait has its initiative and a frame in its side's colour (green for PCs, red for enemies, yellow for allies, grey
+  for the rest). Red rises over it with its wounds. The one whose turn it is stands bigger, those who have acted are dimmed,
+  the ones at 0 HP are grey, and the dead are counted at the end. Without the GM Aid nobody has a side, a round or a death.
+- Its name, and its Hit Points if you may see them, show under the one whose turn it is, or the one you point at.
+- Players don't get tokens they can't see, or the health of a token whose numbers the GM hides. The GM sees both, a hidden
+  token with a dashed frame, and can look at it as the players do.
+- The extension's button turns it on and off and sets the portraits' size and how far down it sits, for your own screen. The
+  ▴ on the strip folds it away. It covers the map under it, so clicks there go to the strip.
+
+To try it: `node player/serve.js 8772`, then add `http://localhost:8772/strip/manifest.json` in Owlbear as a custom
+extension. From this computer only you see it. `http://localhost:8772/strip/dev-room.html` plays an Owlbear room without one.
+Not tried in a real room yet.
+
 ## Shared core
 
 Copied on 16 December 2026 from the experimental GM Aid (`pf2e-gm-aid-experimental`): `src/` modules, their tests

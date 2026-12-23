@@ -1,0 +1,16 @@
+{
+  "name": "Overhead Strip (test)",
+  "version": "0.0.1",
+  "manifest_version": 1,
+  "author": "PF2e Toolkit",
+  "description": "The turn order across the top of the map as portraits, with how hurt each one is. It only reads your tokens.",
+  "icon": "/PF2e-Toolkit/strip/icon.svg",
+  "background_url": "/PF2e-Toolkit/strip/background.html",
+  "action": {
+    "title": "Overhead strip",
+    "icon": "/PF2e-Toolkit/strip/icon.svg",
+    "popover": "/PF2e-Toolkit/strip/window.html",
+    "width": 320,
+    "height": 330
+  }
+}
