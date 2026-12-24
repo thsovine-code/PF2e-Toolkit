@@ -61,9 +61,10 @@ test('strip: with no GM Aid it still has the order; before the first turn nobody
 });
 
 test('strip: settings are put right, whatever was saved', () => {
-  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', folded: false, asPlayer: false });
-  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', folded: false, asPlayer: true });
+  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', names: true, folded: false, asPlayer: false });
+  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', names: true, folded: false, asPlayer: true });
   assert.strictEqual(ST.prefsOf({ health: 'bar' }).health, 'bar');
+  assert.strictEqual(ST.prefsOf({ names: false }).names, false);
   // The first version saved where it began (56) along with anything else that was set: that is no choice.
   assert.deepStrictEqual([ST.prefsOf({ size: 80, top: 56 }).top, ST.prefsOf({ top: 100 }).top, ST.prefsOf({ v: 2, top: 56 }).top], [0, 100, 56]);
 });
@@ -89,6 +90,25 @@ test('strip: the panel is as wide as its portraits, which shrink before the row 
   const folded = ST.layout(many(18), ST.prefsOf({ folded: true }), 1600);
   assert.ok(folded.width <= 240 && folded.height <= 32);
   assert.ok(ST.layout(many(4), p, 0).width > 0, 'a width Owlbear never told');
+});
+
+test('strip: names under the portraits have room for two lines, and the number at the end is kept apart', () => {
+  const many = (n) => ({ tiles: Array.from({ length: n }, (_, i) => ({ active: i === 0 })), defeated: [], round: 1 });
+  const on = ST.prefsOf(null), off = ST.prefsOf({ names: false }), high = (n, p) => ST.layout(many(n), p, 1600).height;
+  // Usual portraits have the room already, beside the foot of the one whose turn it is. Small ones get a little more.
+  assert.strictEqual(high(4, on), high(4, off));
+  assert.ok(high(50, on) > high(50, off) && high(50, on) - high(50, off) < 12);
+  assert.strictEqual(ST.layout(many(50), on, 1600).width, ST.layout(many(50), off, 1600).width);
+  for (const size of [40, 64, 110]) {
+    const l = ST.layout(many(2), ST.prefsOf({ size }), 1600), font = Math.min(13, Math.max(10, l.tile * 0.17));
+    const foot = 8 + l.tile * 1.17 + 2 + font * 1.15 * 2 + 1;
+    assert.ok(foot <= l.height - 25, size + ': over the name and Hit Points at the foot');
+  }
+  // A name makes way for the box at the foot only during its token's turn: strip.js doesn't take the mark off afterwards.
+  const css = fs.readFileSync(path.join(__dirname, '../strip.css'), 'utf8');
+  assert.deepStrictEqual(css.match(/^.*\.aside \{/gm), ['.active .cap.aside {']);
+  const tails = (...names) => ST.view(names.map((n, i) => token('t' + i, n, { [I]: init(20 - i) })), true).tiles.map((t) => t.tail);
+  assert.deepStrictEqual(tails('Goblin Warrior 2', 'Skeleton Guard 12', 'Guard B', 'Ogre #3', 'Kim', 'Tamsin Underhill', '7'), ['2', '12', 'B', '#3', '', '', '']);
 });
 
 /* A stand-in Owlbear for the background page of one person's strip. people: everybody in the room (table), who see the same tokens

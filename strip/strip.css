@@ -15,11 +15,13 @@ body { font: 13px/1.3 system-ui, sans-serif; color: var(--text); }
 .round b { display: block; font: 700 20px/1.1 Georgia, serif; }
 .fold { flex: 0 0 auto; margin-left: 6px; width: 26px; height: 24px; padding: 0; border: 1px solid #3a4250; border-radius: 6px; background: var(--dark); color: var(--muted); cursor: pointer; }
 .fold:hover, .folded:hover { color: var(--text); border-color: #6b7788; }
-.row { flex: 0 1 auto; display: flex; align-items: flex-start; gap: 6px; min-width: 0; height: calc(var(--tile) * 1.56 + 10px); margin: 0; padding: 0; list-style: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* As high as the panel, for the names under the portraits, which may be a little wider than those. */
+.row { flex: 0 1 auto; align-self: stretch; display: flex; align-items: flex-start; gap: 6px; min-width: 0; margin: 0 -2px; padding: 0 2px; list-style: none; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .row::-webkit-scrollbar { display: none; }
 
-.tile { --side: #aeb7c4; position: relative; flex: 0 0 auto; width: var(--tile); height: calc(var(--tile) * 1.17); border: 3px solid var(--side); border-radius: 6px; overflow: hidden;
-  background: radial-gradient(ellipse at 50% 30%, #3a4250 0%, #1b2029 70%); transition: width .2s, height .2s, filter .2s; }
+/* A portrait (.face) and the name hanging under it (.cap), which takes no room in the row. */
+.tile { --side: #aeb7c4; position: relative; flex: 0 0 auto; width: var(--tile); height: calc(var(--tile) * 1.17); transition: width .2s, height .2s; }
+.face { position: absolute; inset: 0; border: 3px solid var(--side); border-radius: 6px; overflow: hidden; background: radial-gradient(ellipse at 50% 30%, #3a4250 0%, #1b2029 70%); transition: filter .2s; }
 .s-enemy { --side: #e5484d; } .s-pc { --side: #3fbf6f; } .s-ally { --side: #ffcf3f; } .s-neutral { --side: #aeb7c4; } .s-other { --side: #7d8795; }
 .tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0%; }
 .letter { position: absolute; inset: 0; display: grid; place-items: center; font: 600 calc(var(--tile) * .45) Georgia, serif; color: #7d8795; }
@@ -35,15 +37,28 @@ body { font: 13px/1.3 system-ui, sans-serif; color: var(--text); }
 .hit:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
 .init { position: absolute; right: 0; bottom: 0; min-width: 18px; padding: 0 4px; border-top-left-radius: 5px; background: var(--dark); text-align: center; font: 700 12px/17px system-ui, sans-serif; }
 .skull { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--tile) * .5); color: #fff; text-shadow: 0 0 6px #000; }
-.tile.acted { filter: brightness(.55) saturate(.6); }
-.tile.hidden-one { border-style: dashed; }
+.tile.acted .face { filter: brightness(.55) saturate(.6); }
+.tile.hidden-one .face { border-style: dashed; }
 .tile.hidden-one img, .tile.hidden-one .letter { opacity: .45; }
-.tile.down { border-color: #5b6068; }
+.tile.down .face { border-color: #5b6068; }
 .tile.down img { filter: grayscale(1); }
-.tile.active { width: calc(var(--tile) * 1.2); height: calc(var(--tile) * 1.56); box-shadow: 0 0 0 1px var(--dark); }
-.tile.gone { border-color: #5b6068; }
+.tile.active { width: calc(var(--tile) * 1.2); height: calc(var(--tile) * 1.56); }
+.tile.active .face { box-shadow: 0 0 0 1px var(--dark); }
+.tile.gone .face { border-color: #5b6068; }
 .gone .count { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-weight: 700; font-size: 12px; }
 .gone .skull { padding-bottom: 12px; font-size: calc(var(--tile) * .42); color: var(--muted); }
+
+/* Everybody's name, in two lines at most (strip-core.js TWO_LINES is their height), the number at its end always whole. */
+.cap { position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: .3em; width: max-content; max-width: calc(var(--tile) + 4px); padding: 0 3px 1px; border-radius: 4px;
+  background: rgba(18, 23, 30, .8); text-align: center; font-size: clamp(10px, calc(var(--tile) * .17), 13px); line-height: 1.15; }
+.cap-name { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.cap-tail { flex: 0 0 auto; }
+.cap-tail:empty { display: none; }
+.may-edit .cap { cursor: text; }
+.acted .cap { color: var(--muted); }
+.active .cap { max-width: calc(var(--tile) * 1.2 + 4px); color: var(--gold); font-weight: 600; }
+/* Only during its turn: the mark may still be on one whose turn has passed. */
+.active .cap.aside { visibility: hidden; }
 
 .name { position: absolute; left: 0; bottom: 5px; display: flex; gap: 2px; max-width: min(280px, calc(100% - 8px)); padding: 0 4px; border-radius: 5px; background: var(--dark); white-space: nowrap; font-weight: 600; line-height: 20px; }
 .name:empty { display: none; }
@@ -59,7 +74,7 @@ body { font: 13px/1.3 system-ui, sans-serif; color: var(--text); }
 .said.good { color: #9fd8ae; }
 .name .wait { color: #ffb27a; }
 /* A player's change the GM hasn't answered yet. */
-.asked::after { content: '?'; position: absolute; left: 0; top: 0; min-width: 16px; padding: 0 3px; border-bottom-right-radius: 5px; background: #ffb27a; color: var(--dark); text-align: center; font: 700 12px/16px system-ui, sans-serif; pointer-events: none; }
+.asked .face::after { content: '?'; position: absolute; left: 0; top: 0; min-width: 16px; padding: 0 3px; border-bottom-right-radius: 5px; background: #ffb27a; color: var(--dark); text-align: center; font: 700 12px/16px system-ui, sans-serif; pointer-events: none; }
 .menu { position: absolute; z-index: 2; padding: 3px; border: 1px solid #3a4250; border-radius: 6px; background: var(--dark); box-shadow: 0 2px 8px #000a; }
 .menu button { display: block; width: 100%; padding: 3px 10px; border: 0; border-radius: 4px; background: none; color: var(--text); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
 .menu button:hover, .menu button:focus-visible { outline: none; background: #2a313c; }
@@ -83,4 +98,4 @@ body { font: 13px/1.3 system-ui, sans-serif; color: var(--text); }
 #folded-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .side { width: 18px; height: 18px; color: var(--side); }
 .fold:focus-visible, .folded:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
-@media (prefers-reduced-motion: reduce) { .tile, .hurt, .bar i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .tile, .face, .hurt, .bar i { transition: none; } }

@@ -1096,7 +1096,9 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
   for the rest). Its health shows one way or the other, as you choose: red rises over the portrait with its wounds (at
   first), or a health bar runs along its foot. The one whose turn it is stands bigger, those who have acted are dimmed, the ones at 0 HP are grey, and the dead are counted at the end. Without the GM
   Aid there are no sides, rounds or deaths.
-- Its name, and its Hit Points if you may see them, show under the one whose turn it is, or the one you point at.
+- **Everybody's name is under their portrait**, in two lines at most. One too long for that is cut short, but never the number
+  at its end ("Goblin Warrior 2"). The whole name, with the Hit Points if you may see them, shows under the one whose turn it
+  is, or the one you point at.
 - Players don't get tokens they can't see, or the health of a token whose numbers the GM hides. The GM sees both, a hidden
   token with a dashed frame, and can look at it as the players do.
 - **Click a portrait** and the map moves to its token. **Right-click** it to set its initiative or take it out of the
@@ -1119,8 +1121,8 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
   aren't passed on to it.
 - **Health without numbers** (the GM's setting, for the whole table): players see about how hurt a token is whose Hit
   Points the GM hides, never the numbers.
-- The extension's button turns it on and off and sets the portraits' size, how their health shows and how far down the strip
-  sits (the very top at first), for your own screen. The ▴ beside the last portrait folds it away to one line: the round, whose
+- The extension's button turns it on and off and sets the portraits' size, how their health shows, whether every portrait has its
+  name and how far down the strip sits (the very top at first), for your own screen. The ▴ beside the last portrait folds it away to one line: the round, whose
   turn it is and the GM Aid's symbol for their side (star for a hero, crossed swords for an enemy, shield for an ally). The strip
   has no background but behind the round, and still covers the map between its portraits: clicks there go to the strip.
 

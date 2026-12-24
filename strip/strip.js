@@ -70,15 +70,19 @@ if (mode === 'panel') {
   const SIDES = { pc: 'Hero', enemy: 'Enemy', ally: 'Ally', neutral: 'Neutral' };       // those with a symbol in strip.html, in the GM Aid's words
   const hpText = (t) => (t.hp ? t.hp.now + '/' + t.hp.max + (t.hp.temp ? ' +' + t.hp.temp : '') : '');
 
-  /* One portrait. Kept from one drawing to the next, so its picture doesn't blink and it can grow into its turn. */
+  /* One portrait, with its name under it. Kept from one drawing to the next, so its picture doesn't blink and it can grow into its turn. */
   function tileFor(t) {
     let li = tiles.get(t.id);
     if (!li) {
       li = make('li', 'tile');
-      const bar = make('div', 'bar'), hit = make('button', 'hit');
+      const face = make('div', 'face'), bar = make('div', 'bar'), hit = make('button', 'hit'), cap = make('div', 'cap');
       bar.append(make('i', ''));
       hit.type = 'button';
-      li.append(make('span', 'letter'), make('div', 'hurt'), bar, make('span', 'init'), make('span', 'skull', '\u2620\uFE0E'), hit);
+      face.append(make('span', 'letter'), make('div', 'hurt'), bar, make('span', 'init'), make('span', 'skull', '\u2620\uFE0E'), hit);
+      cap.append(make('span', 'cap-name'), make('span', 'cap-tail'));
+      cap.setAttribute('aria-hidden', 'true');     // the portrait's button says it
+      cap.addEventListener('click', () => edit(t.id, 'name'));
+      li.append(face, cap);
       li.addEventListener('mouseenter', () => point(t.id));
       hit.addEventListener('focus', () => point(t.id));
       hit.addEventListener('click', () => act('go', t.id));
@@ -95,8 +99,9 @@ if (mode === 'panel') {
     }
     const asked = shown.waiting[t.id];
     const barred = shown.prefs.health === 'bar' && t.hurt !== null;       // else its wounds rise over the portrait: one or the other
-    li.className = ['tile', 's-' + t.side, asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', barred && 'has-bar'].filter(Boolean).join(' ');
+    li.className = ['tile', 's-' + t.side, asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', barred && 'has-bar', t.edit && 'may-edit'].filter(Boolean).join(' ');
     li.querySelector('.letter').textContent = t.name.slice(0, 1).toUpperCase();
+    li.querySelector('.cap').hidden = !shown.prefs.names;
     li.querySelector('.hurt').style.height = (barred ? 0 : t.hurt || 0) + '%';
     const bar = li.querySelector('.bar');
     bar.hidden = !barred;
@@ -109,11 +114,25 @@ if (mode === 'panel') {
     if (t.active) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current');
     return li;
   }
+  /* The name under a portrait, once it is in the row. The number at the end stands by its word as long as the whole name fits; in one
+   * cut short it is set apart, so that it still shows. */
+  function fitName(li, t) {
+    const key = [t.name, shown.look.tile, t.active].join('|'), text = li.querySelector('.cap-name'), tail = li.querySelector('.cap-tail');
+    if (li.dataset.fitted === key) return;
+    li.dataset.fitted = key;
+    text.textContent = t.name;
+    tail.textContent = '';
+    if (!t.tail || text.scrollHeight <= text.clientHeight + 1) return;
+    text.textContent = t.name.slice(0, -t.tail.length).trim();
+    tail.textContent = t.tail;
+  }
   function defeatedTile(names) {
     let li = tiles.get('defeated');
     if (!li) {
       li = make('li', 'tile gone');
-      li.append(make('span', 'skull', '\u2620\uFE0E'), make('span', 'count'));
+      const face = make('div', 'face');
+      face.append(make('span', 'skull', '\u2620\uFE0E'), make('span', 'count'));
+      li.append(face);
       li.addEventListener('mouseenter', () => point('defeated'));
       li.addEventListener('contextmenu', (ev) => ev.preventDefault());
       tiles.set('defeated', li);
@@ -123,8 +142,8 @@ if (mode === 'panel') {
     return li;
   }
 
-  /* One name at a time, under its portrait: the one pointed at, else the one whose turn it is. Drawn again only when it says
-   * something else, so a button is never swapped under a click. */
+  /* The whole name with the Hit Points, for one at a time, at the foot of the panel under its portrait: the one pointed at, else the
+   * one whose turn it is. Drawn again only when it says something else, so a button is never swapped under a click. */
   let labelled = '';
   function label() {
     if (!shown || shown.prefs.folded) return;
@@ -150,6 +169,14 @@ if (mode === 'panel') {
     name.hidden = !!editing || !$('said').hidden || !tiles.has(id);
     under(name, id);
     if (editing) under($('edit'), editing.id);
+    aside();
+  }
+  /* The one whose turn it is stands so low that its own name is where that one is shown, or what is typed: it makes way for it. */
+  function aside() {
+    const li = row.querySelector('.active'), cap = li && li.querySelector('.cap');
+    if (!cap || cap.hidden) return;
+    const a = cap.getBoundingClientRect(), covers = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left < a.right && b.right > a.left; };
+    cap.classList.toggle('aside', [name, $('edit'), $('said')].some(covers));
   }
   /* Under a portrait, and inside the panel. */
   function under(e, id) {
@@ -225,6 +252,7 @@ if (mode === 'panel') {
     saidTimer = setTimeout(() => { hush(); label(); }, 6000);
     label();
     under($('said'), tiles.has(m.id) ? m.id : (shown.view.tiles.find((x) => x.active) || {}).id);
+    aside();
   }
   $('said').hidden = true;
   $('open').addEventListener('mouseleave', () => { if (menuFor === null) point(null); });
@@ -260,6 +288,7 @@ if (mode === 'panel') {
     const keep = new Set(now);
     for (const [id, li] of tiles) if (!keep.has(li)) { li.remove(); tiles.delete(id); if (over === id) over = null; }
     now.forEach((li, i) => { if (row.children[i] !== li) row.insertBefore(li, row.children[i] || null); });
+    if (!folded && s.prefs.names) for (const t of v.tiles) fitName(tiles.get(t.id), t);
     document.body.classList.toggle('flush', s.prefs.top === 0);
     if (editing && (folded || !v.tiles.some((t) => t.id === editing.id && t.edit))) done(false);
     if (menuFor !== null && (folded || !v.tiles.some((t) => t.id === menuFor && t.edit))) closeMenu();
@@ -322,6 +351,7 @@ if (mode === 'window') {
     $('on').checked = p.on;
     for (const k of ['size', 'top']) { if (document.activeElement !== $(k)) $(k).value = p[k]; $(k + '-says').textContent = p[k] + ' px'; }
     $('health-' + p.health).checked = true;
+    $('names').checked = p.names;
     $('as-player-row').hidden = s.role !== 'GM';
     $('as-player').checked = p.asPlayer;
     $('table').hidden = s.role !== 'GM';
@@ -336,6 +366,7 @@ if (mode === 'window') {
   $('bars').onchange = (ev) => post({ type: 'table', bars: ev.target.checked });
   $('on').onchange = (ev) => change({ on: ev.target.checked });
   for (const k of ['fill', 'bar']) $('health-' + k).onchange = () => change({ health: k });
+  $('names').onchange = (ev) => change({ names: ev.target.checked });
   $('as-player').onchange = (ev) => change({ asPlayer: ev.target.checked });
   for (const k of ['size', 'top']) $(k).oninput = (ev) => change({ [k]: Number(ev.target.value) });
 }

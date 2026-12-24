@@ -34,11 +34,11 @@
   /* ----- what each person set for their own screen ----- */
   const SIZE = { min: 40, max: 110, usual: 64 }, TOP = { min: 0, max: 400, usual: 0 }, OLD_TOP = 56, PREFS_V = 2;
   /** The settings, whatever was saved: { v, on, size (a portrait's width), top (from the top of the map), health ('fill': wounds rise over the
-   * portrait, 'bar': a bar along its foot), folded, asPlayer }.
+   * portrait, 'bar': a bar along its foot), names (one under every portrait, not only under the one whose turn it is), folded, asPlayer }.
    * The first version began 56 px down and saved that with any other setting, so there it counts as never set. */
   function prefsOf(raw) {
     const p = isObj(raw) ? raw : {}, top = p.v === undefined && p.top === OLD_TOP ? undefined : p.top;
-    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', folded: p.folded === true, asPlayer: p.asPlayer === true };
+    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', names: p.names !== false, folded: p.folded === true, asPlayer: p.asPlayer === true };
   }
   /** What the GM set for the whole table, from the room's metadata: { bars: players see how hurt a token is whose Hit Points
    * the GM hides, without the numbers }. */
@@ -164,6 +164,12 @@
     const label = isObj(item.text) && typeof item.text.plainText === 'string' ? item.text.plainText.trim() : '';
     return (label || String(item.name || '').trim() || 'Unnamed').slice(0, 60);
   }
+  /** The number or letter that tells a name from the others like it ("Goblin Warrior 2", "Guard B"), or ''. Under a small portrait
+   * the rest of a name may be cut short, this never. */
+  function tailOf(name) {
+    const m = /\s(#?\d{1,3}|[A-Z])$/.exec(name);
+    return m ? m[1] : '';
+  }
   /** A token's picture, if it is one a page may show: from a secure address, or in the item itself. */
   function pictureOf(item) {
     const url = isObj(item.image) ? item.image.url : null;
@@ -179,7 +185,7 @@
   }
   /**
    * What this person may see of the turn order. gm: whether they are a GM (anything else counts as a player). opts: { bars (as
-   * roomOf), who (as mayEdit; without it nothing may be changed) }. Returns { round (a number, or null when nothing says), tiles, defeated: [names] }. A tile: { id, name, url, init, side,
+   * roomOf), who (as mayEdit; without it nothing may be changed) }. Returns { round (a number, or null when nothing says), tiles, defeated: [names] }. A tile: { id, name, tail (tailOf), url, init, side,
    * active, acted (its turn has been this round), hidden (the players can't see the token), hp ({ now, max, temp }, or null: it
    * has none or the GM hides it), hurt (0 to 100, or null), down (at 0 HP), dead, edit (this person may change it) }.
    * Players get no hidden token at all, and of a token whose numbers are hidden only its name and turn: the panel is never
@@ -201,7 +207,7 @@
       const active = n === at;
       if (dead && !active) { defeated.push(nameOf(item)); return; }
       const count = parseFloat(e.count);
-      tiles.push({ id: e.id, name: nameOf(item), url: pictureOf(item), init: Number.isFinite(count) ? count : null, side, active, acted: at >= 0 && n < at,
+      tiles.push({ id: e.id, name: nameOf(item), tail: tailOf(nameOf(item)), url: pictureOf(item), init: Number.isFinite(count) ? count : null, side, active, acted: at >= 0 && n < at,
         hidden: item.visible === false, hp: told ? { now, max, temp: Math.max(0, num(b['temporary health']) || 0) } : null,
         hurt: bar ? hurtOf(now, max, !told) : null, down: bar && now <= 0, dead, edit: !!who && mayEdit(item, who) });
     });
@@ -217,7 +223,10 @@
 
   /* ----- how big the panel is -----
    * The panel takes the clicks meant for the map under it, so it is no bigger than what it shows. */
-  const GAP = 6, PAD = 8, ROUND = 52, FOLD = 32, NAME_H = 34, TALL = 1.56, WIDE = 1.2, LEAST = 34, SHARE = 0.8;
+  const GAP = 6, PAD = 8, ROUND = 52, FOLD = 32, NAME_H = 34, TALL = 1.56, LOW = 1.17, WIDE = 1.2, LEAST = 34, SHARE = 0.8;
+  // What two lines of a name need under a portrait, past the few pixels there are anyway above the name and Hit Points at the foot.
+  // The one whose turn it is stands lower than the others, so there is room beside it, but for small portraits.
+  const TWO_LINES = 20;
   const NAME_W = 200;                            // room for a name and what is typed, under a portrait or two
   const FOLDED = { width: 240, height: 32 };
   /** { tile (a portrait's width), width, height } for a view, on a map `across` pixels wide. Portraits shrink to fit before the
@@ -228,7 +237,8 @@
     const n = v.tiles.length + (v.defeated.length ? 1 : 0), slack = PAD * 2 + (v.round ? ROUND : 0) + FOLD + (n - 1) * GAP;
     const wide = v.tiles.some((t) => t.active) ? WIDE - 1 : 0;
     const tile = Math.max(LEAST, Math.min(prefs.size, Math.floor((room - slack) / (n + wide))));
-    return { tile, width: Math.min(room, Math.max(NAME_W, Math.ceil(tile * (n + wide) + slack))), height: Math.ceil(tile * TALL) + NAME_H + PAD };
+    const under = prefs.names ? Math.max(0, TWO_LINES - tile * (TALL - LOW)) : 0;
+    return { tile, width: Math.min(room, Math.max(NAME_W, Math.ceil(tile * (n + wide) + slack))), height: Math.ceil(tile * TALL + under) + NAME_H + PAD };
   }
 
   /** The panel of what players ask for: a row each, and past ASK_ROWS it scrolls. */
