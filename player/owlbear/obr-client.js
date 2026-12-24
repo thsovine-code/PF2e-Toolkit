@@ -83,7 +83,9 @@ export function createOwlbear(origins) {
       getRole: () => call('OBR_PLAYER_GET_ROLE', {}).then((r) => r.role),
       getName: () => call('OBR_PLAYER_GET_NAME', {}).then((r) => r.name),
       getId: () => call('OBR_PLAYER_GET_ID', {}).then((r) => r.id),
-      getConnectionId: () => call('OBR_PLAYER_GET_CONNECTION_ID', {}).then((r) => r.connectionId)
+      getConnectionId: () => call('OBR_PLAYER_GET_CONNECTION_ID', {}).then((r) => r.connectionId),
+      // This person themself, with { selection: [ids] | undefined }: what they have picked on the map.
+      onChange: (cb) => subscribe('OBR_PLAYER_SUBSCRIBE', 'OBR_PLAYER_EVENT_CHANGE', 'OBR_PLAYER_UNSUBSCRIBE', (d) => d.player || {}, cb)
     },
     // The others in the room: [{ id, connectionId, role, name, ... }]. Who sent a broadcast is told by its connectionId.
     party: {
@@ -135,7 +137,7 @@ export function createOwlbear(origins) {
       update: (updates) => (updates.length ? call('OBR_SCENE_ITEMS_UPDATE_ITEMS', { updates }) : Promise.resolve()),
       onChange: (cb) => subscribe('OBR_SCENE_ITEMS_SUBSCRIBE', 'OBR_SCENE_ITEMS_EVENT_CHANGE', 'OBR_SCENE_ITEMS_UNSUBSCRIBE', (d) => d.items || [], cb)
     },
-    // Items only this browser sees. Owlbear takes effects (shaders) here and nowhere else.
+    // Items only this browser sees (the turn pulse, the strip's names). Owlbear takes effects (shaders) here and nowhere else.
     local: {
       getAll: () => call('OBR_SCENE_LOCAL_GET_ALL_ITEMS', {}).then((r) => r.items || []),
       add: (items) => (items.length ? call('OBR_SCENE_LOCAL_ADD_ITEMS', { items }) : Promise.resolve()),

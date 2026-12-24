@@ -1099,6 +1099,10 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
 - **Everybody's name is under their portrait**, in two lines at most. One too long for that is cut short, but never the number
   at its end ("Goblin Warrior 2"). The whole name, with the Hit Points if you may see them, shows under the one whose turn it
   is, or the one you point at.
+- **The same names are under the tokens on the map**, gold for the one whose turn it is. Change a name on the strip and it changes
+  there too. They are on your own screen only, move with their tokens and let clicks through. A token with a label of its own in
+  Owlbear shows that instead, and one that isn't in the turn order has none. (Stat Bubbles can show names too: use one or the other.)
+- **Click a token on the map** and its portrait lights up, for as long as the token is picked. Only you see that.
 - Players don't get tokens they can't see, or the health of a token whose numbers the GM hides. The GM sees both, a hidden
   token with a dashed frame, and can look at it as the players do.
 - **Click a portrait** and the map moves to its token. **Right-click** it to set its initiative or take it out of the
@@ -1122,7 +1126,7 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
 - **Health without numbers** (the GM's setting, for the whole table): players see about how hurt a token is whose Hit
   Points the GM hides, never the numbers.
 - The extension's button turns it on and off and sets the portraits' size, how their health shows, whether every portrait has its
-  name and how far down the strip sits (the very top at first), for your own screen. The ▴ beside the last portrait folds it away to one line: the round, whose
+  name, whether the tokens on the map do, and how far down the strip sits (the very top at first), for your own screen. The ▴ beside the last portrait folds it away to one line: the round, whose
   turn it is and the GM Aid's symbol for their side (star for a hero, crossed swords for an enemy, shield for an ally). The strip
   has no background but behind the round, and still covers the map between its portraits: clicks there go to the strip.
 

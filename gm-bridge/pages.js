@@ -1,7 +1,7 @@
 /* The two pages of the GM Aid's hosted extension (door.js has the rules). background.html runs while the room is open and
  * opens the app's own page for a GM. window.html is the extension's button in Owlbear: it shows what the app sends, and
  * changes nothing. How it is drawn follows the window the app itself serves (the GM Aid's obr-bridge/popover.js). */
-import { createOwlbear } from '../player/owlbear/obr-client.js?v=c98f8265';
+import { createOwlbear } from '../player/owlbear/obr-client.js?v=1a0e5811';
 
 const DOOR = window.GMAidDoor;
 const obr = createOwlbear();

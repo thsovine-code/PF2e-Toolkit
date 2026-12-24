@@ -2,7 +2,7 @@
  * strip.html is the strip it opens over the map, asks.html what players ask the GM for; window.html (the extension's button) has
  * the settings. The others only show what the background page tells them and ask it for changes, over a BroadcastChannel: they
  * share an origin inside the Owlbear tab. */
-import { createOwlbear } from '../player/owlbear/obr-client.js?v=c98f8265';
+import { createOwlbear } from '../player/owlbear/obr-client.js?v=1a0e5811';
 
 // On this computer the stand-in room (dev-room.html, same origin) may play Owlbear too.
 const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
@@ -99,7 +99,8 @@ if (mode === 'panel') {
     }
     const asked = shown.waiting[t.id];
     const barred = shown.prefs.health === 'bar' && t.hurt !== null;       // else its wounds rise over the portrait: one or the other
-    li.className = ['tile', 's-' + t.side, asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', barred && 'has-bar', t.edit && 'may-edit'].filter(Boolean).join(' ');
+    const picked = shown.picked.includes(t.id);
+    li.className = ['tile', 's-' + t.side, picked && 'picked', asked && 'asked', t.active && 'active', t.acted && 'acted', t.hidden && 'hidden-one', (t.down || t.dead) && 'down', barred && 'has-bar', t.edit && 'may-edit'].filter(Boolean).join(' ');
     li.querySelector('.letter').textContent = t.name.slice(0, 1).toUpperCase();
     li.querySelector('.cap').hidden = !shown.prefs.names;
     li.querySelector('.hurt').style.height = (barred ? 0 : t.hurt || 0) + '%';
@@ -110,7 +111,7 @@ if (mode === 'panel') {
     li.querySelector('.init').textContent = t.init === null ? '' : t.init;
     li.querySelector('.init').hidden = t.init === null;
     li.querySelector('.skull').hidden = !t.dead;
-    li.querySelector('.hit').setAttribute('aria-label', [t.name, t.init !== null && 'initiative ' + t.init, t.hp ? t.hp.now + ' of ' + t.hp.max + ' hit points' : t.hurt !== null && 'about ' + (100 - t.hurt) + '% health', t.dead ? 'dead' : t.down && 'down', t.hidden && 'hidden from players', t.acted && 'has acted', asked && 'asked the GM: ' + asked].filter(Boolean).join(', '));
+    li.querySelector('.hit').setAttribute('aria-label', [t.name, t.init !== null && 'initiative ' + t.init, t.hp ? t.hp.now + ' of ' + t.hp.max + ' hit points' : t.hurt !== null && 'about ' + (100 - t.hurt) + '% health', t.dead ? 'dead' : t.down && 'down', t.hidden && 'hidden from players', picked && 'picked on the map', t.acted && 'has acted', asked && 'asked the GM: ' + asked].filter(Boolean).join(', '));
     if (t.active) li.setAttribute('aria-current', 'true'); else li.removeAttribute('aria-current');
     return li;
   }
@@ -257,12 +258,16 @@ if (mode === 'panel') {
   $('said').hidden = true;
   $('open').addEventListener('mouseleave', () => { if (menuFor === null) point(null); });
 
-  /* The turn stays in sight in a row too long for the panel. */
-  let turnWas = null;
+  /* The turn stays in sight in a row too long for the panel, and so does the one just picked on the map. */
+  let turnWas = null, pickedWas = null;
   function toTurn() {
-    const t = shown.view.tiles.find((x) => x.active), id = t ? t.id : null;
+    const t = shown.view.tiles.find((x) => x.active), id = t ? t.id : null, picked = shown.picked[0] || null;
+    if (picked !== pickedWas) { pickedWas = picked; if (picked) bring(picked); }
     if (id === turnWas) return;
     turnWas = id;
+    bring(id);
+  }
+  function bring(id) {
     const li = tiles.get(id);
     if (li && row.scrollWidth > row.clientWidth) row.scrollLeft = li.offsetLeft - row.offsetLeft - (row.clientWidth - li.offsetWidth) / 2;
   }
@@ -352,6 +357,7 @@ if (mode === 'window') {
     for (const k of ['size', 'top']) { if (document.activeElement !== $(k)) $(k).value = p[k]; $(k + '-says').textContent = p[k] + ' px'; }
     $('health-' + p.health).checked = true;
     $('names').checked = p.names;
+    $('map-names').checked = p.mapNames;
     $('as-player-row').hidden = s.role !== 'GM';
     $('as-player').checked = p.asPlayer;
     $('table').hidden = s.role !== 'GM';
@@ -361,12 +367,13 @@ if (mode === 'window') {
     fit();
     $('says').textContent = !n ? 'Nobody is in the turn order. The strip comes up once somebody is in Owlbear\'s Initiative Tracker.'
       : !p.on ? 'Off. There are ' + n + ' in the turn order.' : n + ' in the turn order' + (p.folded ? ', folded away.' : '.');
-    $('error').textContent = s.error ? 'Owlbear didn\'t take that (' + s.error + ').' : '';
+    $('error').textContent = s.error ? 'Owlbear didn\'t take that (' + s.error + ').' : s.unnamed && p.mapNames ? 'Owlbear didn\'t take the names on the map (' + s.unnamed + ').' : '';
   });
   $('bars').onchange = (ev) => post({ type: 'table', bars: ev.target.checked });
   $('on').onchange = (ev) => change({ on: ev.target.checked });
   for (const k of ['fill', 'bar']) $('health-' + k).onchange = () => change({ health: k });
   $('names').onchange = (ev) => change({ names: ev.target.checked });
+  $('map-names').onchange = (ev) => change({ mapNames: ev.target.checked });
   $('as-player').onchange = (ev) => change({ asPlayer: ev.target.checked });
   for (const k of ['size', 'top']) $(k).oninput = (ev) => change({ [k]: Number(ev.target.value) });
 }

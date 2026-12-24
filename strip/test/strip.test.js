@@ -61,10 +61,10 @@ test('strip: with no GM Aid it still has the order; before the first turn nobody
 });
 
 test('strip: settings are put right, whatever was saved', () => {
-  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', names: true, folded: false, asPlayer: false });
-  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', names: true, folded: false, asPlayer: true });
+  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', names: true, mapNames: true, folded: false, asPlayer: false });
+  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', names: true, mapNames: true, folded: false, asPlayer: true });
   assert.strictEqual(ST.prefsOf({ health: 'bar' }).health, 'bar');
-  assert.strictEqual(ST.prefsOf({ names: false }).names, false);
+  assert.deepStrictEqual([ST.prefsOf({ names: false }).names, ST.prefsOf({ mapNames: false }).mapNames], [false, false]);
   // The first version saved where it began (56) along with anything else that was set: that is no choice.
   assert.deepStrictEqual([ST.prefsOf({ size: 80, top: 56 }).top, ST.prefsOf({ top: 100 }).top, ST.prefsOf({ v: 2, top: 56 }).top], [0, 100, 56]);
 });
@@ -115,10 +115,11 @@ test('strip: names under the portraits have room for two lines, and the number a
  * and hear each other's broadcasts, with the sender's connection as Owlbear gives it. */
 function fakeRoom(items, role, who) {
   const calls = [];
-  const r = { calls, who: Object.assign({ id: 'me', connectionId: 'c-me', role, name: 'Alex' }, who), heard: {}, out: [], items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null };
+  const r = { calls, who: Object.assign({ id: 'me', connectionId: 'c-me', role, name: 'Alex' }, who), heard: {}, out: [], items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null, local: [] };
   const note = (what) => async (...a) => { if (r.refuse) throw new Error(r.refuse); calls.push([what, ...a]); };
   r.obr = {
-    player: { getRole: async () => { if (!role) throw new Error('late'); return role; }, getId: async () => r.who.id },
+    player: { getRole: async () => { if (!role) throw new Error('late'); return role; }, getId: async () => r.who.id, onChange: (fn) => { r.picks = (selection) => fn(Object.assign({ selection }, r.who)); } },
+    local: { getAll: async () => r.local, add: async (list) => { r.local = r.local.concat(list); }, remove: async (ids) => { r.local = r.local.filter((i) => !ids.includes(i.id)); } },
     broadcast: { on: (channel, fn) => { r.heard[channel] = fn; }, send: async (channel, data, to) => { if (r.refuse) throw new Error(r.refuse); r.out.push([channel, data, to]); for (const o of r.people) if (o !== r && o.heard[channel]) o.heard[channel]({ data: JSON.parse(JSON.stringify(data)), connectionId: r.who.connectionId }); } },
     party: { getPlayers: async () => r.people.filter((o) => o !== r).map((o) => o.who) },
     room: { getMetadata: async () => r.room, setMetadata: async (u) => { if (r.refuse) throw new Error(r.refuse); r.room = Object.assign({}, r.room, u); r.roomed(r.room); }, onMetadataChange: (fn) => { r.roomed = fn; },
@@ -203,6 +204,41 @@ test('strip: settings, a resized window, and a map closed and opened', async (t)
   r.readied(true); await wait();
   assert.deepStrictEqual(r.take(), ['open']);
   await s.stop();
+});
+
+test('strip: a token picked on the map lights up its portrait, if it has one', async (t) => {
+  const r = fakeRoom(room(), 'PLAYER'), { s, sent, last } = run(t, r);
+  await s.started;
+  assert.deepStrictEqual(last().picked, []);
+  r.take();
+  r.picks(['wolf']);
+  assert.deepStrictEqual(last().picked, ['wolf']);
+  const n = sent.length;
+  r.picks(['wolf']);
+  assert.strictEqual(sent.length, n, 'said once');
+  r.picks(['spy', 'nobody', 'ogre']);
+  assert.deepStrictEqual(last().picked, ['ogre'], 'a player isn\'t told of a hidden one');
+  r.picks(undefined);
+  assert.deepStrictEqual(last().picked, []);
+  await wait();
+  assert.deepStrictEqual(r.take(), [], 'the panel stays as it is');
+});
+
+test('strip: the portraits\' names are under their tokens on this screen, never one a player can\'t see', async (t) => {
+  const words = (r) => r.local.filter((i) => i.type === 'TEXT').map((i) => i.text.plainText).sort(), all = (r) => JSON.stringify(r.local);
+  const gm = fakeRoom(room(), 'GM'), g = run(t, gm), alex = fakeRoom(room(), 'PLAYER'), a = run(t, alex);
+  await g.s.started; await a.s.started; await wait();
+  assert.deepStrictEqual([words(gm), words(alex)], [['Kim', 'Ogre', 'Spy', 'Wolf'], ['Kim', 'Ogre', 'Wolf']], 'the bandit has a label of its own');
+  assert.ok(!all(alex).includes('Spy') && !all(alex).includes('spy'));
+  assert.deepStrictEqual([gm.writes, alex.writes], [[], []], 'nothing on the shared map');
+  g.p.asPlayer = true; await g.s.settings(); await wait();
+  assert.ok(!all(gm).includes('Spy'));
+  g.p.folded = true; await g.s.settings(); await wait();
+  assert.strictEqual(words(gm).length, 3, 'folded away, the map keeps them');
+  for (const off of [{ mapNames: false }, { mapNames: true, on: false }]) { Object.assign(g.p, off); await g.s.settings(); await wait(); assert.deepStrictEqual(words(gm), []); g.p.on = true; g.p.mapNames = true; await g.s.settings(); await wait(); }
+  assert.strictEqual(words(gm).length, 3);
+  await g.s.stop();
+  assert.deepStrictEqual(gm.local, []);
 });
 
 test('strip: Owlbear refusing is said, and tried again; not knowing the role shows a player\'s view', async (t) => {

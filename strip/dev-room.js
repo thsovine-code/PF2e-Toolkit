@@ -1,6 +1,7 @@
 /* The stand-in Owlbear room (dev-room.html): answers the strip's Owlbear messages the way Owlbear's SDK protocol does (see
  * player/owlbear/obr-client.js). ?role=GM or PLAYER. A panel is put where it is asked for when it is opened, and only then.
  * Tabs of it in one browser are one room: the tokens, the room's settings and broadcasts go from one to the others.
+ * Local items are this tab's own: they go along with the token they are attached to, as Owlbear has it. Click a token to pick it.
  * Everyone in it is made up. */
 (function () {
   const B = 'com.owlbear-rodeo-bubbles-extension/metadata', L = 'com.pf2e-gm-aid/link', T = 'com.pf2e-gm-aid/target', TURN = 'com.pf2e-gm-aid/turn';
@@ -49,7 +50,8 @@
   };
   window.addEventListener('pagehide', () => wire.postMessage({ type: 'gone', id: self.connectionId }));
 
-  const subs = new Set(), rooms = new Set(), panels = new Map(), seen = {};
+  let locals = [], stood = new Map(), selection = [];
+  const subs = new Set(), rooms = new Set(), players = new Set(), panels = new Map(), seen = {};
   const log = (what) => { seen[what] = (seen[what] || 0) + 1; document.getElementById('log').textContent = 'You are ' + (role === 'GM' ? 'the GM' : 'a player') + '. Asked of Owlbear: ' + Object.entries(seen).map(([k, n]) => k + ' ' + n).join(', '); };
   function openPanel(p) {
     let f = panels.get(p.id);
@@ -95,25 +97,59 @@
         if (runs) setTimeout(() => { items = items.map((i) => { const was = before.find((b) => b.id === i.id); return i.metadata[L] && was ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: was.metadata[I] }) }) : i; }); changed(); }, 700);
         return;
       }
+      case 'OBR_PLAYER_SUBSCRIBE': players.add(win); return;
+      case 'OBR_SCENE_LOCAL_GET_ALL_ITEMS': return answer({ items: locals });
+      case 'OBR_SCENE_LOCAL_ADD_ITEMS': locals = locals.concat(m.data.items); draw(); return answer({});
+      case 'OBR_SCENE_LOCAL_DELETE_ITEMS': locals = locals.filter((i) => !m.data.ids.includes(i.id)); draw(); return answer({});
       case 'OBR_POPOVER_OPEN': openPanel(m.data); return answer({});
       case 'OBR_POPOVER_CLOSE': { const f = panels.get(m.data.id); if (f) { f.remove(); panels.delete(m.data.id); } return answer({}); }
       default: return;
     }
   });
 
+  /* What Owlbear does with items attached to a token that moved, was hidden or has gone. */
+  function attach() {
+    const now = new Map(items.map((i) => [i.id, i]));
+    locals = locals.filter((l) => now.has(l.attachedTo)).map((l) => {
+      const i = now.get(l.attachedTo), was = stood.get(i.id) || i.position, dx = i.position.x - was.x, dy = i.position.y - was.y;
+      const visible = (l.disableAttachmentBehavior || []).includes('VISIBLE') ? l.visible : i.visible !== false;
+      return dx || dy || visible !== l.visible ? Object.assign({}, l, { visible, position: { x: l.position.x + dx, y: l.position.y + dy } }) : l;
+    });
+    stood = new Map(items.map((i) => [i.id, i.position]));
+  }
+  /* A pill or a line of text (strip/map-names.js), at its place on the map. */
+  function drawLocal(map, l) {
+    if (l.visible === false) return;
+    const e = document.createElement('span'), s = l.type === 'TEXT' ? l.text.style : l.style;
+    e.className = 'local';
+    e.style.left = l.position.x + camera.x + 'px'; e.style.top = l.position.y + camera.y + 'px';
+    if (l.type === 'TEXT') {
+      e.textContent = l.text.plainText;
+      e.style.width = l.text.width + 'px'; e.style.font = s.fontWeight + ' ' + s.fontSize + 'px/' + l.text.height + 'px Roboto, Arial, sans-serif'; e.style.color = s.fillColor; e.style.opacity = s.fillOpacity;
+    } else {
+      const at = l.commands.flatMap((c) => (c.length > 2 ? [c.slice(-2)] : []));
+      e.style.width = Math.max(...at.map((p) => p[0])) + 'px'; e.style.height = Math.max(...at.map((p) => p[1])) + 'px'; e.style.borderRadius = '8px'; e.style.background = s.fillColor; e.style.opacity = s.fillOpacity;
+    }
+    map.appendChild(e);
+  }
+  function pick(ids) { selection = ids; for (const w of players) w.postMessage({ id: 'OBR_PLAYER_EVENT_CHANGE', data: { player: Object.assign({}, self, { selection: ids.length ? ids : undefined }) } }, location.origin); draw(); }
   function draw() {
     const map = document.getElementById('map');
     map.style.backgroundPosition = camera.x + 'px ' + camera.y + 'px';
-    for (const e of [...map.querySelectorAll('.token')]) e.remove();
+    for (const e of [...map.querySelectorAll('.token, .local')]) e.remove();
     for (const i of items) {
       if (i.visible === false && role !== 'GM') continue;
       const e = document.createElement('span');
-      e.className = 'token'; e.textContent = (i.text && i.text.plainText) || i.name;
+      // (The letters are the token's picture. A label of its own stands under it, as in Owlbear.)
+      e.className = 'token' + (selection.includes(i.id) ? ' picked' : '') + (i.visible === false ? ' unseen' : ''); e.textContent = i.name.slice(0, 2);
+      e.onclick = (ev) => { ev.stopPropagation(); pick([i.id]); };
+      if (i.text && i.text.plainText) { const own = document.createElement('i'); own.textContent = i.text.plainText; e.appendChild(own); }
       e.style.left = i.position.x + camera.x + 'px'; e.style.top = i.position.y + camera.y + 'px';
       map.appendChild(e);
     }
+    for (const l of locals) drawLocal(map, l);
   }
-  const changed = (told) => { draw(); if (!told) share(); for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin); };
+  const changed = (told) => { attach(); draw(); if (!told) share(); for (const w of subs) w.postMessage({ id: 'OBR_SCENE_ITEMS_EVENT_CHANGE', data: { items } }, location.origin); };
   const edit = (id, fn) => { items = items.map((i) => (i.id === id ? fn(JSON.parse(JSON.stringify(i))) : i)); changed(); };
   const active = () => items.find((i) => i.metadata[I] && i.metadata[I].active);
   const isDead = (i) => ((i.metadata[T] || {}).conditions || []).some((c) => c.key === 'dead');
@@ -140,8 +176,9 @@
   button('plain', () => swap([L, T, TURN]));
   button('role', () => { location.search = '?role=' + (role === 'GM' ? 'PLAYER' : 'GM'); });
   button('runs', () => { runs = !runs; document.getElementById('runs').textContent = 'GM Aid runs the turns: ' + (runs ? 'yes' : 'no'); });
+  attach();
   draw();
   wire.postMessage({ type: 'here', who: self, ask: true });
   let clicks = 0;
-  document.getElementById('map').onclick = () => { document.getElementById('clicks').textContent = 'Click the map: ' + (++clicks); };
+  document.getElementById('map').onclick = () => { pick([]); document.getElementById('clicks').textContent = 'Click the map: ' + (++clicks); };
 })();

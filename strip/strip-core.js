@@ -1,11 +1,12 @@
 /* The overhead strip: an Owlbear Rodeo extension that shows the turn order across the top of the map as portraits, with
  * how hurt each one is, and changes a token's Hit Points, name and initiative from there. A test version. It keeps nothing of
- * its own on the tokens: it reads and writes what is there already, so it works with the PF2e GM Aid and the Bone Ledger as
+ * its own on the shared map: it reads and writes what is on the tokens already, so it works with the PF2e GM Aid and the Bone Ledger as
  * they are, and with neither:
  *   - Owlbear's Initiative Tracker's { count, active }: who is in the order and whose turn it is;
  *   - Stat Bubbles for D&D's { health, 'max health', 'temporary health', hide };
  *   - the GM Aid's link, target and turn data, when there: whose side a token is on, who is dead, and the round.
- * (player/src/owlbear.js reads all of these.) Everyone runs their own copy. What a GM sets for the whole table is in the
+ * (player/src/owlbear.js reads all of these.) The names it puts under the tokens are on one's own screen only (map-names.js), and a
+ * token picked on the map has its portrait lit up. Everyone runs their own copy. What a GM sets for the whole table is in the
  * room's metadata (ROOM).
  *
  * The background page (start) is the only one that listens to Owlbear, which sends every item on the map with each change.
@@ -15,9 +16,9 @@
  * under the strip, and the GM applies it or says no (ANSWER).
  * No Owlbear calls here (given as obr), so it can be tested in Node; strip.js wires it up. */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('../player/src/owlbear'));
-  else root.OverheadStrip = factory(root.BLOwlbear);
-})(typeof self !== 'undefined' ? self : this, function (OB) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../player/src/owlbear'), require('./map-names'));
+  else root.OverheadStrip = factory(root.BLOwlbear, root.OverheadNames);
+})(typeof self !== 'undefined' ? self : this, function (OB, MN) {
   const MARK = 'com.pf2e-gm-aid/mark';           // the GM Aid's grey cover on the dead: { token, kind: 'dead' }
   const POPOVER = 'com.pf2e-toolkit.strip/strip';
   const ROOM = 'com.pf2e-toolkit.strip/room';     // ours, on the room: { v, bars }, what the GM set for everybody (roomOf)
@@ -34,11 +35,12 @@
   /* ----- what each person set for their own screen ----- */
   const SIZE = { min: 40, max: 110, usual: 64 }, TOP = { min: 0, max: 400, usual: 0 }, OLD_TOP = 56, PREFS_V = 2;
   /** The settings, whatever was saved: { v, on, size (a portrait's width), top (from the top of the map), health ('fill': wounds rise over the
-   * portrait, 'bar': a bar along its foot), names (one under every portrait, not only under the one whose turn it is), folded, asPlayer }.
+   * portrait, 'bar': a bar along its foot), names (one under every portrait, not only under the one whose turn it is),
+   * mapNames (and under their tokens on the map), folded, asPlayer }.
    * The first version began 56 px down and saved that with any other setting, so there it counts as never set. */
   function prefsOf(raw) {
     const p = isObj(raw) ? raw : {}, top = p.v === undefined && p.top === OLD_TOP ? undefined : p.top;
-    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', names: p.names !== false, folded: p.folded === true, asPlayer: p.asPlayer === true };
+    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', names: p.names !== false, mapNames: p.mapNames !== false, folded: p.folded === true, asPlayer: p.asPlayer === true };
   }
   /** What the GM set for the whole table, from the room's metadata: { bars: players see how hurt a token is whose Hit Points
    * the GM hides, without the numbers }. */
@@ -249,12 +251,13 @@
   const RESIZE_MS = 2000, RETRY_MS = 3000, WATCH_MS = 8000, ASK_MS = 5000;
   /**
    * Keeps the strip over the map while there is a turn order. opts:
-   *   obr: { player: { getRole, getId }, room: { getMetadata, setMetadata, onMetadataChange, getPermissions, onPermissionsChange },
+   *   obr: { player: { getRole, getId, onChange }, local: { getAll, add, remove }, room: { getMetadata, setMetadata, onMetadataChange, getPermissions, onPermissionsChange },
    *        items: { getAll, get, update, getBounds, onChange }, scene: { isReady, onReadyChange }, popover: { open, close },
    *        broadcast: { send, on }, party: { getPlayers },
    *        viewport: { getWidth, getHeight, getScale, animateTo } } (promises, as the Owlbear client gives them);
    *   url: the panel's page;  asksUrl: the page of what players ask for;  readPrefs(): the saved settings;
    *   send(state): to the panels and the extension's window: { view, look (layout), prefs, gm (what the view is for), role, room (roomOf), error,
+   *     unnamed: why Owlbear wouldn't have the names on the map, or '', picked: [the ids of tiles whose token this person has picked on the map],
    *     asks: [{ id, by (the player's name), name (the token's), text (wouldDo), error }] (a GM's), waiting: { token id: what this player asked for } };
    *   say({ id, ok, text }): how a change to a token went, for the panel: when it didn't go, was put back, or was asked for;
    *   resizeMs: how often to look whether the browser window changed size (Owlbear doesn't say);
@@ -266,8 +269,9 @@
   function start(opts) {
     const obr = opts.obr;
     let items = [], role = null, ready = false, across = 0, shown = '', error = '', stopped = false;
-    let busy = null, again = false, retry = null, me = '', can = [], room = roomOf(null), watched = null, asks = [];
+    let busy = null, again = false, retry = null, me = '', can = [], room = roomOf(null), watched = null, asks = [], selection = [], unnamed = '';
     const open = {};                             // the panels that are open, by id: as they were asked for
+    const names = MN.createNames({ obr, playerId: () => me, uuid: opts.uuid, failed: (why) => { if (unnamed !== why) { unnamed = why; tell(false); } } });
     const waiting = new Map();                   // what this player asked for and hasn't been answered, by the request's id
     const seesAll = (prefs) => role === 'GM' && !prefs.asPlayer;
     /* A GM looking at it as the players do may do what a player with no token of their own may. */
@@ -276,7 +280,7 @@
       const prefs = prefsOf(opts.readPrefs()), gm = seesAll(prefs), v = view(ready ? items : [], gm, { bars: room.bars, who: whoIs(prefs) });
       const mine = {};
       for (const a of waiting.values()) mine[a.token] = (mine[a.token] ? mine[a.token] + ', ' : '') + brief(a);
-      return { view: v, look: layout(v, prefs, across), prefs, gm, role, room, error, asks: asks.map(asking).filter(Boolean), waiting: mine };
+      return { view: v, look: layout(v, prefs, across), prefs, gm, role, room, error, unnamed, picked: v.tiles.filter((t) => selection.includes(t.id)).map((t) => t.id), asks: asks.map(asking).filter(Boolean), waiting: mine };
     }
     const itemOf = (id) => (ready ? items.find((i) => i.id === id) : null);
     const asking = (a) => { const item = itemOf(a.token); return item ? { id: a.id, by: a.by, name: nameOf(item), text: wouldDo(item, a, items), error: a.error || '' } : null; };
@@ -306,6 +310,7 @@
         do {
           again = false;
           const s = tell(false), left = Math.round((across || 1280) / 2), top = s.prefs.top;
+          if (ready && !stopped) names.see(s.prefs.on && s.prefs.mapNames ? s.view.tiles : [], items, s.gm);
           const strip = !stopped && s.prefs.on && shows(s.view) ? { width: s.look.width, height: s.look.height, top, left } : null;
           const box = !stopped && s.asks.length ? Object.assign(asksLayout(s.asks.length, across), { top: top + (strip ? strip.height + GAP : 0), left }) : null;
           try {
@@ -476,7 +481,8 @@
     obr.broadcast.on(ANSWER, heardAnswer);
     obr.room.onMetadataChange((m) => { room = roomOf(m); place(); });
     obr.room.onPermissionsChange((p) => { can = p || []; place(); });
-    obr.scene.onReadyChange((r) => { if (r) load(); else { closed(); place(); } });
+    obr.scene.onReadyChange((r) => { names.newScene(); selection = []; if (r) load(); else { closed(); place(); } });
+    obr.player.onChange((p) => { selection = Array.isArray(p.selection) ? p.selection : []; tell(false); });
     const watch = setInterval(async () => { if (Object.keys(open).length && await measure()) place(); }, opts.resizeMs || RESIZE_MS);
     // A GM who reloaded has lost what was asked: the players' strips ask again.
     const started = load().then(() => { if (role === 'GM' && !stopped) sendOut(ANSWER, { v: 1, hello: true }).catch(() => { /* nobody to tell */ }); });
@@ -485,7 +491,7 @@
       settings: () => place(),
       again: () => { tell(true); },
       act, table, decide,
-      stop() { stopped = true; clearInterval(watch); clearTimeout(retry); for (const w of Array.from(waiting.values())) forget(w); return place(); }
+      stop() { stopped = true; clearInterval(watch); clearTimeout(retry); for (const w of Array.from(waiting.values())) forget(w); return Promise.all([place(), names.stop()]); }
     };
   }
 
