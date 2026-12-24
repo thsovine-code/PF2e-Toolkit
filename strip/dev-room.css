@@ -12,3 +12,6 @@ button { padding: 4px 8px; border: 1px solid #3a3644; border-radius: 5px; backgr
 #window { width: 320px; height: 330px; border: 0; }
 #log { margin: 6px 0 0; color: #9c96a8; font-size: 12px; }
 .popover { position: fixed; border: 0; background: transparent; }
+#tools { position: fixed; left: 12px; bottom: 50px; display: flex; gap: 5px; }
+#tools img { width: 16px; height: 16px; margin-right: 5px; vertical-align: -3px; }
+#notice { position: fixed; left: 12px; bottom: 82px; margin: 0; color: #e0913a; }

@@ -14,6 +14,9 @@
  *
  * Only a GM's strip changes tokens. A player's asks for the change (ASK, a broadcast in the room), the GM's shows it in a panel
  * under the strip, and the GM applies it or says no (ANSWER).
+ *
+ * A GM has the keys ] and [ for the next turn and the one before (KEYS). While the GM Aid runs the fight it is asked to pass the
+ * turn (STEP), since it counts the rounds and puts back a turn changed on the map; else the strip does.
  * No Owlbear calls here (given as obr), so it can be tested in Node; strip.js wires it up. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('../player/src/owlbear'), require('./map-names'));
@@ -25,7 +28,15 @@
   const ASK = 'com.pf2e-toolkit.strip/ask';       // a player's strip to the GMs': { v, id, act, token, value } (askOf)
   const ANSWER = 'com.pf2e-toolkit.strip/answer'; // a GM's back: { v, id, got } (the GM has it), { v, id, ok, text }, or { v, hello } (a GM's strip has just started)
   const ASKS = 'com.pf2e-toolkit.strip/asks';     // the panel of what players ask for, on a GM's screen
+  const STEP = 'com.pf2e-gm-aid/turn-step';       // to the GM Aid's bridge in this same tab: { v, id, dir }, and back: { v, id, status, message } (its sync.js stepRequest)
   const MAX_TILES = 60, MAX_ASKS = 20;
+  /* The turn keys, as Owlbear has them: each belongs to a button beside a tool, and works while that tool is the one in hand and
+   * the map has the keyboard. The strip's own pages listen for the same keys (strip.js). They are the GM Aid's own. */
+  const TOOLS = ['rodeo.owlbear.tool/move', 'rodeo.owlbear.tool/select'];
+  const KEYS = [
+    { id: 'com.pf2e-toolkit.strip/turn-before', dir: -1, shortcut: 'BracketLeft', label: 'Turn before', icon: 'turn-before.svg' },
+    { id: 'com.pf2e-toolkit.strip/next-turn', dir: 1, shortcut: 'BracketRight', label: 'Next turn', icon: 'next-turn.svg' }
+  ];
 
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
   const metaOf = (item) => (isObj(item && item.metadata) ? item.metadata : {});
@@ -36,11 +47,11 @@
   const SIZE = { min: 40, max: 110, usual: 64 }, TOP = { min: 0, max: 400, usual: 0 }, OLD_TOP = 56, PREFS_V = 2;
   /** The settings, whatever was saved: { v, on, size (a portrait's width), top (from the top of the map), health ('fill': wounds rise over the
    * portrait, 'bar': a bar along its foot), names (one under every portrait, not only under the one whose turn it is),
-   * mapNames (and under their tokens on the map), folded, asPlayer }.
+   * mapNames (and under their tokens on the map), keys (a GM's turn keys), folded, asPlayer }.
    * The first version began 56 px down and saved that with any other setting, so there it counts as never set. */
   function prefsOf(raw) {
     const p = isObj(raw) ? raw : {}, top = p.v === undefined && p.top === OLD_TOP ? undefined : p.top;
-    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', names: p.names !== false, mapNames: p.mapNames !== false, folded: p.folded === true, asPlayer: p.asPlayer === true };
+    return { v: PREFS_V, on: p.on !== false, size: within(p.size, SIZE.min, SIZE.max, SIZE.usual), top: within(top, TOP.min, TOP.max, TOP.usual), health: p.health === 'bar' ? 'bar' : 'fill', names: p.names !== false, mapNames: p.mapNames !== false, keys: p.keys !== false, folded: p.folded === true, asPlayer: p.asPlayer === true };
   }
   /** What the GM set for the whole table, from the room's metadata: { bars: players see how hurt a token is whose Hit Points
    * the GM hides, without the numbers }. */
@@ -125,6 +136,16 @@
     return { updates };
   }
 
+  /** The turn one on (dir 1) or one back (-1), for a GM: hidden tokens have theirs, the dead are passed over. With nobody's turn yet
+   * it begins at the top, or going back at the bottom. items: the whole map. { updates: [...], to: the token's id }, or { error }. */
+  function stepTurn(items, dir) {
+    const covered = coveredIn(items), byId = new Map((items || []).filter(OB.isToken).map((i) => [i.id, i])), all = orderFor(Array.from(byId.values()), true);
+    const order = all.filter((e) => e.active || !isDead(byId.get(e.id), covered)), at = order.findIndex((e) => e.active);
+    if (!order.length) return { error: 'Nobody in the turn order can take a turn.' };
+    const to = order[at < 0 ? (dir > 0 ? 0 : order.length - 1) : (at + dir + order.length) % order.length].id;
+    return { to, updates: all.filter((e) => e.active !== (e.id === to)).map((e) => write(byId.get(e.id), OB.INIT, Object.assign({}, metaOf(byId.get(e.id))[OB.INIT], { active: e.id === to })).update) };
+  }
+
   /* The GM Aid keeps its own tokens as it has them: one from before its bridge 29 (or with its setting off) puts an initiative changed here back a moment
    * later. What a token holds of what can be changed, to notice that and say so rather than let the change just vanish. */
   const KEPT = { hp: 'Hit Points', max: 'maximum Hit Points', temp: 'temporary Hit Points', init: 'initiative' };
@@ -185,6 +206,18 @@
     if (!key.startsWith('c:') || !isObj(t) || t.off === true || t.hidden === true) return 'other';
     return ['enemy', 'ally', 'neutral'].includes(t.stance) ? t.stance : 'enemy';
   }
+  /* The dead: the GM Aid says so of a creature, and covers a dead PC's token. */
+  function coveredIn(items) {
+    const covered = new Set();
+    for (const i of items || []) { const m = metaOf(i)[MARK]; if (isObj(m) && m.kind === 'dead' && typeof m.token === 'string') covered.add(m.token); }
+    return covered;
+  }
+  function isDead(item, covered) {
+    const t = metaOf(item)[OB.TARGET];
+    return covered.has(item.id) || (isObj(t) && Array.isArray(t.conditions) && t.conditions.some((c) => c && c.key === 'dead'));
+  }
+  /* The order is the Bone Ledger's (the GM Aid's for ties). It leaves out what players can't see, which a GM should have. */
+  const orderFor = (tokens, gm) => OB.turnOrder(gm ? tokens.map((i) => (i.visible === false ? Object.assign({}, i, { visible: true }) : i)) : tokens);
   /**
    * What this person may see of the turn order. gm: whether they are a GM (anything else counts as a player). opts: { bars (as
    * roomOf), who (as mayEdit; without it nothing may be changed) }. Returns { round (a number, or null when nothing says), tiles, defeated: [names] }. A tile: { id, name, tail (tailOf), url, init, side,
@@ -197,16 +230,12 @@
   function view(items, gm, opts) {
     const bars = !!(opts && opts.bars), who = opts && opts.who;
     const list = (items || []).filter((i) => OB.isToken(i) && (gm || i.visible !== false)), byId = new Map(list.map((i) => [i.id, i]));
-    const covered = new Set();
-    for (const i of items || []) { const m = metaOf(i)[MARK]; if (isObj(m) && m.kind === 'dead' && typeof m.token === 'string') covered.add(m.token); }
-    // The order is the Bone Ledger's (the GM Aid's for ties). It leaves out what players can't see, which a GM should have.
-    const order = OB.turnOrder(gm ? list.map((i) => (i.visible === false ? Object.assign({}, i, { visible: true }) : i)) : list);
+    const covered = coveredIn(items), order = orderFor(list, gm);
     const at = order.findIndex((e) => e.active), tiles = [], defeated = [];
     order.forEach((e, n) => {
-      const item = byId.get(e.id), b = OB.bubblesOf(item), side = sideOf(item), t = metaOf(item)[OB.TARGET];
+      const item = byId.get(e.id), b = OB.bubblesOf(item), side = sideOf(item);
       const max = num(b['max health']), now = num(b.health), has = max !== null && max > 0 && now !== null, told = has && (gm || b.hide !== true), bar = told || (has && bars);
-      const dead = covered.has(e.id) || (isObj(t) && Array.isArray(t.conditions) && t.conditions.some((c) => c && c.key === 'dead'));
-      const active = n === at;
+      const dead = isDead(item, covered), active = n === at;
       if (dead && !active) { defeated.push(nameOf(item)); return; }
       const count = parseFloat(e.count);
       tiles.push({ id: e.id, name: nameOf(item), tail: tailOf(nameOf(item)), url: pictureOf(item), init: Number.isFinite(count) ? count : null, side, active, acted: at >= 0 && n < at,
@@ -248,28 +277,31 @@
   const asksLayout = (n, across) => ({ width: Math.min(ASK_WIDE, Math.max(260, Math.floor((across > 0 ? across : 1280) * 0.9))), height: Math.min(n, ASK_ROWS) * ASK_ROW + PAD });
 
   /* ----- the background page ----- */
-  const RESIZE_MS = 2000, RETRY_MS = 3000, WATCH_MS = 8000, ASK_MS = 5000;
+  const RESIZE_MS = 2000, RETRY_MS = 3000, WATCH_MS = 8000, ASK_MS = 5000, STEP_MS = 1500, HELD_MS = 80, DEAF_MS = 60000;
   /**
    * Keeps the strip over the map while there is a turn order. opts:
    *   obr: { player: { getRole, getId, onChange }, local: { getAll, add, remove }, room: { getMetadata, setMetadata, onMetadataChange, getPermissions, onPermissionsChange },
    *        items: { getAll, get, update, getBounds, onChange }, scene: { isReady, onReadyChange }, popover: { open, close },
    *        broadcast: { send, on }, party: { getPlayers },
+   *        tool: { createAction, removeAction, onAction }, notify(text, variant),
    *        viewport: { getWidth, getHeight, getScale, animateTo } } (promises, as the Owlbear client gives them);
    *   url: the panel's page;  asksUrl: the page of what players ask for;  readPrefs(): the saved settings;
    *   send(state): to the panels and the extension's window: { view, look (layout), prefs, gm (what the view is for), role, room (roomOf), error,
-   *     unnamed: why Owlbear wouldn't have the names on the map, or '', picked: [the ids of tiles whose token this person has picked on the map],
+   *     unnamed: why Owlbear wouldn't have the names on the map, or '', unkeyed: why not the turn keys, or '', picked: [the ids of tiles whose token this person has picked on the map],
    *     asks: [{ id, by (the player's name), name (the token's), text (wouldDo), error }] (a GM's), waiting: { token id: what this player asked for } };
    *   say({ id, ok, text }): how a change to a token went, for the panel: when it didn't go, was put back, or was asked for;
    *   resizeMs: how often to look whether the browser window changed size (Owlbear doesn't say);
-   *   askMs: how long a request may go without a GM's strip having it.
+   *   askMs: how long a request may go without a GM's strip having it;  stepMs: how long the GM Aid has to pass the turn;
+   *   heldMs: a turn key this soon after the last is one held down.
    * Returns { settings() (they were changed), again() (somebody wants the state), stop(), and what the pages ask for:
-   *   act({ act: 'go' | 'hp' | 'name' | 'init' | 'drop', id (the token's), value (what was typed) }), table({ bars }) and
-   *   decide({ id (a request's), yes }) (a GM's). }
+   *   act({ act: 'go' | 'hp' | 'name' | 'init' | 'drop', id (the token's), value (what was typed) }), table({ bars }),
+   *   decide({ id (a request's), yes }) and step(1 | -1) (a GM's: the turn on, or back). }
    */
   function start(opts) {
     const obr = opts.obr;
     let items = [], role = null, ready = false, across = 0, shown = '', error = '', stopped = false;
     let busy = null, again = false, retry = null, me = '', can = [], room = roomOf(null), watched = null, asks = [], selection = [], unnamed = '';
+    let bound = false, unkeyed = '', binding = Promise.resolve(), passing = Promise.resolve(), steps = 0, pressed = 0, stepAsked = null, deaf = 0, turnSet = null;
     const open = {};                             // the panels that are open, by id: as they were asked for
     const names = MN.createNames({ obr, playerId: () => me, uuid: opts.uuid, failed: (why) => { if (unnamed !== why) { unnamed = why; tell(false); } } });
     const waiting = new Map();                   // what this player asked for and hasn't been answered, by the request's id
@@ -280,7 +312,7 @@
       const prefs = prefsOf(opts.readPrefs()), gm = seesAll(prefs), v = view(ready ? items : [], gm, { bars: room.bars, who: whoIs(prefs) });
       const mine = {};
       for (const a of waiting.values()) mine[a.token] = (mine[a.token] ? mine[a.token] + ', ' : '') + brief(a);
-      return { view: v, look: layout(v, prefs, across), prefs, gm, role, room, error, unnamed, picked: v.tiles.filter((t) => selection.includes(t.id)).map((t) => t.id), asks: asks.map(asking).filter(Boolean), waiting: mine };
+      return { view: v, look: layout(v, prefs, across), prefs, gm, role, room, error, unnamed, unkeyed, picked: v.tiles.filter((t) => selection.includes(t.id)).map((t) => t.id), asks: asks.map(asking).filter(Boolean), waiting: mine };
     }
     const itemOf = (id) => (ready ? items.find((i) => i.id === id) : null);
     const asking = (a) => { const item = itemOf(a.token); return item ? { id: a.id, by: a.by, name: nameOf(item), text: wouldDo(item, a, items), error: a.error || '' } : null; };
@@ -311,6 +343,7 @@
           again = false;
           const s = tell(false), left = Math.round((across || 1280) / 2), top = s.prefs.top;
           if (ready && !stopped) names.see(s.prefs.on && s.prefs.mapNames ? s.view.tiles : [], items, s.gm);
+          bind(!stopped && ready && role === 'GM' && s.prefs.keys && shows(s.view));
           const strip = !stopped && s.prefs.on && shows(s.view) ? { width: s.look.width, height: s.look.height, top, left } : null;
           const box = !stopped && s.asks.length ? Object.assign(asksLayout(s.asks.length, across), { top: top + (strip ? strip.height + GAP : 0), left }) : null;
           try {
@@ -327,6 +360,20 @@
         busy = null;
       })();
       return busy;
+    }
+    /* The turn keys, there while there is a turn order. The panels don't wait for them, and refused they are left alone till that
+     * changes: the strip's own pages take the keys without Owlbear. */
+    function bind(want) {
+      if (bound === want) return;
+      bound = want;
+      binding = binding.then(async () => {
+        const was = unkeyed;
+        try {
+          for (const k of KEYS) await (want ? obr.tool.createAction({ id: k.id, shortcut: k.shortcut, icons: [{ icon: k.icon, label: k.label, filter: { activeTools: TOOLS, roles: ['GM'] } }] }) : obr.tool.removeAction(k.id));
+          unkeyed = '';
+        } catch (e) { unkeyed = want ? String((e && e.message) || e || 'No reason given').slice(0, 200) : ''; }
+        if (unkeyed !== was) tell(false);
+      });
     }
     async function measure() {
       try { const w = await obr.viewport.getWidth(); if (Number.isFinite(w) && w > 0 && w !== across) { across = w; return true; } } catch (e) { /* the last width, or a usual one, will do */ }
@@ -375,6 +422,64 @@
       } catch (e) {
         watched = null;
         return { ok: false, again: true, text: refused(e) };
+      }
+    }
+
+    /* ----- the turn, on or back: a GM's keys ----- */
+    /* The GM Aid runs a fight in this room: its creatures are live, or its round is on the PCs. */
+    const running = () => items.some((i) => OB.isToken(i) && OB.linkOf(i) && (OB.roundOf(i) || (isObj(metaOf(i)[OB.TARGET]) && metaOf(i)[OB.TARGET].off !== true)));
+    const turnOf = (list) => { const i = list.find((x) => OB.isToken(x) && (OB.initOf(x) || {}).active); return i ? i.id : null; };
+    /* Under the one whose turn it is, or where the strip is folded or off: in Owlbear's own words at the foot of the map. */
+    function sayTurn(text) {
+      const p = prefsOf(opts.readPrefs());
+      if (open[POPOVER] && !p.folded) return say(turnOf(items), text);
+      obr.notify(text, 'WARNING').catch(() => { /* nowhere to say it */ });
+      return { ok: false, text };
+    }
+    /* The GM Aid's bridge is in this tab, so the question never leaves it, and nobody else can know what it is to answer it.
+     * null: no answer. */
+    function askApp(dir) {
+      return new Promise((done) => {
+        const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+        const end = (m) => { clearTimeout(timer); stepAsked = null; done(m); }, timer = setTimeout(() => end(null), opts.stepMs || STEP_MS);
+        stepAsked = { id, end };
+        obr.broadcast.send(STEP, { v: 1, id, dir }, 'LOCAL').catch(() => end(null));
+      });
+    }
+    function heardStep(ev) {
+      const m = ev && ev.data;
+      if (stepAsked && isObj(m) && m.id === stepAsked.id && typeof m.status === 'string') stepAsked.end(m);
+    }
+    /* One after the other, and at most one waiting its turn: a key held down must not run through the whole round, effects and all.
+     * Owlbear doesn't say that it is held, but no finger is that quick. */
+    function step(dir) {
+      const held = Date.now() - pressed < (opts.heldMs === undefined ? HELD_MS : opts.heldMs);
+      pressed = Date.now();
+      if (role !== 'GM' || !ready || !bound || (dir !== 1 && dir !== -1) || held || steps > 1) return Promise.resolve({ ok: false });
+      steps++;
+      const done = passing.then(() => pass(dir)).then((r) => { steps--; return r; });
+      passing = done;
+      return done;
+    }
+    async function pass(dir) {
+      if (stopped || !ready) return { ok: false };
+      try {
+        const was = turnOf(items), app = running(), asked = app && Date.now() >= deaf, a = asked ? await askApp(dir) : null;
+        // One that is gone may have left its marks on the tokens: it isn't waited for at every press.
+        if (asked) deaf = a ? 0 : Date.now() + DEAF_MS;
+        if (a && a.status === 'applied') return { ok: true };
+        if (a && a.status !== 'left') return sayTurn((typeof a.message === 'string' && a.message.slice(0, 160)) || 'The GM Aid didn\'t pass the turn.');
+        // No answer: the GM Aid is closed, or too old to know these keys, and then it puts the turn back (lookBack). It may also have been slow and done it by now.
+        const now = await obr.items.getAll();
+        if (app && !a && turnOf(now) !== was) return { ok: true };
+        const r = stepTurn(now, dir);
+        if (r.error) return sayTurn(r.error);
+        turnSet = app && !a ? { to: r.to, was, seen: false, until: Date.now() + (opts.watchMs || WATCH_MS) } : null;
+        if (r.updates.length) await obr.items.update(r.updates);
+        return { ok: true };
+      } catch (e) {
+        turnSet = null;
+        return sayTurn(refused(e));
       }
     }
 
@@ -459,8 +564,14 @@
       await obr.viewport.animateTo({ scale, position: { x: w / 2 - (b.min.x + b.max.x) / 2 * scale, y: h / 2 - (b.min.y + b.max.y) / 2 * scale } });
       return { ok: true };
     }
-    /* Whether a change just made here shows, and then the old number is there again. */
+    /* Whether a change just made here shows, and then the old number, or the old turn, is there again. */
     function lookBack() {
+      if (turnSet) {
+        const t = turnSet, now = turnOf(items);
+        if (Date.now() > t.until) turnSet = null;
+        else if (!t.seen) t.seen = now === t.to;
+        else if (now === t.was && now !== t.to) { turnSet = null; deaf = 0; sayTurn('The GM Aid put the turn back. Press it again, or pass the turn there.'); }
+      }
       if (!watched) return;
       const item = items.find((i) => i.id === watched.id);
       if (!item || Date.now() > watched.until) { watched = null; return; }
@@ -479,6 +590,8 @@
     obr.items.onChange((list) => { items = list; ready = true; lookBack(); sift(); place(); });
     obr.broadcast.on(ASK, heardAsk);
     obr.broadcast.on(ANSWER, heardAnswer);
+    obr.broadcast.on(STEP, heardStep);
+    obr.tool.onAction((id) => { const k = KEYS.find((x) => x.id === id); if (k) step(k.dir); });
     obr.room.onMetadataChange((m) => { room = roomOf(m); place(); });
     obr.room.onPermissionsChange((p) => { can = p || []; place(); });
     obr.scene.onReadyChange((r) => { names.newScene(); selection = []; if (r) load(); else { closed(); place(); } });
@@ -490,10 +603,10 @@
       started,
       settings: () => place(),
       again: () => { tell(true); },
-      act, table, decide,
-      stop() { stopped = true; clearInterval(watch); clearTimeout(retry); for (const w of Array.from(waiting.values())) forget(w); return Promise.all([place(), names.stop()]); }
+      act, table, decide, step,
+      stop() { stopped = true; if (stepAsked) stepAsked.end({ status: 'applied' }); clearInterval(watch); clearTimeout(retry); for (const w of Array.from(waiting.values())) forget(w); return Promise.all([place().then(() => binding), names.stop()]); }
     };
   }
 
-  return { POPOVER, ASKS, ASK, ANSWER, ROOM, SIZE, TOP, prefsOf, roomOf, mayEdit, parseHp, changeHp, changeName, changeInit, dropInit, askOf, brief, wouldDo, view, layout, asksLayout, start };
+  return { POPOVER, ASKS, ASK, ANSWER, STEP, KEYS, ROOM, SIZE, TOP, prefsOf, roomOf, mayEdit, parseHp, changeHp, changeName, changeInit, dropInit, stepTurn, askOf, brief, wouldDo, view, layout, asksLayout, start };
 });

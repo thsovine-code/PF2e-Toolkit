@@ -61,10 +61,10 @@ test('strip: with no GM Aid it still has the order; before the first turn nobody
 });
 
 test('strip: settings are put right, whatever was saved', () => {
-  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', names: true, mapNames: true, folded: false, asPlayer: false });
-  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', names: true, mapNames: true, folded: false, asPlayer: true });
+  assert.deepStrictEqual(ST.prefsOf(null), { v: 2, on: true, size: 64, top: 0, health: 'fill', names: true, mapNames: true, keys: true, folded: false, asPlayer: false });
+  assert.deepStrictEqual(ST.prefsOf({ on: false, size: 9999, top: -5, health: 'both', folded: 'yes', asPlayer: true }), { v: 2, on: false, size: 110, top: 0, health: 'fill', names: true, mapNames: true, keys: true, folded: false, asPlayer: true });
   assert.strictEqual(ST.prefsOf({ health: 'bar' }).health, 'bar');
-  assert.deepStrictEqual([ST.prefsOf({ names: false }).names, ST.prefsOf({ mapNames: false }).mapNames], [false, false]);
+  assert.deepStrictEqual([ST.prefsOf({ names: false }).names, ST.prefsOf({ mapNames: false }).mapNames, ST.prefsOf({ keys: false }).keys], [false, false, false]);
   // The first version saved where it began (56) along with anything else that was set: that is no choice.
   assert.deepStrictEqual([ST.prefsOf({ size: 80, top: 56 }).top, ST.prefsOf({ top: 100 }).top, ST.prefsOf({ v: 2, top: 56 }).top], [0, 100, 56]);
 });
@@ -115,12 +115,12 @@ test('strip: names under the portraits have room for two lines, and the number a
  * and hear each other's broadcasts, with the sender's connection as Owlbear gives it. */
 function fakeRoom(items, role, who) {
   const calls = [];
-  const r = { calls, who: Object.assign({ id: 'me', connectionId: 'c-me', role, name: 'Alex' }, who), heard: {}, out: [], items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null, local: [] };
+  const r = { calls, who: Object.assign({ id: 'me', connectionId: 'c-me', role, name: 'Alex' }, who), heard: {}, out: [], items, ready: true, width: 1600, refuse: '', changed: null, readied: null, room: {}, can: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'], writes: [], went: null, local: [], buttons: new Map(), notices: [] };
   const note = (what) => async (...a) => { if (r.refuse) throw new Error(r.refuse); calls.push([what, ...a]); };
   r.obr = {
     player: { getRole: async () => { if (!role) throw new Error('late'); return role; }, getId: async () => r.who.id, onChange: (fn) => { r.picks = (selection) => fn(Object.assign({ selection }, r.who)); } },
     local: { getAll: async () => r.local, add: async (list) => { r.local = r.local.concat(list); }, remove: async (ids) => { r.local = r.local.filter((i) => !ids.includes(i.id)); } },
-    broadcast: { on: (channel, fn) => { r.heard[channel] = fn; }, send: async (channel, data, to) => { if (r.refuse) throw new Error(r.refuse); r.out.push([channel, data, to]); for (const o of r.people) if (o !== r && o.heard[channel]) o.heard[channel]({ data: JSON.parse(JSON.stringify(data)), connectionId: r.who.connectionId }); } },
+    broadcast: { on: (channel, fn) => { r.heard[channel] = fn; }, send: async (channel, data, to) => { if (r.refuse) throw new Error(r.refuse); r.out.push([channel, data, to]); if (to === 'LOCAL') { if (r.app) r.app(channel, data); return; } for (const o of r.people) if (o !== r && o.heard[channel]) o.heard[channel]({ data: JSON.parse(JSON.stringify(data)), connectionId: r.who.connectionId }); } },
     party: { getPlayers: async () => r.people.filter((o) => o !== r).map((o) => o.who) },
     room: { getMetadata: async () => r.room, setMetadata: async (u) => { if (r.refuse) throw new Error(r.refuse); r.room = Object.assign({}, r.room, u); r.roomed(r.room); }, onMetadataChange: (fn) => { r.roomed = fn; },
       getPermissions: async () => r.can, onPermissionsChange: (fn) => { r.canned = fn; } },
@@ -128,6 +128,8 @@ function fakeRoom(items, role, who) {
       update: async (updates) => { if (r.refuse) throw new Error(r.refuse); r.writes.push(updates); r.set(r.items.map((i) => Object.assign({}, i, updates.find((u) => u.id === i.id)))); } },
     scene: { isReady: async () => r.ready, onReadyChange: (fn) => { r.readied = fn; } },
     popover: { open: note('open'), close: note('close') },
+    tool: { createAction: async (a) => { if (r.refuse || r.noKeys) throw new Error(r.refuse || r.noKeys); r.buttons.set(a.id, a); }, removeAction: async (id) => { r.buttons.delete(id); }, onAction: (fn) => { r.press = fn; } },
+    notify: async (text) => { r.notices.push(text); },
     viewport: { getWidth: async () => r.width, getHeight: async () => 900, getScale: async () => 0.5, animateTo: async (t) => { r.went = t; } }
   };
   r.people = [r];
@@ -137,9 +139,9 @@ function fakeRoom(items, role, who) {
 }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms || 5));
 /* t: the test, which stops the strip when it ends: a failed one must not leave its timers running. */
-function run(t, r, prefs) {
+function run(t, r, prefs, more) {
   const sent = [], said = [], p = prefs || {};
-  const s = ST.start({ obr: r.obr, url: 'https://x.example/strip.html', asksUrl: 'https://x.example/asks.html', readPrefs: () => p, send: (m) => sent.push(m), say: (m) => said.push(m.text), resizeMs: 10, retryMs: 10, askMs: 30 });
+  const s = ST.start(Object.assign({ obr: r.obr, url: 'https://x.example/strip.html', asksUrl: 'https://x.example/asks.html', readPrefs: () => p, send: (m) => sent.push(m), say: (m) => said.push(m.text), resizeMs: 10, retryMs: 10, askMs: 30, stepMs: 30, heldMs: 0 }, more));
   t.after(() => s.stop());
   return { s, sent, said, p, last: () => sent[sent.length - 1] };
 }
@@ -520,6 +522,127 @@ test('strip: two GMs: one answers and it goes from the other\'s screen; a token 
   for (const r of [gm, co, alex]) r.readied(true);
   await wait();
   assert.deepStrictEqual([gm.last().view.tiles.length, gm.last().asks, alex.last().waiting], [5, [], {}], 'nor are they back with the map');
+});
+
+/* ----- the turn keys ----- */
+const plainRoom = () => [token('a', 'Ann', { [I]: init(20, true) }), token('b', 'Bob', { [I]: init(15) }, { visible: false }), token('c', 'Cat', { [I]: init(10) }), token('x', 'Barrel', { other: 1 })];
+const turnIs = (items) => items.filter((i) => (i.metadata[I] || {}).active).map((i) => i.id).join();
+const [BACK, ON] = ST.KEYS.map((k) => k.id);
+
+test('strip: the turn on and back: hidden ones have theirs, the dead are passed over, and round the end', () => {
+  const after = (items, dir) => { const r = ST.stepTurn(items, dir); return r.error || turnIs(items.map((i) => Object.assign({}, i, (r.updates || []).find((u) => u.id === i.id)))); };
+  // Kim, Ogre (its turn), Wolf, Spy (hidden), the dead Goblin, the Bandit.
+  const at = (id) => room().map((i) => (i.metadata[I] && i.id !== 'map' ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: Object.assign({ more: 1 }, i.metadata[I], { active: i.id === id }) }) }) : i));
+  assert.deepStrictEqual(['ogre', 'wolf', 'spy', 'hand', 'kim'].map((id) => [after(at(id), 1), after(at(id), -1)]), [['wolf', 'kim'], ['spy', 'ogre'], ['hand', 'wolf'], ['kim', 'spy'], ['ogre', 'hand']]);
+  assert.deepStrictEqual([after(at('gob'), 1), after(at('gob'), -1)], ['hand', 'spy'], 'one that died on its own turn still ends it');
+  assert.deepStrictEqual([after(at('nobody'), 1), after(at('nobody'), -1)], ['kim', 'hand'], 'not begun yet: the top, or the end');
+  const u = ST.stepTurn(at('ogre'), 1).updates;
+  assert.deepStrictEqual(u.map((x) => [x.id, x.metadata[I]]), [['ogre', { count: '21', active: false, more: 1 }], ['wolf', { count: '15', active: true, more: 1 }]], 'those two alone, with all else they had');
+  assert.deepStrictEqual(u[0].metadata[L], { key: 'c:o' });
+  const cover = Object.assign(token('m', 'Dead'), { type: 'PATH', metadata: { 'com.pf2e-gm-aid/mark': { token: 'wolf', kind: 'dead' } } });
+  assert.strictEqual(after(at('ogre').concat(cover), 1), 'spy', 'the GM Aid\'s cover says it of a PC');
+  assert.strictEqual(after([token('a', 'A', { [I]: init(3, true) }), token('b', 'B', { [I]: init(2, true) })], 1), 'b', 'two at once, as an older tracker may leave it: one again');
+  assert.deepStrictEqual([ST.stepTurn([token('a', 'A', { [I]: init(3, true) })], 1).updates, ST.stepTurn([], 1).error, ST.stepTurn(undefined, 1).error], [[], 'Nobody in the turn order can take a turn.', 'Nobody in the turn order can take a turn.']);
+});
+
+test('strip: a GM has the turn keys while there is a turn order, a player never', async (t) => {
+  const r = fakeRoom([token('idle', 'Barrel')], 'GM'), { s, p } = run(t, r);
+  await s.started;
+  assert.strictEqual(r.buttons.size, 0, 'nobody in the order');
+  r.set(plainRoom());
+  await wait();
+  assert.deepStrictEqual([...r.buttons.values()].map((b) => [b.shortcut, b.icons[0].label, b.icons[0].filter]), [['BracketLeft', 'Turn before'], ['BracketRight', 'Next turn']].map((x) => [...x, { activeTools: ['rodeo.owlbear.tool/move', 'rodeo.owlbear.tool/select'], roles: ['GM'] }]));
+  for (const b of r.buttons.values()) assert.ok(fs.existsSync(path.join(__dirname, '..', b.icons[0].icon)), b.icons[0].icon);
+  p.keys = false; s.settings(); await wait();
+  assert.strictEqual(r.buttons.size, 0, 'switched off');
+  assert.deepStrictEqual([await s.step(1), r.writes.length], [{ ok: false }, 0], 'and off for the strip\'s own pages');
+  p.keys = true; p.on = false; s.settings(); await wait();
+  assert.strictEqual(r.buttons.size, 2, 'the strip itself may be off');
+  r.set([token('idle', 'Barrel')]); await wait();
+  assert.strictEqual(r.buttons.size, 0);
+  r.set(plainRoom()); await wait();
+  await s.stop();
+  assert.strictEqual(r.buttons.size, 0);
+
+  const q = fakeRoom(plainRoom(), 'PLAYER'), player = run(t, q);
+  await player.s.started; await wait();
+  assert.strictEqual(q.buttons.size, 0);
+  q.press(ON); await wait(); await player.s.step(1);
+  assert.deepStrictEqual([q.writes.length, turnIs(q.items)], [0, 'a'], 'whatever a page of theirs asks');
+});
+
+test('strip: with no GM Aid the keys pass the turn themselves; Owlbear refusing them is said, and the strip goes on', async (t) => {
+  const r = fakeRoom(plainRoom(), 'GM'), { s, said, last } = run(t, r);
+  await s.started; await wait();
+  const took = [];
+  for (const id of [ON, ON, ON, BACK, 'someone-else/next']) { r.press(id); await wait(); took.push(turnIs(r.items)); }
+  assert.deepStrictEqual([took, r.out.filter((m) => m[0] === ST.STEP).length, said, r.notices], [['b', 'c', 'a', 'c', 'c'], 0, [], []]);
+  assert.strictEqual(r.items[3].metadata.other, 1);
+  r.refuse = 'Too busy';
+  await s.step(1);
+  assert.match(said.pop(), /^Owlbear didn't take that: Too busy/);
+
+  const q = fakeRoom(plainRoom(), 'GM');
+  q.noKeys = 'No such thing';
+  const second = run(t, q);
+  await second.s.started; await wait();
+  assert.deepStrictEqual([second.last().unkeyed, q.take(), last().unkeyed], ['No such thing', ['open'], '']);
+  await second.s.step(1);
+  assert.strictEqual(turnIs(q.items), 'b', 'the strip\'s own pages still have them');
+});
+
+test('strip: with the GM Aid running the fight, it passes the turn', async (t) => {
+  const r = fakeRoom(room(), 'GM'), { s, said, p } = run(t, r);
+  await s.started; await wait();
+  let reply = { status: 'applied' };
+  const asked = [];
+  r.app = (channel, m) => { asked.push([channel, m.v, m.dir]); setTimeout(() => { r.heard[ST.STEP]({ data: { v: 1, id: 'another', status: 'refused' } }); r.heard[ST.STEP]({ data: Object.assign({ v: 1, id: m.id }, reply) }); }, 2); };
+  assert.deepStrictEqual([await s.step(1), await s.step(-1)], [{ ok: true }, { ok: true }]);
+  assert.deepStrictEqual([asked, r.writes.length], [[[ST.STEP, 1, 1], [ST.STEP, 1, -1]], 0], 'it writes the tokens itself');
+  assert.ok(r.out.filter((m) => m[0] === ST.STEP).every((m) => m[2] === 'LOCAL'), 'nobody else in the room is asked');
+  // It can't: said under the one whose turn it is, or in Owlbear's own words where the strip isn't there to say it.
+  reply = { status: 'refused', message: 'Nobody is able to take a turn.' };
+  await s.step(1);
+  assert.deepStrictEqual([said.splice(0), r.notices, r.writes.length], [['Nobody is able to take a turn.'], [], 0]);
+  p.folded = true; s.settings(); await wait();
+  await s.step(1);
+  p.folded = false; p.on = false; s.settings(); await wait();
+  await s.step(1);
+  assert.deepStrictEqual([said, r.notices], [[], Array(2).fill('Nobody is able to take a turn.')]);
+  // It leaves Owlbear's tracker to the GM (its setting): then so do the keys.
+  reply = { status: 'left' };
+  await s.step(1);
+  assert.deepStrictEqual([turnIs(r.items.filter((i) => i.id !== 'map')), r.writes.length], ['wolf', 1]);
+});
+
+test('strip: the GM Aid silent: the keys pass the turn, don\'t wait for it each time, and say so when it is put back', async (t) => {
+  const r = fakeRoom(room(), 'GM'), { s, said } = run(t, r);
+  await s.started; await wait();
+  let n = 0;
+  r.app = () => { n++; };
+  await s.step(1);
+  assert.deepStrictEqual([turnIs(r.items), n], ['wolf', 1]);
+  await s.step(1);
+  assert.deepStrictEqual([turnIs(r.items), n, said], ['spy', 1, []], 'it was not asked again right away');
+  const back = (id) => r.set(r.items.map((i) => (i.metadata[I] ? Object.assign({}, i, { metadata: Object.assign({}, i.metadata, { [I]: Object.assign({}, i.metadata[I], { active: i.id === id }) }) }) : i)));
+  back('wolf'); await wait();
+  assert.match(said.shift(), /^The GM Aid put the turn back\./);
+  // So it is there: asked again. Slow this time: it has passed the turn and only its answer is missing.
+  r.app = () => { n++; back('spy'); };
+  const writes = r.writes.length;
+  await s.step(1);
+  assert.deepStrictEqual([turnIs(r.items), n, r.writes.length - writes, said], ['spy', 2, 0, []], 'not passed twice');
+});
+
+test('strip: two quick presses are two turns; a key held down is one', async (t) => {
+  const r = fakeRoom(plainRoom(), 'GM'), { s } = run(t, r);
+  await s.started; await wait();
+  await Promise.all([s.step(1), s.step(1), s.step(1), s.step(1)]);
+  assert.strictEqual(turnIs(r.items), 'c', 'no more than one waits');
+  const q = fakeRoom(plainRoom(), 'GM'), held = run(t, q, {}, { heldMs: 500 });
+  await held.s.started; await wait();
+  for (let i = 0; i < 10; i++) { q.press(ON); await wait(3); }
+  assert.deepStrictEqual([turnIs(q.items), q.writes.length], ['b', 1]);
 });
 
 test('strip: the GM\'s choice of bars is the room\'s', async (t) => {

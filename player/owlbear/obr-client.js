@@ -130,6 +130,13 @@ export function createOwlbear(origins) {
       getPermissions: () => call('OBR_ROOM_GET_PERMISSIONS', {}).then((r) => r.permissions || []),
       onPermissionsChange: (cb) => subscribe('OBR_ROOM_PERMISSIONS_SUBSCRIBE', 'OBR_ROOM_PERMISSIONS_EVENT_CHANGE', 'OBR_PERMISSIONS_ROOM_UNSUBSCRIBE', (d) => d.permissions || [], cb)
     },
+    // A button of ours beside one of Owlbear's own tools, which is how an extension gets a key (the strip's turn keys).
+    tool: {
+      createAction: (a) => call('OBR_TOOL_ACTION_CREATE', { id: a.id, shortcut: a.shortcut, icons: a.icons.map((i) => Object.assign({}, i, { icon: absolute(i.icon) })), disabled: a.disabled }),
+      removeAction: (id) => call('OBR_TOOL_ACTION_REMOVE', { id }),
+      onAction: (cb) => on('OBR_TOOL_ACTION_EVENT_CLICK', (d) => cb(d && d.id))
+    },
+    notify: (message, variant) => call('OBR_NOTIFICATION_SHOW', { message, variant }),
     items: {
       getAll: () => call('OBR_SCENE_ITEMS_GET_ALL_ITEMS', {}).then((r) => r.items || []),
       get: (ids) => call('OBR_SCENE_ITEMS_GET_ITEMS', { ids }).then((r) => r.items || []),

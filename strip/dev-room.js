@@ -2,10 +2,12 @@
  * player/owlbear/obr-client.js). ?role=GM or PLAYER. A panel is put where it is asked for when it is opened, and only then.
  * Tabs of it in one browser are one room: the tokens, the room's settings and broadcasts go from one to the others.
  * Local items are this tab's own: they go along with the token they are attached to, as Owlbear has it. Click a token to pick it.
+ * The buttons extensions put beside a tool are at the foot of the map, with their keys, which work while this page has the keyboard.
+ * "GM Aid runs the turns" plays its bridge: it passes the turn when the strip asks, and puts back what is changed otherwise.
  * Everyone in it is made up. */
 (function () {
   const B = 'com.owlbear-rodeo-bubbles-extension/metadata', L = 'com.pf2e-gm-aid/link', T = 'com.pf2e-gm-aid/target', TURN = 'com.pf2e-gm-aid/turn';
-  const I = 'rodeo.owlbear.initiative-tracker/metadata';
+  const I = 'rodeo.owlbear.initiative-tracker/metadata', STEP = 'com.pf2e-gm-aid/turn-step';
   const role = new URLSearchParams(location.search).get('role') === 'PLAYER' ? 'PLAYER' : 'GM';
   const face = (colour, hair) => 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 120"><rect width="100" height="120" fill="' + colour + '"/><path d="M10 120a40 44 0 0 1 80 0z" fill="#2c2f3a"/><circle cx="50" cy="48" r="24" fill="#d9b08c"/><path d="M24 46a26 28 0 0 1 52 0c-10-12-40-12-52 0z" fill="' + hair + '"/></svg>');
   const tok = (id, name, count, meta, url, extra) => Object.assign({ id, type: 'IMAGE', layer: 'CHARACTER', name, visible: true, position: { x: 0, y: 0 }, image: { url: url || '' },
@@ -51,7 +53,7 @@
   window.addEventListener('pagehide', () => wire.postMessage({ type: 'gone', id: self.connectionId }));
 
   let locals = [], stood = new Map(), selection = [];
-  const subs = new Set(), rooms = new Set(), players = new Set(), panels = new Map(), seen = {};
+  const subs = new Set(), rooms = new Set(), players = new Set(), panels = new Map(), tools = new Map(), seen = {};
   const log = (what) => { seen[what] = (seen[what] || 0) + 1; document.getElementById('log').textContent = 'You are ' + (role === 'GM' ? 'the GM' : 'a player') + '. Asked of Owlbear: ' + Object.entries(seen).map(([k, n]) => k + ' ' + n).join(', '); };
   function openPanel(p) {
     let f = panels.get(p.id);
@@ -79,7 +81,13 @@
       case 'OBR_PLAYER_GET_ID': return answer({ id: self.id });
       case 'OBR_PARTY_GET_PLAYERS': return answer({ players: [...others.values()] });
       case 'OBR_BROADCAST_SUBSCRIBE': if (!ears.has(m.data.channel)) ears.set(m.data.channel, new Set()); ears.get(m.data.channel).add(win); return;
-      case 'OBR_BROADCAST_SEND_MESSAGE': wire.postMessage({ type: 'say', channel: m.data.channel, data: m.data.data, from: self.connectionId }); return answer({});
+      case 'OBR_BROADCAST_SEND_MESSAGE':
+        if ((m.data.options || {}).destination === 'LOCAL') {
+          deliver(m.data.channel, m.data.data, self.connectionId);
+          if (m.data.channel === STEP && runs && m.data.data.dir) setTimeout(() => { go(m.data.data.dir); deliver(STEP, { v: 1, id: m.data.data.id, status: 'applied', message: '' }, self.connectionId); }, 60);
+          return answer({});
+        }
+        wire.postMessage({ type: 'say', channel: m.data.channel, data: m.data.data, from: self.connectionId }); return answer({});
       case 'OBR_ROOM_METADATA_SUBSCRIBE': rooms.add(win); return;
       case 'OBR_ROOM_GET_PERMISSIONS': return answer({ permissions: ['CHARACTER_UPDATE', 'CHARACTER_OWNER_ONLY'] });
       case 'OBR_ROOM_GET_METADATA': return answer({ metadata: room });
@@ -98,6 +106,9 @@
         return;
       }
       case 'OBR_PLAYER_SUBSCRIBE': players.add(win); return;
+      case 'OBR_TOOL_ACTION_CREATE': tools.set(m.data.id, Object.assign({ win }, m.data)); drawTools(); return answer({});
+      case 'OBR_TOOL_ACTION_REMOVE': tools.delete(m.data.id); drawTools(); return answer({});
+      case 'OBR_NOTIFICATION_SHOW': document.getElementById('notice').textContent = m.data.message; return answer({ id: 'n' });
       case 'OBR_SCENE_LOCAL_GET_ALL_ITEMS': return answer({ items: locals });
       case 'OBR_SCENE_LOCAL_ADD_ITEMS': locals = locals.concat(m.data.items); draw(); return answer({});
       case 'OBR_SCENE_LOCAL_DELETE_ITEMS': locals = locals.filter((i) => !m.data.ids.includes(i.id)); draw(); return answer({});
@@ -106,6 +117,15 @@
       default: return;
     }
   });
+
+  /* The buttons beside a tool, and their keys. */
+  const useTool = (a) => a.win.postMessage({ id: 'OBR_TOOL_ACTION_EVENT_CLICK', data: { id: a.id, context: { activeTool: 'rodeo.owlbear.tool/move', metadata: {} }, elementId: 'x' } }, location.origin);
+  function drawTools() {
+    const bar = document.getElementById('tools');
+    bar.textContent = '';
+    for (const a of tools.values()) { const b = document.createElement('button'), img = document.createElement('img'); b.type = 'button'; img.src = a.icons[0].icon; img.alt = ''; b.append(img, a.icons[0].label + ' ' + a.shortcut); b.onclick = () => useTool(a); bar.append(b); }
+  }
+  window.addEventListener('keydown', (ev) => { for (const a of tools.values()) if (a.shortcut === (ev.code || { '[': 'BracketLeft', ']': 'BracketRight' }[ev.key])) useTool(a); });       // (a press made by a program may have no code)
 
   /* What Owlbear does with items attached to a token that moved, was hidden or has gone. */
   function attach() {
@@ -154,13 +174,15 @@
   const active = () => items.find((i) => i.metadata[I] && i.metadata[I].active);
   const isDead = (i) => ((i.metadata[T] || {}).conditions || []).some((c) => c.key === 'dead');
   const button = (id, fn) => { document.getElementById(id).onclick = fn; };
-  button('next', () => {
+  function go(dir) {
     const order = items.filter((i) => i.metadata[I] && !isDead(i)).sort((a, b) => Number(b.metadata[I].count) - Number(a.metadata[I].count));
     const at = order.findIndex((i) => i.metadata[I].active);
-    if (at === order.length - 1) round++;
-    setActive(order[(at + 1) % order.length].id);
+    if (dir > 0 && at === order.length - 1) round++;
+    if (dir < 0 && at === 0) round = Math.max(1, round - 1);
+    setActive(order[(at + dir + order.length) % order.length].id);
     changed();
-  });
+  }
+  button('next', () => go(1));
   button('hurt', () => { const a = active(); if (a && a.metadata[B]) edit(a.id, (i) => { const b = i.metadata[B]; b.health = Math.max(0, b.health - Math.ceil(b['max health'] / 4)); return i; }); });
   button('kill', () => { const a = active(); if (a && a.metadata[T]) edit(a.id, (i) => { i.metadata[B].health = 0; i.metadata[T].conditions = [{ key: 'dead', value: null }]; return i; }); });
   button('hide', () => edit('spy', (i) => { i.visible = !i.visible; return i; }));

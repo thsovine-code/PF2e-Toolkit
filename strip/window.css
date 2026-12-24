@@ -15,6 +15,7 @@ li { margin: 3px 0; }
 fieldset { margin: 10px 0; padding: 0; border: 0; }
 legend { padding: 0; }
 fieldset label { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; }
+kbd { padding: 0 4px; border: 1px solid #3a3644; border-radius: 3px; font: 600 12px ui-monospace, monospace; color: #c9a45c; }
 output { color: #9c96a8; }
 input[type="range"] { width: 100%; margin: 4px 0; }
 #error:empty { display: none; }

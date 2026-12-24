@@ -2,7 +2,7 @@
  * strip.html is the strip it opens over the map, asks.html what players ask the GM for; window.html (the extension's button) has
  * the settings. The others only show what the background page tells them and ask it for changes, over a BroadcastChannel: they
  * share an origin inside the Owlbear tab. */
-import { createOwlbear } from '../player/owlbear/obr-client.js?v=1a0e5811';
+import { createOwlbear } from '../player/owlbear/obr-client.js?v=2ed08331';
 
 // On this computer the stand-in room (dev-room.html, same origin) may play Owlbear too.
 const local = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname);
@@ -44,6 +44,7 @@ if (mode === 'background') {
     if (m.type === 'act') strip.act(m);
     if (m.type === 'table') strip.table(m);
     if (m.type === 'decide') strip.decide(m);
+    if (m.type === 'step') strip.step(m.dir);
   };
   obr.onReady(() => {
     strip = CORE.start({ obr, url: new URL('strip.html', window.location.href).href, asksUrl: new URL('asks.html', window.location.href).href, readPrefs: () => prefs, send: (state) => post({ type: 'state', state }), say: (m) => post(Object.assign({ type: 'said' }, m)) });
@@ -58,6 +59,15 @@ function follow(draw, said) {
   window.addEventListener('storage', (ev) => { if (ev.key === TAB) { join(); post({ type: 'state?' }); } });
 }
 const change = (part) => { if (shown) post({ type: 'settings', prefs: Object.assign({}, shown.prefs, part) }); };
+
+/* The turn keys, while one of these pages has the keyboard: a click here takes it from the map, and Owlbear only hears its own. */
+if (mode !== 'background') window.addEventListener('keydown', (ev) => {
+  const dir = ev.key === ']' || ev.code === 'BracketRight' ? 1 : ev.key === '[' || ev.code === 'BracketLeft' ? -1 : 0;
+  if (!dir || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey || !shown || shown.role !== 'GM' || !shown.prefs.keys) return;
+  if (ev.target.matches && ev.target.matches('input:not([type=checkbox], [type=radio], [type=range])')) return;        // typed in a name
+  ev.preventDefault();
+  post({ type: 'step', dir });
+});
 
 if (mode === 'panel') {
   const row = $('row'), name = $('name'), tiles = new Map();
@@ -360,6 +370,8 @@ if (mode === 'window') {
     $('map-names').checked = p.mapNames;
     $('as-player-row').hidden = s.role !== 'GM';
     $('as-player').checked = p.asPlayer;
+    $('keys-row').hidden = $('keys-help').hidden = s.role !== 'GM';
+    $('keys').checked = p.keys;
     $('table').hidden = s.role !== 'GM';
     $('bars').checked = s.room.bars;
     $('asks-gm').hidden = s.role !== 'GM';
@@ -367,7 +379,7 @@ if (mode === 'window') {
     fit();
     $('says').textContent = !n ? 'Nobody is in the turn order. The strip comes up once somebody is in Owlbear\'s Initiative Tracker.'
       : !p.on ? 'Off. There are ' + n + ' in the turn order.' : n + ' in the turn order' + (p.folded ? ', folded away.' : '.');
-    $('error').textContent = s.error ? 'Owlbear didn\'t take that (' + s.error + ').' : s.unnamed && p.mapNames ? 'Owlbear didn\'t take the names on the map (' + s.unnamed + ').' : '';
+    $('error').textContent = s.error ? 'Owlbear didn\'t take that (' + s.error + ').' : s.unnamed && p.mapNames ? 'Owlbear didn\'t take the names on the map (' + s.unnamed + ').' : s.unkeyed && p.keys ? 'Owlbear didn\'t take the turn keys (' + s.unkeyed + '). They still work after a click on the strip.' : '';
   });
   $('bars').onchange = (ev) => post({ type: 'table', bars: ev.target.checked });
   $('on').onchange = (ev) => change({ on: ev.target.checked });
@@ -375,5 +387,6 @@ if (mode === 'window') {
   $('names').onchange = (ev) => change({ names: ev.target.checked });
   $('map-names').onchange = (ev) => change({ mapNames: ev.target.checked });
   $('as-player').onchange = (ev) => change({ asPlayer: ev.target.checked });
+  $('keys').onchange = (ev) => change({ keys: ev.target.checked });
   for (const k of ['size', 'top']) $(k).oninput = (ev) => change({ [k]: Number(ev.target.value) });
 }

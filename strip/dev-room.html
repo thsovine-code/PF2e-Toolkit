@@ -3,13 +3,15 @@
 <head>
   <meta charset="utf-8">
   <title>Overhead strip: stand-in Owlbear room</title>
-  <link rel="stylesheet" href="dev-room.css?v=41a5e50a">
+  <link rel="stylesheet" href="dev-room.css?v=fc11db65">
 </head>
 <!-- Plays an Owlbear room on this computer (npm run serve, then /strip/dev-room.html), to try the strip without one:
      a map, some tokens as the GM Aid and Owlbear's trackers leave them, and the strip's pages. Open it twice, as the GM
      and with ?role=PLAYER, and the two are in one room. -->
 <body>
   <div id="map"><span id="clicks">Click the map: 0</span></div>
+  <div id="tools"></div>
+  <p id="notice" role="status"></p>
   <aside>
     <div class="buttons">
       <button id="next" type="button">Next turn</button>
@@ -27,6 +29,6 @@
     <p id="log"></p>
   </aside>
   <iframe id="background" title="Background page" hidden></iframe>
-  <script src="dev-room.js?v=287cb2ab"></script>
+  <script src="dev-room.js?v=82a89ee5"></script>
 </body>
 </html>

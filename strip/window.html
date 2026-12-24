@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'">
   <title>Overhead strip</title>
-  <link rel="stylesheet" href="window.css?v=b3e0e7a8">
+  <link rel="stylesheet" href="window.css?v=0ed4cbc1">
 </head>
 <!-- The extension's button in Owlbear: settings for your own screen, and what the strip is doing. -->
 <body data-mode="window">
@@ -24,6 +24,7 @@
   <label class="check"><input id="names" type="checkbox"> A name under every portrait</label>
   <label class="check"><input id="map-names" type="checkbox"> The same names under the tokens on the map</label>
   <label class="check" id="as-player-row" hidden><input id="as-player" type="checkbox"> Show me what players see</label>
+  <label class="check" id="keys-row" hidden><input id="keys" type="checkbox"> <span>Turn keys: <kbd>]</kbd> for the next turn, <kbd>[</kbd> for the one before</span></label>
   <p class="muted small">These are for your screen only.</p>
   <div id="table" hidden>
     <h2>For everyone at the table</h2>
@@ -34,9 +35,10 @@
     <li>Click a portrait to go to its token. Click a token on the map and its portrait lights up.</li>
     <li>Click the name or the Hit Points under it to change them: -7, +5, 30, t5 (temporary), 20/60.</li>
     <li>Right-click a portrait to set its initiative or take it out.</li>
+    <li id="keys-help" hidden>The turn keys work on the map with the Move or Select tool, where they have a button each, and after a click on the strip. With the GM Aid running the fight, it passes the turn.</li>
     <li id="asks-gm" hidden>What a player changes here comes to you first, under the strip: Apply or No. Your own changes count at once.</li>
     <li id="asks-player" hidden>What you change goes to the GM, who applies it or says no.</li>
   </ul>
-  <script type="module" src="strip.js?v=246ce4eb"></script>
+  <script type="module" src="strip.js?v=08b0f47c"></script>
 </body>
 </html>

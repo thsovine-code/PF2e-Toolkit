@@ -1107,6 +1107,12 @@ Bubbles keep there, so it works with the GM Aid and the Bone Ledger as they are,
   token with a dashed frame, and can look at it as the players do.
 - **Click a portrait** and the map moves to its token. **Right-click** it to set its initiative or take it out of the
   order; taken out on its own turn, the turn goes to the next one.
+- **Turn keys, for the GM: `]` is the next turn and `[` the one before**, as in the GM Aid. They work on the map with Owlbear's
+  Move or Select tool in hand, where each has a button too, and after a click on the strip; not while you type in a field. While
+  the GM Aid runs the fight (its bridge version 32 or later, with the live encounter as its open tab), it passes the turn, so
+  rounds, effects and reminders go along; with an older one the strip says the turn was put back. Without it the strip passes the
+  turn itself, over the dead, and counts no rounds. A key held down counts as one press. A switch in the strip's window turns the
+  keys and their buttons off, and with nobody in the turn order they aren't there.
 - **Click the name or the Hit Points** under a portrait to change them: `-7` damage, `+5` healing, `30` sets them, `t5`
   temporary (`t0` takes them away), `20/60` sets the maximum too. Enter or clicking away keeps it, Esc doesn't. A token
   with no Hit Points yet has **+ HP**. A new name goes on the token's label, if it has one, and on the token itself, except
