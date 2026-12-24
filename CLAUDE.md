@@ -5,7 +5,7 @@ Bone Ledger player app. `README.md` is the user-facing manual; update it when be
 
 **Leave the older versions alone** unless the user asks: the single-file Bone Ledger builds in
 `..\Action Tracker\Bone Ledger - Build 2\*` and the GM Aid in `..\Monster Templates\Claude Builds\Refactored\*` (the
-experimental fork has its own CLAUDE.md). Read them for reference; never write there. The user wants to be able to go
+live one, `pf2e-gm-aid`, has its own CLAUDE.md). Read them for reference; never write there. The user wants to be able to go
 back to them.
 
 ## Commands
@@ -32,7 +32,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
 
 ## Layout
 
-- `shared/src/*.js`: copied from the GM Aid experimental fork. UMD modules: `require` in Node, `window.PF2E*` in the
+- `shared/src/*.js`: copied from the GM Aid. UMD modules: `require` in Node, `window.PF2E*` in the
   page. Keep them free of anything app-specific, so the GM Aid can later load them from here. Their tests are in
   `shared/test`. When changing one, remember the GM Aid's copy is separate until it is switched over.
 - `shared/data/`: `spells.json`, `creatures.json`, `reference/*.json` (generated from Foundry pf2e by the scripts in

@@ -14,8 +14,8 @@ Projects (absolute paths):
   - Stale stamps: `npm test` fails when a page's `?v=` stamp is out of date. Report it; the main session runs
     `npm run stamp`, not you (it rewrites files).
   - `README.md` is the user manual, `CLAUDE.md` the code notes.
-- GM Aid, experimental fork: `E:\Games\RPGs\Pathfinder\Custom Tools\Monster Templates\Claude Builds\Refactored\pf2e-gm-aid-experimental\`
-  - `npm test` (about 730 tests, about 15 s).
+- GM Aid: `E:\Games\RPGs\Pathfinder\Custom Tools\Monster Templates\Claude Builds\Refactored\pf2e-gm-aid\`
+  - `npm test` (about 850 tests, about 15 s).
 - Never run `npm run dist`, `npm start`, `npm run stamp`, `npx wrangler` or anything that writes files or deploys.
 
 How to report:

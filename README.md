@@ -1163,7 +1163,7 @@ Checked on 23 December 2026 in Chrome with a stand-in for Owlbear's page. Not ye
 
 ## Shared core
 
-Copied on 16 December 2026 from the experimental GM Aid (`pf2e-gm-aid-experimental`): `src/` modules, their tests
+Copied on 16 December 2026 from the GM Aid (then `pf2e-gm-aid-experimental`, now `pf2e-gm-aid`): `src/` modules, their tests
 and fixtures, `data/` and the import scripts, plus Vue's browser build in `shared/vendor`. The GM Aid itself still uses
 its own copies; it has not been switched over to this folder yet. Two of its tests stay with the GM Aid because they
 check that app's own page and installer, not the rules (a note in `combat.test.js` and `reference.test.js` says so).
