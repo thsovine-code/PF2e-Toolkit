@@ -10,7 +10,7 @@
 <title>Bone Ledger</title>
 <!-- first, so it hears of anything after it that breaks -->
 <script src="src/oops.js?v=4f384a50"></script>
-<link rel="stylesheet" href="src/styles.css?v=f38150a5">
+<link rel="stylesheet" href="src/styles.css?v=0d0ab2d4">
 </head>
 <body>
 <div id="app" v-cloak>
@@ -19,21 +19,29 @@
 
   <header class="top" ref="head">
     <div class="brand">Bone Ledger</div>
-    <div class="who" v-if="character">
+    <div class="who" v-if="character && !onHome">
       <h1>{{ character.name }}</h1>
       <div class="sub">{{ character.className }} {{ character.level }}<span v-if="character.ancestry"> &middot; {{ character.ancestry }}</span><span v-if="character.heritage"> ({{ character.heritage }})</span><span v-if="character.fromPdf"> &middot; from a PDF</span></div>
     </div>
-    <stat-chips v-if="character && defenses && !barOn" :hp="!sideOn"></stat-chips>
+    <stat-chips v-if="character && !onHome && defenses && !barOn" :hp="!sideOn"></stat-chips>
     <div class="menu">
-      <select v-if="characterList.length > 1" :value="activeId" @change="pick($event.target.value)" title="Switch character">
-        <option v-for="c in characterList" :key="c.id" :value="c.id">{{ c.name }}</option>
-      </select>
-      <!-- Pathbuilder 2e, where characters are made and exported (demos load from the start page) -->
-      <a class="pb-link" href="https://pathbuilder2e.com/" target="_blank" rel="noopener noreferrer" title="Open Pathbuilder 2e in a new tab">Pathbuilder 2e &#8599;</a>
-      <button class="btn gold" @click="openImport" :disabled="busy" title="A character from Pathbuilder 2e, by its JSON ID or from a file; or a backup file">{{ busy ? 'Loading...' : 'Import' }}</button>
-      <button class="btn export-btn" v-if="characterList.length" @click="exportAll" :class="{ due: backupInfo.due }"
-        :title="'Save every character, its turn state and portrait, and your settings to a backup file that Import brings back. ' + backupText + (backupInfo.due ? ': time for a new one.' : '.')">Export<i class="due-dot" v-if="backupInfo.due" aria-hidden="true"></i></button>
-      <button class="btn ghost" v-if="character" @click="removeCharacter" title="Remove this character from this browser">&times;</button>
+      <!-- Home: the opening screen, and back to the character from there -->
+      <button class="btn home-btn" v-if="character" :class="{ on: home }" :aria-pressed="home" @click="home = !home" :title="home ? 'Back to ' + character.name : 'The opening screen: your characters, importing one, the demos and the tutorial'"><span aria-hidden="true">&#8962;</span> Home</button>
+      <!-- Characters: everything about loading and keeping them, folded into one button -->
+      <div class="chars-wrap">
+        <button class="btn chars-btn" :class="{ on: charsOpen, due: backupInfo.due }" @click.stop="charsOpen = !charsOpen" :aria-expanded="charsOpen" aria-controls="chars-menu"
+          :title="'Switch character, import, export, and Pathbuilder 2e' + (backupInfo.due ? '. ' + backupText + ': time for a new backup.' : '')">{{ busy ? 'Loading...' : 'Characters' }} <span class="chars-arrow" aria-hidden="true">{{ charsOpen ? '&#9652;' : '&#9662;' }}</span><i class="due-dot" v-if="backupInfo.due" aria-hidden="true"></i></button>
+        <div class="chars-menu" id="chars-menu" v-if="charsOpen" @click.stop role="group" aria-label="Characters">
+          <div class="chars-list" v-if="characterList.length">
+            <button type="button" v-for="c in characterList" :key="c.id" :class="{ on: c.id === activeId }" :aria-current="c.id === activeId ? 'true' : null" @click="openCharacter(c.id)"><b>{{ c.name }}</b><span>{{ c.className }} {{ c.level }}</span></button>
+          </div>
+          <button type="button" class="chars-do" @click="charsOpen = false; openImport()" :disabled="busy"><b>Import</b><span>A character, by its Pathbuilder JSON ID or a file; or a backup</span></button>
+          <button type="button" class="chars-do" v-if="characterList.length" @click="charsOpen = false; exportAll()"><b>Export<i class="due-dot" v-if="backupInfo.due" aria-hidden="true"></i></b><span :class="{ due: backupInfo.due }">Everything here, to a backup file. {{ backupText }}</span></button>
+          <!-- Pathbuilder 2e, where characters are made and exported -->
+          <a class="chars-do pb-link" href="https://pathbuilder2e.com/" target="_blank" rel="noopener noreferrer" @click="charsOpen = false"><b>Pathbuilder 2e &#8599;</b><span>Make or change a character, in a new tab</span></a>
+          <button type="button" class="chars-do chars-remove" v-if="character" @click="charsOpen = false; removeCharacter()"><b>Remove {{ character.name }}</b><span>From this browser, turn state and all</span></button>
+        </div>
+      </div>
       <button class="link-chip" v-if="linkCode" :class="linkStatus.level" @click.stop="settingsOpen = true" :title="linkStatus.text">&#9679; Owlbear</button>
       <!-- My turn only: in Owlbear's turn order, only your turn's rolls (and reactions, saves, flat checks) go to Dice+ -->
       <button class="link-chip turn-only" v-if="linkCode && prefs.dicePlus" :class="{ on: prefs.turnRollsOnly, holding: holdDice }" :aria-pressed="prefs.turnRollsOnly" @click.stop="prefs.turnRollsOnly = !prefs.turnRollsOnly"
@@ -101,6 +109,16 @@
                       </button>
                     </div>
                   </div>
+                  <template v-if="p.key === 'tutorial'">
+                    <div class="opt">
+                      <span class="opt-text"><span class="opt-label">The whole tour</span><span class="opt-hint">Getting a character in, playing a turn, and setting the page up. A few minutes, and it changes nothing by itself.</span></span>
+                      <button class="btn small gold" @click="startTour()">Play it</button>
+                    </div>
+                    <div class="opt" v-for="t in (character ? tourParts : [])" :key="t.key">
+                      <span class="opt-text"><span class="opt-label">{{ t.label }}</span><span class="opt-hint">{{ t.about }}</span></span>
+                      <button class="btn small" @click="startTour(t.key)" :aria-label="'Play the tour from ' + t.label">From here</button>
+                    </div>
+                  </template>
                   <template v-if="p.key === 'saving'">
                     <p class="opt-hint set-note">Your characters, their turn state and your settings are kept in this browser, on this device{{ storeInfo.kv ? ' (in its IndexedDB and local storage)' : ' (in its local storage)' }}<span v-if="storeSize">: {{ storeSize }} in all</span>. Another browser or device has its own: move them with a backup.</p>
                     <div class="opt">
@@ -428,8 +446,16 @@
   <p class="store-error stale" v-else-if="unbuiltNames.length">Could not build {{ unbuiltNames.join(', ') }}: the rules data didn't load, or the saved file couldn't be read. {{ unbuiltNames.length === 1 ? 'It is' : 'They are' }} still saved here. <button class="btn small" @click="rebuildOld">Try again</button></p>
   <p class="store-error stale" v-if="staleNames.length">Imported with an older version: {{ staleNames.join(', ') }}. Import {{ staleNames.length === 1 ? 'its' : 'their' }} Pathbuilder file again (or load the demo again) to get what was added since (weapon groups for critical specialization, class DC, Assurance). Your turn state stays.</p>
 
+  <!-- the new defaults, for whoever had never changed the old ones: said once, with a way back -->
+  <p class="class-picks new-look" v-if="newLook && !onHome">
+    <span><b class="cp-lead">The page has a new layout.</b> Your hit points and hands are in a bar above This turn, with your favorites as chips and your latest roll beside it.</span>
+    <button type="button" class="btn small gold" @click="newLook = false; startTour('space')">Show me round</button>
+    <button type="button" class="btn small" @click="firstLook">Side panel back</button>
+    <button type="button" class="btn small ghost" @click="newLook = false">Keep it</button>
+  </p>
+
   <!-- class choices the Pathbuilder file doesn't name (a PDF that says only "Hybrid Study"): picked once, kept -->
-  <p class="class-picks" v-if="classChoicesShown.length">
+  <p class="class-picks" v-if="classChoicesShown.length && !onHome">
     <span class="cp-lead">{{ classChoicesShown.some((c) => !c.picked) ? 'Your file doesn\'t say which you chose:' : 'Picked here:' }}</span>
     <label v-for="c in classChoicesShown" :key="c.feature" :class="{ open: !c.picked }">{{ c.feature }}
       <select :value="c.picked || ''" @change="setClassPick(c.feature, $event.target.value)" :aria-label="'Your ' + c.feature">
@@ -439,13 +465,18 @@
     </label>
   </p>
 
-  <section class="welcome" v-if="!character">
+  <!-- The opening screen: with no character yet, and from Home -->
+  <section class="welcome" v-if="onHome">
     <h2>A ledger of everything you can do</h2>
+    <div class="welcome-chars" v-if="characterList.length" role="group" aria-label="Your characters">
+      <button type="button" v-for="c in characterList" :key="c.id" :class="{ on: c.id === activeId }" @click="openCharacter(c.id)"><b>{{ c.name }}</b><span>{{ c.className }} {{ c.level }}<template v-if="c.ancestry"> &middot; {{ c.ancestry }}</template></span></button>
+    </div>
     <p>Import a character from Pathbuilder 2e by its JSON ID (Menu &rarr; Export JSON shows it), or from its JSON or PDF file, or try a demo. The app reads your feats, features, weapons and spells, then shows every option you have, and works out live which ones you can use this turn and why. A JSON knows a little more than a PDF (your full feat list and shield), so use it when you can.</p>
     <div class="welcome-actions">
       <button class="btn gold big" @click="openImport" :disabled="busy">Import a character</button>
       <button class="btn big" v-for="d in demos" :key="d.key" @click="loadDemo(d.key)" :disabled="busy">{{ d.label }}</button>
     </div>
+    <p class="welcome-tour"><button type="button" class="btn ghost" @click="startTour()">Take the tour</button></p>
   </section>
 
   <template v-else>
@@ -515,12 +546,12 @@
       </ul>
     </section>
 
-    <div id="bar-top-wide"></div>   <!-- the bar (Layout: Top), above This turn when it spans the page -->
-    <div id="turn-wide" class="turn-wide-slot"></div>   <!-- This turn, when it spans the page -->
+    <div id="bar-top"></div>   <!-- the bar (Layout: Top), above This turn -->
+    <div id="turn-slot" class="turn-slot"></div>   <!-- This turn, Reactions and the roll highlight, across the page -->
     <!-- The bar along the bottom (Settings → Layout: Bottom bar): Hit points, States, Hands and Spells, fixed there.
          Always in the page, so the panels can be sent to it; hidden while it isn't picked. -->
     <!-- With Layout: Top, the same bar sits just above This turn (in the page, not fixed). -->
-    <teleport defer :to="prefs.turnWide && prefs.planTurn ? '#bar-top-wide' : '#bar-top-inline'" :disabled="!topOn">
+    <teleport defer to="#bar-top" :disabled="!topOn">
     <footer class="foot-bar" ref="foot" v-show="barOn" :class="{ min: prefs.footMin, top: topOn }" aria-label="Hit points, hands and spells">
       <div id="foot-hp" class="foot-slot"></div>
       <div id="foot-states" class="foot-slot"></div>
@@ -549,8 +580,6 @@
         @pointerdown="startResize('sideW', $event)" @dblclick="resetWidth('sideW')" @keydown.left.prevent="nudgeWidth('sideW', -1)" @keydown.right.prevent="nudgeWidth('sideW', 1)"></div>
 
       <main class="options">
-        <div id="bar-top-inline"></div>   <!-- the bar (Layout: Top), above This turn -->
-        <div id="turn-inline"></div>   <!-- This turn and Reactions go here, unless they span the page (#turn-wide) -->
         <!-- The exploration clock: what the party's activities add up to -->
         <section class="planbar clock" v-if="exploring" aria-label="Exploration clock">
           <div class="clock-head">
@@ -1063,10 +1092,9 @@
         </section>
       </aside>
 
-      <!-- This turn and the Reactions column, in one row: at the top of the cards, or across the whole page above the
-           columns (Settings: This turn across the whole page). -->
-      <teleport defer :to="prefs.turnWide ? '#turn-wide' : '#turn-inline'" v-if="stepsOn || reactColOn || hlOn">
-        <div class="turn-row" :class="{ wide: prefs.turnWide, 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !stepsOn }" :style="turnRowStyle">
+      <!-- This turn, the Reactions column and the roll highlight, in one row across the whole page, above the columns. -->
+      <teleport defer to="#turn-slot" v-if="stepsOn || reactColOn || hlOn">
+        <div class="turn-row" :class="{ 'with-react': reactColOn, 'with-hl': hlOn, 'no-plan': !stepsOn }" :style="turnRowStyle">
             <!-- This turn: the turn planned step by step, each assessed as the turn would stand by then. Drag to reorder. -->
             <section class="planbar" v-if="stepsOn" :class="{ quick: planOn && prefs.quickMoves && quickMoves, favs: favStripOn || actStripOn }">
               <div class="plan-head">
@@ -1180,7 +1208,7 @@
               <div class="hl-check" v-if="s.kind === 'check'" :class="s.slot.landed ? 't-' + s.tone : 'spinning'">
                 <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
-                  <roll-reel :value="s.total" :mod="s.mod" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" @landed="s.slot.landed = true"></roll-reel>
+                  <roll-reel :value="s.total" :mod="s.mod" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.tone" :still="s.slot.landed" @landed="s.slot.landed = true"></roll-reel>
                   <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.result }}<span class="sr-only"> {{ s.total }}</span></b><span v-if="s.slot.landed && s.note">{{ s.note }}</span></div>
                 </div>
                 <roll-parts v-if="s.slot.landed && s.parts" :e="s.entry"></roll-parts>
@@ -1209,7 +1237,7 @@
               <div class="hl-check hl-dmg" v-else :class="{ spinning: !s.slot.landed, under: s.under, heal: s.heal }">
                 <div class="hl-label">{{ s.label }}</div>
                 <div class="hl-main">
-                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.heal ? 'hit' : 'dmg'" @landed="s.slot.landed = true"></roll-reel>
+                  <roll-reel :value="s.total" :lo="s.lo" :hi="s.hi" :run="s.n" :tone="s.heal ? 'hit' : 'dmg'" :still="s.slot.landed" @landed="s.slot.landed = true"></roll-reel>
                   <div class="hl-res" aria-live="polite"><b v-if="s.slot.landed">{{ s.heal ? 'HP healed' : 'damage' }}<span class="sr-only"> {{ s.total }}</span></b><span class="hl-brk" v-if="s.slot.landed && s.brk">{{ s.brk }}</span><span class="hl-brk" v-if="s.slot.landed && s.why">with {{ s.why }}</span></div>
                 </div>
                 <heal-btns v-if="s.slot.landed && s.from" :e="s.from" :n="healAmountOf(s.from)" :many="!!(s.from.healMany || s.from.alsoHeals)"></heal-btns>
@@ -1225,7 +1253,7 @@
               <div class="hl-check hl-dmg hl-turn" v-if="hlView.turn" :key="hlView.turn.key" :class="{ spinning: hlView.turn.count && !hlView.turn.landed }">
                 <div class="hl-label">Turn ended</div>
                 <div class="hl-main" v-if="hlView.turn.count">
-                  <roll-reel :value="hlView.turn.total" :lo="0" :hi="hlView.turn.hi" :run="hlView.turn.n" tone="dmg" @landed="hlView.turn.landed = true"></roll-reel>
+                  <roll-reel :value="hlView.turn.total" :lo="0" :hi="hlView.turn.hi" :run="hlView.turn.n" tone="dmg" :still="hlView.turn.landed" @landed="hlView.turn.landed = true"></roll-reel>
                   <div class="hl-res" aria-live="polite"><b v-if="hlView.turn.landed">damage this turn<span class="sr-only"> {{ hlView.turn.total }}</span></b><span v-if="hlView.turn.landed">from {{ hlView.turn.count }} {{ hlView.turn.count === 1 ? 'roll' : 'rolls' }}<template v-if="hlView.turn.sent"> &middot; {{ hlView.turn.sent }} sent</template></span></div>
                 </div>
                 <p class="hl-idle" v-else>No damage dealt this turn.</p>
@@ -1484,6 +1512,42 @@
     <button role="menuitem" v-if="prefs.cardStyle === 'line'" @click="expand(cardMenu.o.id)"><span class="cm-ico">&#8597;</span>{{ isExpanded(cardMenu.o.id) ? 'Back to one line' : 'Show the whole card' }}</button>
     <button role="menuitem" v-else-if="cardMenu.o.text" @click="toggle(cardMenu.o.id); cardMenu = null"><span class="cm-ico">&para;</span>{{ isOpen(cardMenu.o.id) ? 'Hide the rules text' : 'Show the rules text' }}</button>
   </div>
+
+  <!-- The tutorial (tour.js): a ring round what a step points at, and its box beside it. The page works behind it. Both are
+       placed by app.js (placeTour), under any window that opens. -->
+  <template v-if="tour && tourStep">
+    <div class="tour-ring" ref="tourRing" :class="{ clear: tourStep.clear }" aria-hidden="true"></div>
+    <section class="tour-box" ref="tourBox" role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text" @click.stop>
+      <div class="tour-head"><span class="tour-where">{{ tourStep.label }} &middot; {{ tourStep.n }} of {{ tourStep.of }}</span>
+        <button type="button" class="mini" @click="endTour" title="Leave the tour (Esc)" aria-label="Leave the tour">&times;</button></div>
+      <h3 id="tour-title">{{ tourStep.title }}</h3>
+      <div id="tour-text" aria-live="polite"><p v-for="(p, i) in tourStep.text" :key="tourStep.key + i"><template v-for="(x, j) in p" :key="j"><b v-if="x.b">{{ x.t }}</b><template v-else>{{ x.t }}</template></template></p></div>
+      <!-- what can be done in the box itself -->
+      <div class="tour-parts" v-if="tourStep.pick === 'parts' && character">
+        <button type="button" v-for="p in tourParts" :key="p.key" @click="startTour(p.key)"><b>{{ p.label }}</b><span>{{ p.about }}</span></button></div>
+      <span class="seg" v-else-if="tourStep.pick === 'layout'" role="group" aria-label="Where the panels go"><button type="button" v-for="pc in panelChoices" :key="pc.value" :class="{ on: prefs.panels === pc.value }" :aria-pressed="prefs.panels === pc.value" @click="prefs.panels = pc.value">{{ pc.label }}</button></span>
+      <template v-else-if="tourStep.pick === 'cards'">
+        <span class="seg" role="group" aria-label="Card style"><button type="button" v-for="cs in cardStyles" :key="cs.value" :class="{ on: prefs.cardStyle === cs.value }" :aria-pressed="prefs.cardStyle === cs.value" @click="prefs.cardStyle = cs.value">{{ cs.label }}</button></span>
+        <label class="tour-range" v-for="o in tourSliders" :key="o.key"><span>{{ o.label }}</span><input type="range" :min="o.min" :max="o.max" :step="o.step" v-model.number="prefs[o.key]" :aria-valuetext="prefs[o.key] + o.unit"><span class="range-value">{{ prefs[o.key] }}{{ o.unit }}</span></label>
+      </template>
+      <div class="swatch-grid" v-else-if="tourStep.pick === 'colours'" role="group" aria-label="Colour scheme">
+        <button type="button" v-for="t in themes" :key="t.id" class="swatch-btn" :class="{ active: prefs.theme === t.id }" :aria-pressed="prefs.theme === t.id" @click="prefs.theme = t.id"><span class="swatch" :style="themeSwatch(t)" aria-hidden="true"></span><span>{{ t.label }}</span></button>
+      </div>
+      <div class="tour-foot">
+        <button type="button" class="btn small ghost" v-if="tourPrev" @click="tourGo(tourPrev)">Back</button>
+        <button type="button" class="btn small ghost" v-else @click="endTour">Skip</button>
+        <span class="tour-does">
+          <template v-if="tourStep.pick === 'load'">
+            <button type="button" class="btn small" :class="{ gold: !character }" @click="openImport" :disabled="busy">Import mine</button>
+            <button type="button" class="btn small" v-if="!character" @click="loadDemo('rogue')" :disabled="busy">{{ busy ? 'Loading...' : 'Use a demo' }}</button>
+          </template>
+          <button type="button" class="btn small" v-if="tourStep.pick === 'done' && tourCtx.demo" @click="endTour(); openImport()">Import mine</button>
+          <button type="button" class="btn small gold" v-if="tourNext" @click="tourGo(tourNext)">{{ tourStep.key === 'hello' ? 'Start' : 'Next' }}</button>
+          <button type="button" class="btn small gold" v-else-if="tourStep.pick === 'done'" @click="endTour">Done</button>
+        </span>
+      </div>
+    </section>
+  </template>
 
   <div class="toast" v-if="message" @click="message = ''">{{ message }}</div>
 </div>
@@ -1910,6 +1974,7 @@
 <script src="src/gm-sync.js?v=b85263d9"></script>
 <script src="src/store.js?v=dfc74a5f"></script>
 <script src="src/reel.js?v=fb291717"></script>
-<script src="src/app.js?v=db3f3c38"></script>
+<script src="src/tour.js?v=a979dc21"></script>
+<script src="src/app.js?v=e90623f9"></script>
 </body>
 </html>

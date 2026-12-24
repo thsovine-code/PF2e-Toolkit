@@ -4,6 +4,7 @@
 (function () {
   const G = window.BLGear;
   const AR = window.BLArchives;
+  const T = window.BLTour;
   const PG = window.BLPages;
   const SHP = window.BLShop;
   const PI = window.PF2EPathbuilderId;
@@ -133,8 +134,7 @@
 
   /* The settings, and the view picked. planTurn: action buttons plan the step in the This turn bar instead of using it. */
   /* sortBy: the cards' order in each section (O.SORTS). spellRows: spells as rows, not cards. hideUntrained: skill actions
-   * of untrained skills hidden. reactCol: the Reactions column beside This turn. turnWide: This turn across the whole
-   * width, above the columns.
+   * of untrained skills hidden. reactCol: the Reactions column beside This turn.
    * dicePlus: attacks, checks and damage rolled with Dice+ in Owlbear when linked. diceShow: who sees those rolls there
    * (Dice+'s rollTarget: 'everyone', 'dm' the GM and you, 'self' you alone). reactW, reactH: the Reactions column's
    * width and least height (its dividers). targetSaves: roll the GM's creatures' saves here (off:
@@ -154,24 +154,32 @@
    * rather than the total, so the table sees the total that counts. turnRollsOnly: in Owlbear's turn order, only your own turn's rolls (and reactions,
    * saves, Perception and flat checks) go to Dice+; the rest are rolled here. rollHighlight: the latest roll, big, in a
    * panel at the right of This turn (the Reactions column moves left of it). panels may also be 'top': the bar's
-   * panels just above This turn. auto...: what the app does by itself (Settings, Automation). coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js). */
+   * panels just above This turn. auto...: what the app does by itself (Settings, Automation). coinBulk: 1,000 coins are 1 Bulk (the Gear tab). gapMarks: a card whose text does something the app doesn't says so (abilities.js).
+   * tourSeen: the tutorial was played or skipped, so it doesn't start by itself again (Settings, Tutorial). */
   /* fxPins: the effects pinned in the Add an effect window, for every character in this browser; everyone can Aid and take cover. */
-  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], page: 'actions', view: 'now', spellTab: 'all', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, exploreStrip: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'side', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
-    turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true, turnWide: false,
+  const DEFAULT_PREFS = { fxPins: ['aid', 'cover'], page: 'actions', view: 'now', spellTab: 'all', hideBlocked: true, showText: false, freeHands: false, planTurn: true, planExplore: true, exploreStrip: true, autoOngoing: true, reminders: true, traits: true, cardStyle: 'full', panels: 'top', log: true, theme: 'bone', owlbearTokens: {}, favorites: {},
+    turnBorder: true, enemyBorder: true, sideW: 230, logW: 270, sortBy: 'modifier', spellRows: false, hideUntrained: false, reactCol: true,
     dicePlus: true, diceShow: 'everyone', targetSaves: false, reactW: 280, reactH: 250,
-    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: false, hideNiche: false, coinBulk: true,
+    cardWidth: 360, cardFont: 110, cardPad: 140, targetNumbers: false, portraitOpacity: 14, hiddenGear: {}, footMin: false, quickMoves: true, hideNiche: false, coinBulk: true,
     waveAmmo: true, autoMode: true, autoDurations: true, autoClockEnd: false, autoUses: true, autoRecharge: true, autoActivityTime: true, autoStratagem: true, autoPartyClock: true, autoDoing: true, autoInitSend: true, autoTreated: true, autoGear: true, gearTold: {}, autoItemCount: true, autoItemDraw: true, autoStance: true, autoSlots: true, autoHealRoll: false, autoHealApply: false, autoFx: false, autoResults: true, autoLife: true, autoRecovery: true, autoNextPlan: true,
-    favStrip: false, reminderChips: false, turnRollsOnly: true, rollHighlight: false, critDoubleDice: true, gapMarks: true };
+    favStrip: true, reminderChips: false, turnRollsOnly: true, rollHighlight: true, critDoubleDice: true, gapMarks: true, tourSeen: false };
   /* Where the side panels go (Settings → Layout). */
-  const PANEL_CHOICES = [{ value: 'side', label: 'Side panel' }, { value: 'top', label: 'Top' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
+  const PANEL_CHOICES = [{ value: 'top', label: 'Top' }, { value: 'side', label: 'Side panel' }, { value: 'bottom', label: 'Bottom bar' }, { value: 'none', label: 'None' }];
+  /* The page's first look: what these were by default until the Top layout, the chips and the roll highlight were. */
+  const FIRST_LOOK = { panels: 'side', favStrip: false, quickMoves: false, rollHighlight: false };
+  /** Whether saved settings are from before that, with the first look never changed: they give way to the new defaults.
+   * Only settings saved back then have turnWide (This turn across the page, which it always is now). */
+  const hasFirstLook = (p) => !!p && p.turnWide === false && Object.keys(FIRST_LOOK).every((k) => p[k] === FIRST_LOOK[k]);
   /** Saved settings brought up to date: the side panel and bottom bar switches became one choice (panels), and the card
-   * sliders' first defaults (255 px, 100%, 100%), never moved, give way to the new ones. */
+   * sliders' first defaults (255 px, 100%, 100%), never moved, give way to the new ones, as the first look does. */
   function upgradePrefs(saved) {
     const p = Object.assign({}, saved || {});
     if (p.compact && !p.cardStyle) p.cardStyle = 'compact';
     if (!p.panels && ('side' in p || 'footer' in p)) p.panels = p.footer ? 'bottom' : p.side === false ? 'none' : 'side';
     delete p.side; delete p.footer; delete p.compact;
     if (p.cardWidth === 255 && p.cardFont === 100 && p.cardPad === 100) { delete p.cardWidth; delete p.cardFont; delete p.cardPad; }
+    if (hasFirstLook(p)) for (const k of Object.keys(FIRST_LOOK)) delete p[k];
+    delete p.turnWide;
     if (p.view === 'strike') p.view = 'offense';     // the Strikes tab became part of Offense
     if (p.view === 'gear' || p.view === 'passive') { p.page = p.view === 'gear' ? 'gear' : 'details'; p.view = 'now'; }     // they became tabs of their own
     return Object.assign({}, DEFAULT_PREFS, p);
@@ -227,7 +235,6 @@
       { key: 'planTurn', label: 'Plan the turn in a This turn bar', hint: 'The action buttons add a card to the bar instead of using it. Drag the cards into order: each one shows whether it can be used by then.' },
       { key: 'planExplore', label: 'Plan activities in a This exploration bar', hint: 'While exploring, activities (Treat Wounds, Refocus, Repair, longer spells) go in the bar first, with the time they will take and what that would end. Off: they are done at once.' },
       { key: 'exploreStrip', label: 'Your 10-minute activities as chips under This exploration', hint: 'The ones you are trained in or that need no skill, after any you pinned: click one to add it, with no need to find its card.', needs: 'planExplore' },
-      { key: 'turnWide', label: 'This turn across the whole page', hint: 'Above the columns, and a little taller.', needs: 'planTurn' },
       { key: 'reactCol', label: 'Reactions column beside This turn', hint: 'Your favorite reactions (right-click one and pin it), as one-line cards, ready for the others\' turns, with the Strikes they can make (no multiple attack penalty off your turn). Every reaction is still with the other cards too.', needs: 'planTurn' },
       { key: 'favStrip', label: 'Favorites as chips under This turn', hint: 'Your pinned cards as names with their action cost, along its bottom left: click one to add it (spells with a choice of actions ask how many). Reactions stay in their column. Arrows show when there are more than fit. The ★ at the start opens the whole Favorites cards, in place of the Favorites tab.', needs: 'planTurn' },
       { key: 'rollHighlight', label: 'Roll highlight', hint: 'Your latest attack or check, big, at the right of This turn (the Reactions column moves left of it): the number tumbles and lands, green for a hit, red for a miss, and the damage under it. What you need to hit shows once the GM has revealed the target\'s numbers.' },
@@ -287,6 +294,7 @@
       { key: 'portraitOpacity', type: 'range', needs: 'portrait', min: 3, max: 60, step: 1, unit: '%', label: 'Background strength', hint: 'How much of the portrait shows through. The cards are a little see-through while there is one.' }
     ] },
     { key: 'saving', icon: '⛁', label: 'Saving & backups', options: [] },
+    { key: 'tutorial', icon: '?', label: 'Tutorial', options: [] },
     { key: 'owlbear', icon: '⬢', label: 'Owlbear Rodeo', extra: ['turnBorder', 'enemyBorder', 'dicePlus', 'diceShow', 'turnRollsOnly', 'critDoubleDice', 'targetSaves'], options: [] }
   ];
   /* Damage types as a Strike's line card writes them: "2d8+7s". */
@@ -324,6 +332,11 @@
         importAsk: null,       // the Import window: { text (a JSON ID), error, busy }
         restoreOffer: null,    // a backup file read, waiting for Add or Replace: { b, merge, replace, file }
         beforeRestore: false,  // this session restored a backup: Undo restore is offered
+        home: false,           // the opening screen, picked with Home while a character is open
+        charsOpen: false,      // the header's Characters menu
+        newLook: hasFirstLook(saved.prefs),   // the page looks different from last time (the new defaults): said once, with a way back
+        tour: null,            // the tutorial, while it plays: { key: its step, was: { id, home, page, view } to go back to, asked: not started by itself }
+        tourParts: T.PARTS,
         settingsOpen: false,
         settingsTab: 'turn',   // the Settings page shown (watched: Saving reads the browser's storage figures)
         settingsPages: SETTINGS_PAGES,
@@ -752,6 +765,21 @@
         const r = this.sections.filter((s) => s.group.key === 'reaction');
         return O.hiddenLast(r.concat(this.sections.filter((s) => s.group.key !== 'reaction')));
       },
+      /* ---------- The tutorial (tour.js) ---------- */
+      /** The page as it is set up, for the steps that go by it. */
+      tourCtx() {
+        const ch = this.character;
+        return { character: !!ch, demo: !!ch && !!ch.demo, choices: this.classChoicesShown.some((c) => !c.picked), exploring: !!ch && this.exploring, panels: this.prefs.panels, planOn: !!ch && !!this.stepsOn,
+          quick: this.planOn && !!this.prefs.quickMoves, reactions: !!this.reactColOn, highlight: !!this.hlOn, log: this.prefs.log, favStrip: !!ch && this.favStripOn, hideBlocked: this.prefs.hideBlocked,
+          row: !!ch && !!(this.stepsOn || this.reactColOn || this.hlOn) };
+      },
+      tourStep() { return this.tour ? T.step(this.tourCtx, this.tour.key) : null; },
+      tourNext() { return this.tour ? T.move(this.tourCtx, this.tour.key, 1) : null; },
+      tourPrev() { return this.tour ? T.move(this.tourCtx, this.tour.key, -1) : null; },
+      /** The Cards page's sliders that matter most, in the tutorial's box. */
+      tourSliders() { return SETTINGS_PAGES.find((p) => p.key === 'cards').options.filter((o) => ['cardWidth', 'cardFont'].includes(o.key)); },
+      /** The opening screen shows: with no character yet, and from Home. */
+      onHome() { return !this.character || this.home; },
       /** Where Hit points, Hands, States and Spells are: the side panel, or the bar along the bottom (or neither). */
       sideOn() { return this.prefs.panels === 'side'; },
       footOn() { return this.prefs.panels === 'bottom'; },
@@ -1303,6 +1331,11 @@
       prefs: { deep: true, handler() { this.save(); } },
       turnKey() { this.autoTurn(); },
       settingsTab(t) { if (t === 'saving') this.refreshStoreInfo(); },
+      /* One of the header's two menus at a time. */
+      settingsOpen(on) { if (on) this.charsOpen = false; },
+      charsOpen(on) { if (on) this.settingsOpen = false; },
+      /* What a step is about went (its character removed, the mode changed): the next one that shows. */
+      tourStep(s) { if (this.tour && !s) this.tourGo(this.character ? T.move(this.tourCtx, this.tour.key, 1) : 'load'); },
       'prefs.theme': { immediate: true, handler(id) { applyTheme(id); } },
       modeKey: { immediate: true, handler() { this.followTable(); } },
       /* A page left on a tab the other mode doesn't have goes back to its first one. */
@@ -1336,7 +1369,7 @@
       /* Another character picked, imported or loaded: the room's targets and its token's HP for that one. */
       activeId() { this.runeEdit = null; this.clockAsk = null; this.clockShare = false; this.timeTold = {}; this.patients = []; this.linkSynced = {}; this.gmPending = null; this.give = null; this.healFor = ''; this.hl = null; this.favPick = null; this.$nextTick(() => this.syncFromRoom()); },
       /* The bar moved between the top and the bottom: the page leaves room for it only at the bottom. */
-      'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); }); },
+      'prefs.panels'() { this.$nextTick(() => { if (this._footSet) this._footSet(); if (this.tour) this.scrollTour(); }); },
       /* Chips added or taken off: whether the strip's arrows are needed. */
       favChips() { this.$nextTick(() => this.favScrollCheck()); },
       /* HP changed here (typed, a new day, undo): onto your token, unless it is what the token already holds. */
@@ -1378,7 +1411,9 @@
       this.watchBars();
       this.watchFoot();
       this.watchFavRow();
-      document.addEventListener('click', () => { this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; });
+      // the first visit: the tutorial plays by itself, once
+      if (!this.prefs.tourSeen && !Object.keys(this.savedCharacters()).length) this.startTour(null, true);
+      document.addEventListener('click', () => { this.settingsOpen = false; this.charsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; });
       // the palette and a card's menu float where they were opened: a scroll elsewhere (or a resize) closes them
       const shut = (e) => {
         if (this.condPalette && !(e.target && e.target.closest && e.target.closest('.cond-palette'))) this.condPalette = null;
@@ -1396,9 +1431,10 @@
       window.addEventListener('scroll', shut, true);
       window.addEventListener('resize', shut);
       window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this.tour && !(this.importAsk || this.restoreOffer || this.fxAdd || this.catalog || this.shopWin || this.gearDiff || this.give || this.cardMenu || this.condPalette)) this.endTour();
         if (e.key === 'Escape') { this.importAsk = null; this.restoreOffer = null; this.fxAdd = null; this.catalog = null; this.shopWin = null; this.gearDiff = null; this.settingsOpen = false; this.condPalette = null; this.cardMenu = null; this.quickPick = false; this.favPick = null; }
         if (e.target && /input|textarea|select/i.test(e.target.tagName)) return;
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); this.undo(); }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !this.onHome) { e.preventDefault(); this.undo(); }
       });
     },
     /* The bottom bar comes and goes with the character: its height is watched again when it does. */
@@ -1617,9 +1653,11 @@
           if (this.unbuilt[ch.id]) { const u = Object.assign({}, this.unbuilt); delete u[ch.id]; this.unbuilt = u; }
           this.trackers = Object.assign({}, this.trackers, { [ch.id]: tr });
           this.activeId = ch.id;
+          this.home = false;
           this.undoStack = [];
           this.log = [];
           this.save();
+          this.tourLoaded();
           this.flash((old ? 'Updated ' : 'Loaded ') + ch.name + (label ? ' from ' + label : '') + ': ' + ch.options.length + ' options.');
         } catch (e) {
           this.flash('Could not load the rules data (' + e.message + '). Open the page through `npm run serve`, not as a file.');
@@ -1810,6 +1848,10 @@
         this.linkSynced = {};
         this.syncFromRoom();
       },
+      /** A character picked in the Characters menu or on the opening screen. The one already open keeps its rolls and Undo. */
+      openCharacter(id) { if (id !== this.activeId) this.pick(id); this.home = false; this.charsOpen = false; },
+      /** The look the page had before the new defaults, for whoever had never changed it. */
+      firstLook() { Object.assign(this.prefs, FIRST_LOOK); this.newLook = false; },
       pick(id) { this._sawOther = false; this.activeId = id; this.undoStack = []; this.log = []; this.notes = []; this.save(); },
       removeCharacter() {
         if (!this.character || !confirm('Remove ' + this.character.name + ' from this browser? Its turn state goes too.')) return;
@@ -1817,6 +1859,7 @@
         delete chars[this.activeId]; delete trs[this.activeId];
         this.characters = chars; this.trackers = trs;
         this.activeId = Object.keys(chars)[0] || null;
+        if (!this.activeId) this.home = false;
         this.save();
       },
       /* ---------- Backups (store.js): a file that Import restores ---------- */
@@ -1845,6 +1888,7 @@
         const b = ST.readBackup({ app: ST.APP, v: ST.VERSION, kind: 'all', savedAt: new Date(Number(rec.savedAt) || Date.now()).toISOString(),
           characters: rec.characters, trackers: rec.trackers, activeId: rec.activeId, prefs: rec.prefs, portraits: this.portraits });   // portraits are saved apart: keep this page's
         if (!b || b.error) return;
+        if (this.tour && !this.tour.asked) this.endTour();      // not a first visit after all
         this.offerRestore(b, 'A newer save in this browser, read late');
       },
       storeState() { return { characters: this.savedCharacters(), trackers: this.trackers, activeId: this.activeId, prefs: this.prefs, portraits: this.portraits }; },
@@ -1877,6 +1921,7 @@
         this.log = [];
         this.savePortraits(st.portraits || {});
         this.save();
+        if (this.activeId) this.tourLoaded();
       },
       undoRestore() {
         if (!this.beforeRestore || !confirm('Put back the characters and settings this browser had before the restore?')) return;
@@ -2081,7 +2126,7 @@
         if (key) this.moveStep({ key }, i);
       },
       isOpen(id) { return !!this.open[id] !== !!this.prefs.showText; },
-      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { page: this.prefs.page, view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, fxPins: this.prefs.fxPins, hiddenGear: this.prefs.hiddenGear }); },
+      resetPrefs() { this.prefs = Object.assign({}, DEFAULT_PREFS, { page: this.prefs.page, view: this.prefs.view, theme: this.prefs.theme, owlbearTokens: this.prefs.owlbearTokens, favorites: this.prefs.favorites, fxPins: this.prefs.fxPins, hiddenGear: this.prefs.hiddenGear, tourSeen: this.prefs.tourSeen }); },
       thirdWhy(o) { return O.thirdAction(o); },
       /* ---------- The Hands panel: right-click an item to take it off the list ---------- */
       hideGear(ev, g) {
@@ -2121,6 +2166,86 @@
         this._footRO = new ResizeObserver(set);
         this._footRO.observe(el);
         set();
+      },
+      /* ---------- The tutorial (tour.js has its steps) ---------- */
+      /** Plays it: whole, or from a part of it ('start', 'turn', 'space'). byItself: on a first visit. */
+      startTour(part, byItself) {
+        const was = this.tour ? this.tour.was : { id: this.activeId, home: this.home, page: this.prefs.page, view: this.prefs.view };
+        this.newLook = false;
+        this.tour = { key: '', was, asked: !byItself };
+        this.tourGo(T.first(this.tourCtx, part));
+      },
+      /** To a step: what it is about is opened, scrolled to and ringed. Nothing in it touches a character or its turn. */
+      tourGo(key) {
+        if (!key) { this.endTour(); return; }
+        this.tour.key = key;
+        const s = this.tourStep;
+        if (!s) return;                       // (the watcher moves on)
+        this.home = s.shows === 'home';
+        this.charsOpen = s.shows === 'chars';
+        this.settingsOpen = s.shows === 'settings';
+        if (s.tab) this.settingsTab = s.tab;
+        if (s.cards && this.character) { this.prefs.page = 'actions'; this.prefs.view = 'now'; this.search = ''; this.kindFilter = 'all'; }
+        this.$nextTick(() => {
+          if (!this.tour || this.tour.key !== key) return;
+          this.scrollTour();
+          this._tourGlide = performance.now() + 240;
+          const main = this.$refs.tourBox && this.$refs.tourBox.querySelector('.tour-foot .gold');
+          if (main) main.focus({ preventScroll: true });
+          this.followTour();
+        });
+      },
+      /** Scrolls the page to what the step points at. What is in the bars at the top is there anyway: the page goes to its top with them. */
+      scrollTour() {
+        const at = this.tourTarget();
+        if (at) window.scrollBy({ top: at.closest('header.top, .turnbar') ? -window.scrollY : T.scrollBy(at.getBoundingClientRect(), this.barsHeight(), { w: window.innerWidth, h: window.innerHeight }), behavior: REDUCED && REDUCED.matches ? 'auto' : 'smooth' });
+      },
+      /** The header and the turn bar's height, where they stay on screen. */
+      barsHeight() { return [this.$refs.head, this.$refs.turnbar].reduce((n, el) => n + (el && getComputedStyle(el).position === 'sticky' ? el.offsetHeight : 0), 0); },
+      /** What the step points at: the first of its places that is on the page. */
+      tourTarget() {
+        for (const sel of (this.tourStep && this.tourStep.at) || []) {
+          const el = document.querySelector(sel), r = el && el.getBoundingClientRect();
+          if (r && r.width && r.height) return el;
+        }
+        return null;
+      },
+      /** Keeps the ring and the box in place while the page scrolls, or its columns and cards change size. */
+      followTour() {
+        cancelAnimationFrame(this._tour);
+        if (!this.tour) return;
+        this.placeTour();
+        this._tour = requestAnimationFrame(() => this.followTour());
+      },
+      /* Straight onto the elements, not through Vue: this runs with every frame, and the page is large. */
+      placeTour() {
+        const ring = this.$refs.tourRing, box = this.$refs.tourBox, s = this.tourStep;
+        if (!ring || !box || !s) return;
+        const el = this.tourTarget(), at = el && el.getBoundingClientRect(), view = { w: document.documentElement.clientWidth, h: window.innerHeight };
+        const r = T.ring(at, view), p = T.place(r, { w: box.offsetWidth, h: box.offsetHeight }, view, s.clear);
+        const now = [r ? [r.left, r.top, r.right - r.left, r.bottom - r.top].map(Math.round) : null, Math.round(p.x), Math.round(p.y), s.key].join();
+        if (now === this._tourAt && ring.style.opacity) return;
+        this._tourAt = now;
+        // They glide from step to step; put there at once the first time, and while the page scrolls, or the ring would trail behind it.
+        ring.style.transition = box.style.transition = box.style.opacity && performance.now() < this._tourGlide ? '' : 'none';
+        // with nothing to point at, a ring of no size: the page is only darkened
+        Object.assign(ring.style, { left: (r ? r.left : view.w / 2) + 'px', top: (r ? r.top : view.h / 2) + 'px', width: (r ? r.right - r.left : 0) + 'px', height: (r ? r.bottom - r.top : 0) + 'px', opacity: r || !s.clear ? 1 : 0, borderColor: r ? '' : 'transparent' });
+        Object.assign(box.style, { left: p.x + 'px', top: p.y + 'px', opacity: 1 });
+      },
+      /** A character arrived while the tutorial asked for one: on to the next step. */
+      tourLoaded() { if (this.tour && this.tour.key === 'load') this.$nextTick(() => { if (this.tour && this.tour.key === 'load') this.tourGo(this.tourNext); }); },
+      /** Done or skipped: the page as it was before, and it doesn't start by itself again. */
+      endTour() {
+        if (!this.tour) return;
+        const was = this.tour.was;
+        cancelAnimationFrame(this._tour);
+        this.tour = null;
+        this.charsOpen = false;
+        this.settingsOpen = false;
+        this.home = was.home && this.activeId === was.id;
+        this.prefs.page = was.page;
+        this.prefs.view = was.view;
+        this.prefs.tourSeen = true;
       },
       /* ---------- The background portrait (Settings → Portrait): scaled down, kept in this browser, per character ---------- */
       async pickPortrait(ev) {
@@ -4837,17 +4962,25 @@
    * known the reel slows for about a second (RL.landing) and lands on it, with a flash in its tone (hit, miss, crit,
    * fumble, dmg). mod: a check's modifier: the reel tumbles d20s and lands on the die (value - mod), the modifier pops
    * up beside it, then the number bounces to the total and flashes. run: raised to land it again (a hero point's
-   * reroll). With reduced motion asked for, it lands on the total at once. */
+   * reroll). still: it has landed before (the page came back from Home or another layout), so it is just shown.
+   * With reduced motion asked for, it lands on the total at once. */
   const REDUCED = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
   app.component('roll-reel', {
     template: '#roll-reel',
-    props: { value: { type: Number, default: null }, mod: { type: Number, default: null }, lo: { type: Number, default: 1 }, hi: { type: Number, default: 20 }, tone: { type: String, default: 'plain' }, run: { type: Number, default: 0 } },
+    props: { value: { type: Number, default: null }, mod: { type: Number, default: null }, lo: { type: Number, default: 1 }, hi: { type: Number, default: 20 }, tone: { type: String, default: 'plain' }, run: { type: Number, default: 0 }, still: { type: Boolean, default: false } },
     emits: ['landed'],
     data() { return { shown: null, tick: 0, dur: RL.SPIN_MS, blur: 0, phase: 'spin', flash: '', modShown: '', summed: false }; },
     watch: { run() { this.go(); } },
-    mounted() { this.go(); },
+    mounted() { if (this.still && this.value !== null) this.rest(); else this.go(); },
     beforeUnmount() { this.stop(); },
     methods: {
+      /** Landed already: the total, with its modifier beside it, and nothing moving. */
+      rest() {
+        if (Number.isFinite(this.mod)) { this.modShown = RL.modText(this.mod); this.summed = true; }
+        this.phase = 'done';
+        this.shown = this.value;
+        this.blur = 0;
+      },
       stop() { clearTimeout(this.timer); clearTimeout(this.flashTimer); },
       show(n, d) { this.shown = n; this.dur = d; this.blur = RL.blurFor(d); this.tick++; },
       go() {

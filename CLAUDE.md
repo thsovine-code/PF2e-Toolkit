@@ -242,10 +242,12 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   (`turn.spent`, beside `turn.used`; worked out from costs for an old turn) and its count once all its actions are back. The app's
   `adjustAttacks(±1)` drives the − and + by the count.
 - Settings: `DEFAULT_PREFS` in app.js (planTurn, reminders, traits, cardStyle, side, log, showText, hideBlocked,
-  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, turnWide, dicePlus, diceShow, targetSaves,
+  freeHands, theme, sortBy, spellRows, hideUntrained, reactCol, dicePlus, diceShow, targetSaves,
   reactW, reactH, enemyBorder, favorites, cardWidth, cardFont, cardPad, panels, targetNumbers, portraitOpacity,
-  hiddenGear, favStrip, reminderChips, turnRollsOnly, rollHighlight). `upgradePrefs` brings saved ones up to date (compact → cardStyle, side/footer → panels, the first
-  slider defaults → the new ones).
+  hiddenGear, favStrip, reminderChips, turnRollsOnly, rollHighlight, quickMoves, tourSeen). `upgradePrefs` brings saved ones up to date (compact → cardStyle, side/footer → panels, the first
+  slider defaults → the new ones). `FIRST_LOOK` is what panels, favStrip, quickMoves and rollHighlight were by default before 24 December 2026: `hasFirstLook`
+  (settings with `turnWide: false`, a pref that is gone, and all four as they were) gives way to the new ones, and `newLook` says so once, with `firstLook()` to go back.
+  A new default for something players can already see needs the same care.
   reactColOn needs planTurn too. Options with `type: 'range'` (min, max, step, unit) are sliders; `defaultOf(key)`.
   The card sliders reach the CSS through `cardVars` (watched onto `<html>`): `--card-w` (grid minmax, plan step
   width), `--card-zoom` (`zoom` on .card / .card-line / .spell-row, so the text grows while the card keeps its
@@ -269,7 +271,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   'setTemp'); conditions as the GM Aid's bars: badges for the ones on you (`condChips`) and a + palette of every
   one (`condPaletteList`, `QUICK_CONDITIONS` first; `toggleCondPalette` places it position: fixed, since the side
   column scrolls), both through `quickCond(key, lower)`.
-- This turn and the Reactions column are one `<teleport defer>` to `#turn-wide` (prefs.turnWide) or `#turn-inline`.
+- This turn, the Reactions column and the roll highlight are one `<teleport defer>` to `#turn-slot`, across the whole page above the columns (always; there is no switch for it).
   `.react-col` uses `contain: size` so it takes the bar's height and scrolls. Off-turn Strikes: `O.offTurnStrikes`
   (no MAP, or `tracker.readied.attacks` after Ready; ON_USE 'ready' sets it, newTurn/endEncounter drop it).
 - Colour schemes: `THEMES` in app.js (bone, and the GM Aid's midnight, ember, frost, verdant, crimson, parchment).
@@ -465,7 +467,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `offerRestore` (the `.restore-veil` dialog; straight in with no characters) and `restoreFrom` (before-restore state
   kept for `undoRestore`, this session; also in IndexedDB under `bone-ledger.player.before-restore`), then
   rebuildOld. `backupAt` (saved with the store) and `backupInfo` (`backupDue`: 14 days, own = not `ch.demo` /
-  `example-*`) put the dot on Export. `keepStorage()` (navigator.storage.persist) on a non-demo import and a restore.
+  `example-*`) put the dot on Characters and on Export in it. `keepStorage()` (navigator.storage.persist) on a non-demo import and a restore.
   Settings page 'saving' (refreshStoreInfo on opening it). The Owlbear link code stays in localStorage only.
 - Error notice: `player/src/oops.js` (`BLOops`), the page's first script, plain DOM outside Vue. It hears of the window's
   errors, unhandled rejections and scripts that don't load; `app.config.errorHandler` and the mount's catch call
@@ -691,8 +693,7 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   `favWheel`). The ★ toggles `prefs.view` 'fav'; the Favorites tab hides while the strip is on.
 - Reminder chips (prefs.reminderChips): `.rem-chips` on full and line cards, opening `open['rem:' + id + ':' + from]`.
 - Layout 'top' (`topOn`, `barOn` = top or bottom): the same `footer.foot-bar` is a `<teleport defer :disabled="!topOn">`
-  to `#bar-top-wide` (above #turn-wide, when turnWide and planTurn) or `#bar-top-inline` (above #turn-inline), class
-  `top` (in flow). The panel teleports target `#foot-*` whenever barOn. `watchFoot`'s `_footSet` gives `--foot-h` 0 at
+  to `#bar-top` (above #turn-slot), class `top` (in flow; on a phone its panels are one under the other, with no scrolling of its own). The panel teleports target `#foot-*` whenever barOn. `watchFoot`'s `_footSet` gives `--foot-h` 0 at
   the top. The condition palette opens upwards only from `.foot-bar:not(.top)`.
 - My turn only (prefs.turnRollsOnly): `OB.rollsToTable(turn.state, on, ok)`; `withD20s(checks, done, opts)` and
   `rollWith(label, run, flat, opts)` take `opts.ok` (reactions, rollStat, recovery, reaction Strikes; damage follows its
@@ -705,6 +706,14 @@ the modules with plain `<script>` tags; Vue compiles the in-DOM template.
   dry runs) and `hlDamageLand`. `hlView` reads the log entries. The `roll-reel` component (`<template id="roll-reel">`)
   runs `player/src/reel.js` (`BLReel`: landing, blurFor, between). Grid: `.turn-row.with-hl`, the panel in the last
   column (`grid-column: -2 / -1`).
+- The header (`header.top`): `home` (data; computed `onHome`, also true with no character) shows the opening screen (`section.welcome`) in place of the character, whose tracker, log, Undo and highlight stay;
+  `openCharacter(id)` is how a character is opened from a list (`pick` clears the log and Undo, so not for the one already open). `charsOpen` is the Characters menu (`.chars-menu`): one menu at a time with Settings (watchers).
+  On a phone both menus hang from the header itself, so it must stay positioned (`position: relative`, not static), or the Top bar is drawn over them. `roll-reel`'s `still`: a roll that had landed before the reel was drawn
+  (back from Home) is just shown.
+- The tutorial (tests in tour.test.js): `player/src/tour.js` (`BLTour`, `T`, pure; the page loads it after reel.js) has the steps in three `PARTS`, which of them show for a page set up like this (`tourCtx` → `T.step`, `T.move`, `T.first`), and
+  where the ring and the box go (`T.ring`, `T.place`, `T.scrollBy`). **A feature that moves, or changes a name on the page, may need its step changed**: the tests check that what a step points at and writes in **bold** is still on the page.
+  - App: `tour` (data: { key, was, asked }), `startTour(part)`, `tourGo(key)` (opens what the step `shows`), `endTour` (puts back the page as it was), `tourLoaded` (a character arrived: on to the next step). `followTour` places both every frame,
+    straight onto the elements (refs tourRing, tourBox), not through Vue. The ring's giant shadow darkens the page and takes no clicks, so the page works behind it. It starts by itself only with no characters and `prefs.tourSeen` not set.
 - The reel lands a check on its die first: `roll-reel`'s `mod` (hlView: total - natural) gives the phases slow, nat,
   mod (`.reel-mod`, RL.modText), done (`summed`). Check slots tumble 1 to 20. Under an attack, `.hl-dmg-btns`
   (`hlDamage`). End turn: `hlTurnEnd(turnDamage())` puts `hl.turn` up: `O.dealtDamage` over the log back to the last

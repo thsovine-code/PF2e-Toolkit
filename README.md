@@ -26,9 +26,18 @@ data from `shared/data` next to it.
 
 ## Bone Ledger (rebuild)
 
+**The tour.** On a first visit, a short tour starts by itself: getting a character in (or a demo), playing a turn, and
+setting the page up. It points at each thing on the page, which works while the tour is open, so you can try what it
+says; the layout, the cards' look and the colours can be picked right in its box. **×** or Esc leaves it. Play it again from
+Settings, **Tutorial** (all of it, or from one of its three parts), or with **Take the tour** on the opening screen.
+
+**The top of the page.** **⌂ Home** goes to the opening screen (your characters, importing one, the demos and the tour),
+and back; the turn you were in waits as it was. **Characters ▾** opens to everything about loading and keeping them:
+switching, **Import**, **Export**, **Pathbuilder 2e ↗** (opens Pathbuilder in a new tab) and removing the one on screen.
+
 **Getting a character in.** In Pathbuilder 2e, choose Menu, Export JSON: it shows a **JSON ID**, a number. Click
-**Import** here, type the number and press Enter. Or click **Choose a file** there for the JSON or the PDF stat block, or
-pick a demo on the start page. **Pathbuilder 2e ↗** at the top opens Pathbuilder in a new tab.
+**Characters**, **Import** here (or **Import a character** on the opening screen), type the number and press Enter. Or
+click **Choose a file** there for the JSON or the PDF stat block, or pick a demo on the opening screen.
 Characters and their turn state are saved in the browser and are there next time.
 - **The JSON ID** needs a connection, and Pathbuilder has to answer: your browser asks it for that one character when you
   click Import, and never otherwise. If it can't be reached, click View JSON in Pathbuilder, copy all of its text and
@@ -43,14 +52,14 @@ Importing the same character again, from either kind of file, updates it and kee
   130 KB), so local storage has room for a hundred characters or more. The cards are kept once, in IndexedDB. If the
   browser clears those, the app builds them again from the file; should that fail (no connection), a note at the top
   names the characters, still saved, with **Try again**.
-- **Backups.** **Export** saves a backup file (`bone-ledger-2026-12-21.json`): every character with its turn state
+- **Backups.** **Characters**, **Export** saves a backup file (`bone-ledger-2026-12-21.json`): every character with its turn state
   and portrait, and your settings. **Import**, **Choose a file** brings one back, here or in another browser: **Add to this browser**
   (its characters join, or replace the ones of the same name; yours and your settings stay) or **Replace everything**
   (the browser becomes the backup). **Undo restore** in Settings puts back what was there, until you reload. With no
   characters yet, a backup goes straight in. Settings, Saving & backups also exports the character on screen alone
   (no settings), to move one character. Older Export files (from before) restore too.
-- **Reminder.** With characters of your own (not the demos), a dot on Export says it's been two weeks since the last
-  backup, or there's never been one.
+- **Reminder.** With characters of your own (not the demos), a dot on Characters, and on Export in it, says it's been two
+  weeks since the last backup, or there's never been one.
 - **If something breaks:** a notice at the top of the page says so, with **Reload** and **Export backup** (which works
   even when the rest of the page doesn't) and the details to copy when you report it. Nothing is sent anywhere.
 - **After an update:** the file a character came from is kept with it, so when a new version of the app builds
@@ -591,13 +600,13 @@ save that take 1 or 2 actions, cantrips first.
   Confident Finisher, Avenge Ally, Whirlwind Strike (one each), and Twin Takedown (two). Reactive Strike doesn't count,
   since it happens on someone else's turn.
 
-**Hit points and conditions.** The panel at the top of the side column shows HP large, in a darker box you type into,
+**Hit points and conditions.** The panel above This turn (Settings, Layout moves it) shows HP large, in a darker box you type into,
 with a bar that turns gold at half and red at a quarter. Type and press Enter (Esc clears it):
 - **-7** takes 7 damage (temporary HP first);
 - **+5** heals 5 (up to your maximum);
 - **30** (or **=30**) sets them to 30;
 - **t5** gives 5 temporary HP (the higher amount stays).
-The **Temp** box on the right sets temporary HP to what you type (0 clears it). With the side panel off, HP shows in
+The **Temp** box on the right sets temporary HP to what you type (0 clears it). With Layout set to None, HP shows in
 the header.
 
 **Dying and wounded** follow your HP, whether you type them or the GM changes your token in Owlbear:
@@ -678,7 +687,7 @@ over a number to see what is in it.
   first: the GM says which check fits, usually against DC 15. Escape has the same list, for Athletics or Acrobatics.
 - **★ Favorites**, after All, shows the cards you pinned, all in one section (each keeps its group's colour). Nothing
   is hidden there, blocked or not, so you see why. A pinned card has a small ★ by its name. Favorites are kept per character, in this browser.
-- **Favorites as chips** (Settings, Your turn): your pinned cards sit along This turn's bottom left corner as names
+- **Favorites as chips** (Settings, Your turn: on by default): your pinned cards sit along This turn's bottom left corner as names
   with their action cost, the way Strike | Stride | Step sits in the right. Click one to add it to This turn (a spell
   cast with 1 to 3 actions asks how many). Reactions stay in their column, and cards with no cost stay off. When there
   are more than fit, arrows (and the mouse wheel) scroll them. The ★ at the start takes the place of the Favorites
@@ -714,7 +723,7 @@ over a number to see what is in it.
 
 **Reactions column.** Your **favorite** reactions (right-click one, Pin to favorites) sit as one-line cards (click a
 name for the whole card) in a column to the right of This turn, so they're there while
-others act (Settings, Layout: on by default). It lights up when it isn't your turn. It comes with the This turn bar:
+others act (Settings, Your turn: on by default). It lights up when it isn't your turn. It comes with the This turn bar:
 with the bar off, your reactions are back among the other cards.
 - Its head shows whether your reaction is **Ready** or **Used**; click it to put that right by hand.
 - **Strike as a reaction** lists the Strikes you could make with what's in your hands, with no multiple attack
@@ -737,11 +746,11 @@ with the bar off, your reactions are back among the other cards.
 
 **Settings** (⚙ in the top right): the pages down the left, the page's switches on the right (as the GM Aid's). A dot
 beside a page means something on it is changed from the default.
-- **Your turn:** the This turn bar on or off; **full width and taller** (the bar and Reactions column go above the
-  columns, across the page); the Reactions column; **Strike | Stride | Step**, a quiet joined chip in This turn's
+- **Your turn:** the This turn bar on or off (it is always across the whole page, above the columns); the Reactions
+  column; **Strike | Stride | Step**, a quiet joined chip in This turn's
   bottom right corner that adds those three without finding their cards (Strike uses the weapon in your hand, and
   asks which when you hold two); **favorites as chips** (above); the **roll highlight** (below); hand changes without
-  spending actions. Switches that only matter with another one on
+  spending actions. All but the last are on by default. Switches that only matter with another one on
   (the ones that need the This turn bar, the portrait's strength, spells as rows) show only then.
 - **Hide niche actions** (Cards): Avert Gaze, Maneuver in Flight, Treat Poison, Conceal an Object, Point Out, Mount,
   Dismiss, High Jump and Drop Prone leave the cards. A search still finds them, and a favorite stays.
@@ -753,8 +762,9 @@ beside a page means something on it is changed from the default.
   (only the feats' names, below); traits; rules text open on
   every card; the **card style**: Full, Compact or Line (above); and sliders for the cards' **width**, **text size**
   and **padding** (↻ puts one back; the defaults, 360 px, 110% and 140%, are mid-slider).
-- **Layout:** where Hit points, Hands, States and Spells go: the **Side panel**; **Top**, the same bar as the bottom
-  one but in the page just above This turn (it scrolls with the page, and ▴ minimizes it the same way); a **Bottom bar** fixed along the
+- **Layout:** where Hit points, Hands, States and Spells go: **Top** (the default), the same bar as the bottom
+  one but in the page just above This turn (it scrolls with the page, and ▴ minimizes it the same way); the **Side
+  panel**; a **Bottom bar** fixed along the
   bottom of the window (more width for the cards; your AC and saves move there too, beside your HP, and the
   conditions palette opens upwards over the cards; each hand is as wide as what it holds; ▾ in its top right
   corner minimizes it to one slim line of your HP (and how many conditions) and what is in each hand, handy on a
@@ -770,8 +780,12 @@ beside a page means something on it is changed from the default.
   rolling the GM's creatures' saves (below).
 - **Colours:** Bone (the original), and the GM Aid's six: Midnight, Ember, Frost, Verdant, Crimson and Parchment
   (light).
+- **Tutorial:** plays the tour again (above).
 - **Back to the defaults** resets them all except the colours, favorites and your Owlbear token. Settings are saved
   in this browser.
+- **From before 24 December 2026:** Top, the chips under This turn and the roll highlight weren't the defaults then. If you
+  never changed any of them you have them now, and a line at the top says so once, with **Side panel back** for the page as it
+  was. If you did change one, your page stays as you set it.
 
 **Reminders from your feats.** A card shows what your other feats and features say about it:
 - A feat or feature that names the action changes how it works for you. The card shows the sentence that says how.
@@ -801,7 +815,7 @@ too many. Settings, Cards, **Mark what I do by hand** turns them off.
 Numbers that grow with your level or a spell's rank read as numbers in the rules text and the log ("3d10 piercing
 damage"), not as a formula.
 
-**Roll highlight** (Settings, Your turn). A panel at the right of This turn (the Reactions column moves to its left),
+**Roll highlight** (Settings, Your turn: on by default). A panel at the right of This turn (the Reactions column moves to its left),
 as wide as the Targets and Rolls column, with your latest attack or check, big:
 - The d20 tumbles like a slot reel, blurred, while the roll is out (with Dice+, until Owlbear answers), then slows over
   about a second and lands on the die. The modifier pops up beside it ("+10"), and the number bounces to the total.

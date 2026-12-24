@@ -97,6 +97,7 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .store-error { margin: 0; padding: 6px 18px; background: var(--garnet-dim); }
 .class-picks { margin: 0; padding: 6px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--bone-dim); background: var(--surface); border-bottom: 1px solid var(--surface-line); }
 .class-picks .cp-lead { color: var(--bone); }
+.new-look span { flex: 1 1 320px; }
 .class-picks label { display: inline-flex; align-items: center; gap: 6px; }
 .class-picks label.open { color: var(--gold); }
 .class-picks select { font-size: 12.5px; padding: 1px 4px; }
@@ -106,6 +107,14 @@ select, input[type=number], input[type=search], input[type=text] { background: v
 .welcome h2 { font-size: 30px; margin-bottom: 12px; }
 .welcome p { color: var(--bone-dim); }
 .welcome-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+.welcome-tour { margin-top: 18px; }
+/* your characters, on the opening screen (Home) */
+.welcome-chars { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 20px 0 26px; }
+.welcome-chars button { display: flex; flex-direction: column; gap: 2px; min-width: 190px; max-width: 280px; padding: 12px 16px; border: 1px solid var(--surface-line); border-radius: var(--radius); background: var(--surface); color: var(--bone); text-align: left; cursor: pointer; }
+.welcome-chars button:hover, .welcome-chars button:focus-visible { border-color: var(--gold); outline: none; }
+.welcome-chars button.on { border-color: var(--gold-dim); }
+.welcome-chars b { font: 600 17px/1.2 var(--font-display); }
+.welcome-chars span { font-size: 12px; color: var(--bone-dim); }
 
 /* ---------- Turn bar ---------- (just under the header: --top-h is its height, from app.js watchBars) */
 .turnbar { position: sticky; top: var(--top-h, 61px); z-index: 15; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 18px; background: var(--surface); border-bottom: 1px solid var(--surface-line); }
@@ -564,14 +573,12 @@ body.resizing-h { user-select: none; cursor: row-resize; }
   .turnbar { position: static; }
 }
 @media (max-width: 640px) {
-  .top { position: static; gap: 10px; padding: 8px 10px; }
+  .top { position: relative; gap: 10px; padding: 8px 10px; }   /* not sticky; still above the Hit points bar, for its menus */
   .menu { margin-left: 0; flex-wrap: wrap; }
-  .menu select { max-width: 150px; }
   .turn-buttons { margin-left: 0; flex-wrap: wrap; }
   .layout { padding: 10px; }
   .planbar { padding: 8px 8px 10px; }
   .plan-step { flex-basis: 240px; }
-  .settings { position: fixed; left: 10px; right: 10px; top: 60px; width: auto; }
 }
 
 /* The Owlbear link: the header chip, Settings, live targets from the GM Aid. */
@@ -719,21 +726,19 @@ body.resizing-h { user-select: none; cursor: row-resize; }
 .spell-row .why { margin-top: 3px; }
 .spell-row .text { margin-top: 5px; }
 
-/* ---------- This turn and the Reactions column, in one row; or across the whole page ---------- */
-.turn-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; margin-bottom: 14px; }
+/* ---------- This turn, the Reactions column and the roll highlight, in one row across the whole page ---------- */
+.turn-slot { padding: 14px 18px 0; }
+.turn-slot:empty { display: none; }
+.turn-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: stretch; }
 /* With the Reactions column: This turn, the divider that sets the column's width, then the column (--react-w). */
 .turn-row.with-react { grid-template-columns: minmax(0, 1fr) 14px var(--react-w, 280px); column-gap: 0; }
 .turn-row.with-react.no-plan .rsplit { grid-column: 2; }
 .turn-row.with-react.no-plan .react-wrap { grid-column: 3; }
 .rsplit { min-height: 0; }
 .rsplit::after { left: 5px; right: 5px; }
-.turn-row .planbar { margin-bottom: 0; min-width: 0; }
-.turn-wide-slot:empty { display: none; }
-.turn-wide-slot { padding: 14px 18px 0; }
-.turn-row.wide { margin-bottom: 0; }
-.turn-row.wide .planbar { padding: 12px 14px 14px; border-color: var(--gold-dim); }
-.turn-row.wide .plan-row, .turn-row.wide .plan-empty { min-height: 230px; }
-.turn-row.wide .plan-head h4 { font-size: 14px; }
+.turn-row .planbar { margin-bottom: 0; min-width: 0; padding: 12px 14px 14px; border-color: var(--gold-dim); }
+.turn-row .plan-row, .turn-row .plan-empty { min-height: 230px; }
+.turn-row .plan-head h4 { font-size: 14px; }
 /* contain: size: the column takes the row's height (This turn's, or its own least height, --react-h) and scrolls,
  * rather than stretching the bar. Its bottom edge (.hsplit) sets that least height. */
 .react-wrap { contain: size; min-height: var(--react-h, 250px); display: flex; flex-direction: column; min-width: 0; }
@@ -1027,11 +1032,10 @@ svg.d20 { width: 1.15em; height: 1.15em; flex: 0 0 auto; fill: none; stroke: cur
 .fs-pick { left: 0; right: auto; }
 
 /* ---------- Layout → Top: the bar's panels in the page, just above This turn ---------- */
-.foot-bar.top { position: relative; left: auto; right: auto; bottom: auto; z-index: 1; margin: 0 0 12px; padding: 8px 12px; max-height: 40vh;
+.foot-bar.top { position: relative; left: auto; right: auto; bottom: auto; z-index: 1; margin: 0; padding: 8px 12px; max-height: 40vh;
   border: 1px solid var(--surface-line); border-radius: var(--radius); box-shadow: none; background: var(--plan-bg); }
-#bar-top-wide:empty, #bar-top-inline:empty { display: none; }
-#bar-top-wide { padding: 14px 18px 0; }
-#bar-top-wide > .foot-bar.top { margin-bottom: 0; }
+#bar-top { padding: 14px 18px 0; }
+#bar-top:empty { display: none; }
 
 /* ---------- The roll highlight: at the right of This turn, the Reactions column to its left ---------- */
 /* --hl-w: the Targets and Rolls column's width (turnRowStyle), so the two line up */
@@ -1150,15 +1154,34 @@ svg.d20 { width: 1.15em; height: 1.15em; flex: 0 0 auto; fill: none; stroke: cur
 .hl-check.hl-thin { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; padding: 3px 8px; font-size: 12px; color: var(--bone-dim); }
 .hl-thin b { font-family: var(--font-mono); font-size: 14px; color: var(--bone); }
 .hl-thin .hl-done { margin-left: auto; color: var(--verdigris); font-size: 11.5px; }
-/* the header's link to Pathbuilder 2e */
-.pb-link { align-self: center; padding: 2px 8px; border: 1px dashed var(--surface-line); border-radius: 999px; font-size: 12px; color: var(--bone-dim); text-decoration: none; white-space: nowrap; }
-.pb-link:hover, .pb-link:focus-visible { color: var(--bone); border-color: var(--gold-dim); outline: none; }
+/* the header's Characters menu: your characters, then what can be done with them, each with what it does under it */
+.chars-wrap { position: relative; }
+.chars-btn { position: relative; }
+.chars-arrow { font-size: 14px; line-height: 1; color: var(--bone-dim); }
+.chars-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: min(320px, calc(100vw - 24px)); max-height: calc(100vh - 80px); overflow-y: auto; display: flex; flex-direction: column; padding: 6px;
+  background: var(--surface-raised); border: 1px solid var(--surface-line); border-radius: 8px; box-shadow: 0 8px 28px rgba(0, 0, 0, .55); }
+.chars-menu button, .chars-menu a { display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--bone); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.chars-menu button:hover:not(:disabled), .chars-menu a:hover, .chars-menu button:focus-visible, .chars-menu a:focus-visible { background: color-mix(in srgb, var(--gold) 14%, transparent); outline: none; }
+.chars-menu button:disabled { opacity: .45; cursor: default; }
+.chars-menu span { font-size: 11.5px; line-height: 1.35; color: var(--bone-dim); }
+.chars-menu span.due { color: var(--amber); }
+.chars-list { display: flex; flex-direction: column; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--surface-line); }
+.chars-list button { flex-direction: row; align-items: baseline; justify-content: space-between; gap: 10px; }
+.chars-list button.on { box-shadow: inset 3px 0 0 var(--gold); background: color-mix(in srgb, var(--gold) 10%, transparent); }
+.chars-menu .chars-remove b { color: var(--garnet-text); }
+/* On a phone the header's two menus are as wide as the page, under all of the header (its buttons wrap to a line of their own). */
+@media (max-width: 640px) {
+  .settings-wrap, .chars-wrap { position: static; }
+  .settings, .chars-menu { left: 10px; right: 10px; top: calc(100% - 2px); width: auto; }
+}
 /* Layout Top: the bar is in the page, so no blur behind it (a blur would hold the conditions palette inside the bar,
  * under This turn); above This turn for the palette, below the sticky turn bar (15), which it scrolls under */
 .foot-bar.top { backdrop-filter: none; -webkit-backdrop-filter: none; z-index: 14; }
 /* The header stays above that bar, so the Settings panel (inside the header) opens over the Hit points panel, and the
  * sticky header isn't drawn over by the bar when the page scrolls. */
 header.top { z-index: 30; }
+/* On a phone its panels are one under the other, all of each: the page scrolls, not the bar. */
+@media (max-width: 760px) { .foot-bar.top:not(.min) { flex-wrap: nowrap; max-height: none; } }
 /* the Hands panel's gear: each as wide as what it says, side by side as they fit */
 .gear { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
 .gear li { width: max-content; max-width: 100%; }
@@ -1218,9 +1241,10 @@ header.top { z-index: 30; }
 @keyframes end-turn-glow { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--gold) 0%, transparent); } 50% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 35%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .btn.end-turn.gold { animation: none; } }
 
-/* Saving: the reminder dot on Export, and the restore dialog. */
-.export-btn { position: relative; }
-.export-btn .due-dot { position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+/* Saving: the reminder dot on Characters and its Export, and the restore dialog. */
+.due-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
+.chars-btn .due-dot { position: absolute; top: 3px; right: 3px; }
+.chars-menu .due-dot { margin-left: 6px; vertical-align: middle; }
 .opt-hint.due { color: var(--amber); }
 .restore-veil { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; background: rgba(0, 0, 0, .55); }
 .restore-box { width: min(520px, 92vw); display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border: 1px solid var(--surface-line); border-top: 3px solid var(--gold); border-radius: 8px; background: var(--surface); color: var(--bone); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
@@ -1490,3 +1514,27 @@ header.top { z-index: 30; }
 .cat-price input.bad { border-color: var(--garnet); }
 .cat-btns .cat-price .primary { min-width: 0; }
 .sk-roll { margin-left: auto; }
+
+/* ---------- The tutorial (tour.js) ----------
+ * The ring's shadow darkens the rest of the page, and both let the page be used behind them. Under the windows (400), so
+ * Import opens over it; over everything else on the page. app.js places both (placeTour). */
+.tour-ring { position: fixed; z-index: 380; border: 2px solid var(--gold); border-radius: 10px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .58); pointer-events: none; opacity: 0; transition: left .22s, top .22s, width .22s, height .22s; }
+.tour-ring.clear { box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 28%, transparent); }
+.tour-box { position: fixed; z-index: 390; left: 12px; top: 12px; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 18px 16px; opacity: 0;
+  border: 1px solid var(--gold-dim); border-top: 3px solid var(--gold); border-radius: 8px; background: var(--surface-raised); color: var(--bone); box-shadow: 0 12px 40px rgba(0, 0, 0, .6); transition: left .22s, top .22s; }
+.tour-box h3 { margin: 0; font: 600 19px/1.25 var(--font-display); }
+.tour-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: -4px; }
+.tour-where { font-size: 11.5px; color: var(--gold); }
+#tour-text { display: flex; flex-direction: column; gap: 8px; }
+#tour-text p { margin: 0; color: var(--bone-dim); line-height: 1.5; }
+#tour-text b { color: var(--bone); font-weight: 600; }
+.tour-box .seg { align-self: flex-start; }
+.tour-parts { display: flex; flex-direction: column; gap: 6px; }
+.tour-parts button { display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border: 1px solid var(--surface-line); border-radius: 6px; background: var(--surface); color: var(--bone); font: inherit; text-align: left; cursor: pointer; }
+.tour-parts button:hover, .tour-parts button:focus-visible { border-color: var(--gold); outline: none; }
+.tour-parts span { font-size: 12px; color: var(--bone-dim); }
+.tour-range { display: grid; grid-template-columns: 78px minmax(0, 1fr) 52px; align-items: center; gap: 10px; font-size: 13px; }
+.tour-range input { width: 100%; accent-color: var(--gold); }
+.tour-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.tour-does { display: flex; gap: 8px; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .tour-ring, .tour-box { transition: none; } }
